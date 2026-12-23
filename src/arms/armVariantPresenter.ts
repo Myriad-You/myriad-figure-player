@@ -1,4 +1,4 @@
-import type { Arm3DBodyFrame, Arm3DSide, ReadLayer } from '../arm3d/arm3dArm'
+import type { Anime25DArmBones, Arm3DBodyFrame, Arm3DSide, ReadLayer } from '../arm3d/arm3dArm'
 import type { Anime25DWornPoint } from '../arm3d/arm3dCarry'
 import type { Arm3DClothFold, Arm3DClothLayer } from '../arm3d/arm3dClothLayer'
 import type { Arm3DFrame } from '../arm3d/arm3dMotion'
@@ -379,6 +379,11 @@ export class Anime25DArmVariants {
   /** A point of what a side's modelled arm wears, now or as the arm hangs (Arm3DSide.wornPoint); null without one, or where the drawn arm is shown. */
   wornPoint(side: Anime25DArmSide, to: 'now' | 'hanging', x: number, y: number, bone?: number): Anime25DWornPoint | null {
     return this.modelled[side]?.wornPoint(to, x, y, bone) ?? null
+  }
+
+  /** Where a side's modelled arm has its bones now, or would with its hand at `aim` (Arm3DSide.bones); null without one. */
+  bones(side: Anime25DArmSide, aim?: Anime25DArmAim): Anime25DArmBones | null {
+    return this.modelled[side]?.bones(aim) ?? null
   }
 
   /**

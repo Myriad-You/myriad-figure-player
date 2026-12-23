@@ -766,6 +766,13 @@ far, is kept while it is one of them. Past the outside of a bend none may, and a
 (`renderPose`). Most modelled arms are drawn while they hang as well (a bust's, and a standing figure's whose gestures
 all have its hanging hand), and these answer then too: `raisedArmVariants` says what is raised.
 
+`armBonesOnCanvas(side, aim?)` gives where the bones of that side's modelled arm are drawn on the canvas, for an editor to
+draw them over the figure: `{ gesture, shoulder, elbow, wrist, hand }`, points `[x, y]`, `hand` the 21 of
+`armVariant.model.hand` in their order (its first, the hand's root, is not the wrist). They are as last drawn, with the
+body's lean and sway, and null where the two above are. With `aim` (as `aimArm` takes it) they are where the arm would
+have them with its hand there, once it has got there, the body as it is now; that needs no arm up, and changes and
+draws nothing, so it may be asked many times a frame.
+
 A preview is close to, not the same as, what saving makes:
 
 - the shader changes colours after the atlas is sampled and filtered, the program before, so edges and colours a few

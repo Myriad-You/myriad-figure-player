@@ -896,6 +896,47 @@ test('a point of what an arm wears goes by the lean she is drawn with, and by th
   }
 })
 
+test('an arm\'s bones are told as drawn, and where an aim would have them before it is asked of the arm', () => {
+  const { presenter, outfit, done } = setUp()
+  const lean = { bodyPivotX: 100, bodyPivotY: 400, bodyRotationCosine: Math.cos(0.05), bodyRotationSine: Math.sin(0.05), bodyBendHeight: 300 }
+  try {
+    const { binding } = outfit()
+    presenter.adopt(binding)
+    const step = (from: number, frames: number, body?: typeof lean) => {
+      for (let i = 0; i < frames; i++) {
+        presenter.applyOpacity(from + i / 30)
+        presenter.applyLift(from + i / 30, undefined, body as never)
+      }
+    }
+    assert.equal(presenter.bones('L', presenter.aimOf('L', 'wave')!), null, 'before its first frame')
+    step(0, 3)
+    for (const side of ['L', 'R'] as const) {
+      const start = presenter.aimOf(side, 'wave')!
+      // Asked, nothing of the arm moves: it is as it would have been.
+      const aim = { ...start, out: start.out + 0.1, up: start.up - 0.15, swivel: start.swivel! + 0.2 }
+      const still = presenter.bones(side)
+      const asked = presenter.bones(side, aim)!
+      assert.deepEqual(presenter.bones(side), still)
+      assert.equal(asked.gesture, 'wave')
+      assert.equal(asked.hand.length, 21)
+      assert.equal(presenter.bones(side, { ...aim, up: Number.NaN }), null)
+      const far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+      const apart = (a: typeof asked, b: typeof asked) => Math.max(far(a.shoulder, b.shoulder), far(a.elbow, b.elbow), far(a.wrist, b.wrist), ...a.hand.map((q, i) => far(q, b.hand[i])))
+      presenter.aim(side, aim)
+      step(0.1, 150, lean)
+      const there = presenter.bones(side)!
+      assert.ok(apart(there, presenter.bones(side, aim)!) < 1e-6, `${apart(there, presenter.bones(side, aim)!)}`)
+      assert.ok(apart(there, asked) > 3, 'the body leans')
+      step(5.1, 1)
+      assert.ok(apart(presenter.bones(side)!, asked) < 1e-6)
+      presenter.aim(side, null)
+    }
+  }
+  finally {
+    done()
+  }
+})
+
 test('a band on the forearm goes up with the modelled arm and comes back to where it was, drawn over the arm; on a flat one it goes as the drawn arm does', () => {
   for (const modelled of [true, false]) {
     const { presenter, outfit, done } = setUp()
