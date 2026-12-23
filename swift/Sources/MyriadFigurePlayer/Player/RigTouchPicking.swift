@@ -172,10 +172,22 @@ public struct RigSceneTouchSurface: Sendable {
     public func hit(_ point: SIMD2<Double>, frame: RigSceneMotion.Frame) -> RigTouchPicking.Hit? {
         // Only on her canvas (touchPointInView).
         let canvas = geometry.artwork.document.pixelCanvas
-        guard point.x >= 0, point.y >= 0, point.x < canvas.width, point.y < canvas.height, let layers = layers(frame) else { return nil }
+        guard point.x >= 0, point.y >= 0, point.x < canvas.width, point.y < canvas.height, var layers = layers(frame) else { return nil }
         // In her own order, not her legs' as they pass (`touchLayers`), but for what her package's switches have moved: part
         // way, where most of it is (`drawnTouchLayers`).
         let order = drawing?.stack(Array(layers.indices),shares: frame.switched.map { ($0 + 0.5).rounded(.down) }).map(\.id)
-        return RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: layers,atlas: atlas,frame: .init(pivotX: frame.bodyPivot.x,pivotY: frame.bodyPivot.y,cosine: cos(frame.bodyRoll),sine: sin(frame.bodyRoll),bendHeight: frame.bodyBendHeight,bodyLift: frame.bodyLift),order: order)
+        let arms = Arm3D.touched(frame.arms, at: .init(point.x, point.y)), body = RigTouchPicking.Frame(pivotX: frame.bodyPivot.x,pivotY: frame.bodyPivot.y,cosine: cos(frame.bodyRoll),sine: sin(frame.bodyRoll),bendHeight: frame.bodyBendHeight,bodyLift: frame.bodyLift)
+        for (on, over) in arms.up {
+            for ids in over where !ids.isEmpty {
+                // (The rest as if hidden, not left out: a layer names others by their places.)
+                var among = layers
+                for (i, layer) in geometry.layers.enumerated() where !ids.contains(layer.id) { among[i].opacity = 0 }
+                if let hit = RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: among,atlas: atlas,frame: body,order: order) { return hit }
+            }
+            // (An arm in the round has no place on the atlas to tell.)
+            if let on, let layer = geometry.layers.firstIndex(where: { $0.id == on }) { return .init(triangle: 0,u: 0,v: 0,layerIndex: layer,region: RigTouchPicking.region(role: layers[layer].role)) }
+        }
+        for (i, layer) in geometry.layers.enumerated() { if let opacity = arms.opacity[layer.id] { layers[i].opacity = opacity } }
+        return RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: layers,atlas: atlas,frame: body,order: order)
     }
 }

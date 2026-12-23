@@ -1,16 +1,18 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmVariant } from '../package/types'
+import type { PoseFigure } from '../pose/poseFrame'
 import type { Modelled } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test, { before } from 'node:test'
 import { arm3DOnBody } from '../arm3d/arm3dArm'
+import { arm3DFolded } from '../arm3d/arm3dCarry'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
 import { armPatches, EditMarks, paintSources } from '../edit/editMarks'
 import { IDENTITY_DRIVER } from '../motion/driver'
-import { capturePose, poseFrame } from '../pose/poseFrame'
+import { capturePose, poseFits, poseFrame } from '../pose/poseFrame'
 import { layerCropRect, readLayerPixels } from '../render/webglRuntime'
 import { fakeGl, newGlLedger } from '../stage/stage.test-support'
 import { carriedPieces } from './armCarried'
@@ -461,6 +463,121 @@ test('a gesture that holds its hand off its drawing brings it there, a bust\'s w
   }
 })
 
+test('a bust\'s gesture layer is gone from under an arm put off its drawing, and whole under one left to its gestures', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    presenter.adopt(outfit({ L: ['wave', 'point'], R: [] }).binding)
+    const drawn = () => Math.max(...presenter.modelledArms()[0].arm.gestures.map(({ layer }) => layer.frameOpacity))
+    let t = 0
+    const seen = (frames: number) => Array.from({ length: frames }, () => {
+      frame(t += 1 / 60)
+      return drawn()
+    })
+    presenter.request('L', 'wave')
+    assert.ok(seen(120).every(it => it === 1))
+    presenter.request('L', 'point')
+    assert.ok(seen(120).every(it => it === 1), 'between two gestures')
+    presenter.request('L', 'wave')
+    seen(120)
+    const at = presenter.aimOf('L', 'wave')!
+    presenter.aim('L', { ...at, up: at.up + 0.25 })
+    const out = seen(90)
+    assert.equal(out.at(-1), 0)
+    presenter.aim('L', null)
+    const back = seen(180)
+    assert.equal(back.at(-1), 1)
+    // Never at once, either way.
+    for (const run of [out, [0, ...back]]) assert.ok(run.every((it, i) => i === 0 || Math.abs(it - run[i - 1]) < 0.2), `${run}`)
+  }
+  finally {
+    done()
+  }
+})
+
+test('what a bust\'s gestures keep of the hanging sleeve goes with the arm, shown or not, and a pose of her says so from the first', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave', 'point'], R: [] })
+    presenter.adopt(binding)
+    const pictures = () => presenter.modelledArms()[0].arm.gestures.map(({ layer }) => layer)
+    const figure = { layers, collarClip: null, mouth: null, armVariants: presenter } as unknown as PoseFigure
+    // Before any was drawn: their vertices are said, and an older pose, which has none of them, is hers too.
+    const drawn = { renderFrame: { viewWidth: 1, viewHeight: 1, bodyPivotX: 0, bodyPivotY: 0, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0 }, layers, arms: [], sticker: null }
+    const taken = capturePose(figure, drawn as unknown as Parameters<typeof capturePose>[1], { key: 'hers', time: 0, driver: IDENTITY_DRIVER, mouth: null })
+    const at = pictures().map(layer => layers.indexOf(layer))
+    for (const i of at) assert.deepEqual(taken.layers[i]!.vertices, layers[i]!.rest)
+    let t = 0
+    const run = (frames: number) => {
+      for (let i = 0; i < frames; i++) frame(t += 1 / 60)
+    }
+    run(60)
+    for (const layer of pictures()) assert.ok(layer.deformed.every((it, i) => Math.abs(it - layer.rest[i]) < 1e-3), 'the arm hanging as it was drawn')
+    // The pictures carried aside, the arm not: down the sleeve they stay with the arm, at the shoulder they go.
+    for (const layer of pictures()) Object.assign(layer, { geometryDirty: false }).layerTransform[6] = 6
+    run(1)
+    assert.ok(pictures().every(layer => layer.geometryDirty), 'sent again where they moved')
+    assert.ok(pictures().some(layer => layer.frameOpacity === 0) && pictures().some(layer => layer.frameOpacity > 0))
+    for (const layer of pictures()) {
+      const by = Array.from({ length: layer.rest.length / 2 }, (_, i) => layer.deformed[i * 2] - layer.rest[i * 2])
+      assert.ok(Math.abs(Math.min(...by) + 6) < 0.05 && Math.max(...by) < 1e-3, `${layer.source.name} ${Math.min(...by)} ${Math.max(...by)}`)
+    }
+    for (const layer of pictures()) layer.layerTransform[6] = 0
+    run(1)
+    for (const layer of pictures()) assert.ok(layer.deformed.every((it, i) => Math.abs(it - layer.rest[i]) < 1e-3), `${layer.source.name} back with the arm`)
+    // Raised, they lie as drawn, wherever they are carried.
+    presenter.request('L', 'wave')
+    for (const layer of pictures()) layer.layerTransform[6] = 6
+    run(120)
+    for (const layer of pictures()) assert.ok(layer.deformed.every((it, i) => Math.abs(it - layer.rest[i]) < 1e-3))
+    // A pose from before, with none of their vertices, and one of now both fit; another layer's without its own does not.
+    const own = { ...taken, arms: capturePose(figure, drawn as unknown as Parameters<typeof capturePose>[1], { key: 'hers', time: 0, driver: IDENTITY_DRIVER, mouth: null }).arms }
+    const without = (these: readonly number[]) => ({ ...own, layers: own.layers.map((it, i) => these.includes(i) ? { ...it, vertices: null } : it) })
+    assert.equal(poseFits(figure, 'hers', own), true)
+    assert.equal(poseFits(figure, 'hers', without(at)), true)
+    const moving = layers.findIndex((layer, i) => !at.includes(i) && own.layers[i]!.vertices !== null)
+    if (moving >= 0) assert.equal(poseFits(figure, 'hers', without([moving])), false)
+  }
+  finally {
+    done()
+  }
+})
+
+test('a bust\'s gesture layer held off where it was drawn goes as its arm rises and is back as it hangs; a standing figure\'s stays', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    const { binding } = outfit({ L: ['wave', 'point'], R: ['chin'] }, (layers) => {
+      for (const { source: { armVariant } } of layers) { if (armVariant) armVariant.held = { out: 0.05, up: 0.25 }
+}
+    })
+    presenter.adopt(binding)
+    const [bust, figure] = presenter.modelledArms().map(({ arm }) => () => Math.max(...arm.gestures.map(({ layer }) => layer.frameOpacity)))
+    let t = 0
+    const run = (frames: number, each?: () => void) => {
+      for (let i = 0; i < frames; i++) {
+        frame(t += 1 / 60)
+        each?.()
+      }
+    }
+    presenter.request('L', 'wave')
+    presenter.request('R', 'chin')
+    run(150)
+    assert.deepEqual([bust(), figure()], [0, 1])
+    presenter.request('L', 'point')
+    run(150)
+    assert.equal(bust(), 0, 'held in the other gesture too')
+    assert.equal((Reflect.get(presenter.modelledArms()[0].arm, 'shown') as { gesture: string }).gesture, 'point')
+    presenter.request('L', null)
+    presenter.request('R', null)
+    run(200)
+    presenter.request('L', 'wave')
+    run(1)
+    assert.equal(bust(), 1, 'whole again before it goes up once more')
+  }
+  finally {
+    done()
+  }
+})
+
 test('a standing figure\'s fingers are not cut to its drawn hand, its hanging hand found or not', () => {
   for (const found of [true, false]) {
     const { ledger, presenter, outfit, frame, done } = setUp()
@@ -831,5 +948,312 @@ test('a band on the forearm goes up with the modelled arm and comes back to wher
     finally {
       done()
     }
+  }
+})
+
+test('what a bust wears stays where it is given while her arm hangs, its hand out of the picture, and goes with the hand raised', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave'], R: [] })
+    presenter.adopt(binding)
+    const { arm } = presenter.modelledArms()[0]
+    const { rest, fore } = arm.gestures[0].bound.shape
+    const [ex, ey] = rest.e
+    const [wx, wy] = rest.w
+    const down = [(wx - ex) / fore, (wy - ey) / fore]
+    // About the sleeve's end; and past the wrist, on the palm.
+    const cuff = [wx - down[0] * fore * 0.4, wy - down[1] * fore * 0.4]
+    const palm = [wx + down[0] * fore * 0.12, wy + down[1] * fore * 0.12]
+    const worn = [cuff, palm].map(([x, y], i) => {
+      const corners = Float32Array.from([x - 2, y - 2, x + 2, y - 2, x + 2, y + 2, x - 2, y + 2])
+      return { ...layers[0], source: { ...layers[0].source, x: x - 2, y: y - 2, w: 4, h: 4, name: `objects:piece-${'ab'[i]}`, role: 'objects', mount: 'handwear@l' }, rest: corners, deformed: corners.slice(), layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), frameOpacity: 1, follows: false } as Anime25DGpuLayer
+    })
+    let t = 0
+    const step = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        presenter.applyOpacity(t += 1 / 30)
+        presenter.applyLift(t)
+      }
+    }
+    const at = () => worn.map(({ layerTransform: m }, i) => {
+      const [x, y] = [cuff, palm][i]
+      return [m[0] * x + m[3] * y + m[6], m[1] * x + m[4] * y + m[7]]
+    })
+    const off = (a: number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+    step(5)
+    // With nothing worn yet: where an editor finds its first piece's place.
+    for (const [x, y] of [cuff, palm]) {
+      const { x: hx, y: hy } = presenter.wornPoint('L', 'hanging', x, y)!
+      assert.ok(off([hx, hy], [x, y]) < 0.01, `${hx} ${hy} for ${x} ${y}`)
+    }
+    presenter.carry(carriedPieces([...layers, ...worn]))
+    step(1)
+    const resting = at()
+    assert.ok(off(resting[0], cuff) < 0.01 && off(resting[1], palm) < 0.01, `${resting}`)
+    assert.deepEqual([cuff, palm].map(([x, y]) => presenter.wornPoint('L', 'now', x, y)!.bone), [1, 2])
+    presenter.request('L', 'wave')
+    step(90)
+    const { w, hand } = presenter.drawnArms()[0].now!.frame.pose
+    const root = hand[9]
+    const raised = at()[1]
+    // On the palm, between the wrist and the middle finger's root.
+    const long = off([...w], root)
+    assert.ok(off(raised, w) < long && off(raised, root) < long, `${raised} between ${w} and ${root}`)
+    presenter.request('L', null)
+    step(150)
+    assert.ok(off(at()[1], palm) < 0.01, `${at()[1]}`)
+  }
+  finally {
+    done()
+  }
+})
+
+test('a modelled arm is picked where it is drawn: as its gesture raised or aimed, as the portrait\'s arm hanging, under what it wears', () => {
+  const { ledger, presenter, outfit, frame, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave', 'point'], R: [] })
+    presenter.adopt(binding)
+    const { width, height } = FIGURE_CANVAS
+    // What is read back of a pixel: the arm itself, then within its upper arm's mark, then where neither its forearm
+    // nor its hand is.
+    let pixel = [255, 0, 0]
+    let reads = 0
+    ledger.read = (into) => { (into as Uint8Array).fill((into as Uint8Array).length === 4 ? pixel[reads++] : 255) }
+    let t = 0
+    const run = (frames: number) => { for (let i = 0; i < frames; i++) frame(t += 1 / 60) }
+    const pick = (x: number, y: number) => {
+      reads = 0
+      return presenter.modelledAt(x, y, { x: 1, y: 1 }, width, height)
+    }
+    const at = (x: number, y: number) => pick(x, y).flatMap(({ layer }) => layer?.source.name ?? [])
+    run(30)
+    assert.deepEqual(at(60, 200), ['handwear-L'])
+    presenter.request('L', 'wave')
+    run(150)
+    assert.deepEqual(at(60, 200), ['arm-variant-wave-L'])
+    presenter.aim('L', { out: 0.5, up: -0.2, forward: 0.4, hand: 'wave' })
+    run(120)
+    assert.deepEqual(at(60, 200), ['arm-variant-wave-L'])
+    // Past the canvas nothing is asked, and where the arm is not drawn it is not there.
+    assert.deepEqual([at(-1, 200), at(60, height)], [[], []])
+    pixel = [20, 0, 0]
+    assert.deepEqual(at(60, 200), [])
+    // Its gestures' own pictures are never what is picked: the flat arm on the other side is.
+    assert.deepEqual([...presenter.modelledLayers()].map(({ source }) => source.name), ['arm-variant-wave-L', 'arm-variant-point-L'])
+    // What it wears lies on it, beside it too, but for what its upper arm wears where the forearm is folded up over it;
+    // what the portrait draws in front of it only where that is drawn over it again.
+    const { arm } = presenter.modelledArms()[0]
+    const [band, ring] = layers.filter(({ source }) => source.name === 'face' || source.name === 'front-hair')
+    arm.carried = { upper: [band], lower: [ring] }
+    assert.ok(arm3DFolded(presenter.drawnArms()[0].now!.frame.pose))
+    const { front } = arm
+    for (const [read, over] of [
+      [[255, 0, 0], [[ring]]],
+      [[255, 0, 255], [[ring], [band]]],
+      [[255, 255, 255], [front, [ring], [band]]],
+      [[0], [[ring], [band]]],
+    ] as const) {
+      pixel = [...read]
+      assert.deepEqual(pick(60, 200)[0].over, over, `${read}`)
+    }
+    pixel = [255, 0, 0]
+    presenter.dispose()
+    // A standing figure's as well.
+    presenter.adopt(outfit({ L: [], R: ['wave', 'chin'] }).binding)
+    presenter.aim('L', null)
+    presenter.request('L', null)
+    run(30)
+    assert.deepEqual(at(200, 200), ['handwear-R'])
+    presenter.request('R', 'chin')
+    run(150)
+    assert.deepEqual(at(200, 200), ['arm-variant-chin-R'])
+  }
+  finally {
+    done()
+  }
+})
+
+for (const [whose, side, model, flat] of [['a bust', 'L', 'wave', 'point'], ['a standing figure', 'R', 'chin', 'wave']] as const) {
+  test(`${whose}'s gesture with no model comes up flat once the modelled arm is down and out, and that is back once it is down`, () => {
+    const { presenter, warned, outfit, frame, done } = setUp()
+    try {
+      const { layers, binding } = outfit({ L: [], R: [], [side]: [model] })
+      presenter.adopt(binding)
+      assert.deepEqual(warned, [])
+      assert.deepEqual([...presenter.gestures()[side]].sort(), [model, flat].sort())
+      assert.deepEqual(presenter.flatLayers(side).map(({ source }) => source.armVariant!.gesture), [flat])
+      const drawing = presenter.flatLayers(side)[0]
+      const portrait = layers.find(({ source }) => source.role === 'handwear' && source.side === side)!
+      let t = 0
+      const seen = (frames: number) => Array.from({ length: frames }, () => {
+        for (const layer of layers) { if (layer.source.role === 'handwear') layer.frameOpacity = 1
+}
+        frame(t += 1 / 60)
+        const now = presenter.drawnArms().find((it) => it.side === side)?.now
+        return { modelled: now?.frame.presence ?? 0, hanging: now?.frame.hanging ?? 1, flat: drawing.frameOpacity, portrait: portrait.frameOpacity, raised: presenter.raised()[side] }
+      })
+      presenter.request(side, model)
+      assert.deepEqual([seen(150).at(-1)!].map((it) => [it.modelled, it.flat, it.portrait, it.raised]), [[1, 0, 0, model]])
+      // From the modelled one to the drawn one, and back: never both, and always one of the three arms whole.
+      const never = (run: ReturnType<typeof seen>) => {
+        for (const it of run) {
+          assert.ok(it.flat === 0 || it.modelled === 0, JSON.stringify(it))
+          assert.ok(it.modelled === 1 || it.hanging > 0.999, `it goes where it hangs: ${JSON.stringify(it)}`)
+          assert.ok(Math.max(it.modelled, it.flat, it.portrait) === 1, JSON.stringify(it))
+        }
+      }
+      presenter.request(side, flat)
+      const over = seen(180)
+      never(over)
+      assert.deepEqual([over.at(-1)!.flat, over.at(-1)!.portrait, over.at(-1)!.raised], [1, 0, flat])
+      assert.ok(over.findIndex((it) => it.flat === 1) < 90, `up after ${over.findIndex((it) => it.flat === 1)} frames`)
+      presenter.request(side, model)
+      const back = seen(180)
+      never(back)
+      assert.deepEqual([back.at(-1)!.modelled, back.at(-1)!.flat, back.at(-1)!.portrait, back.at(-1)!.raised], [1, 0, 0, model])
+      // A hand asked to be somewhere is the modelled arm's: the drawn gesture goes down for it, and comes up again after.
+      presenter.request(side, flat)
+      seen(180)
+      presenter.aim(side, presenter.aimOf(side, model))
+      const aimed = seen(120)
+      never(aimed)
+      assert.deepEqual([aimed.at(-1)!.modelled, aimed.at(-1)!.flat], [1, 0])
+      presenter.aim(side, null)
+      const after = seen(180)
+      never(after)
+      assert.equal(after.at(-1)!.flat, 1)
+      // Nothing asked: down, and as it hangs without.
+      presenter.request(side, null)
+      const rest = seen(180)
+      never(rest)
+      assert.deepEqual([rest.at(-1)!.flat, rest.at(-1)!.raised, rest.at(-1)!.modelled + rest.at(-1)!.portrait], [0, null, 1])
+    }
+    finally {
+      done()
+    }
+  })
+}
+
+test('a modelled arm is touched where it is: hanging as the portrait\'s own arm, up on its bones, under what lies on it', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave', 'point'], R: ['wave'] })
+    presenter.adopt(binding)
+    let t = 0
+    const run = (frames: number) => { for (let i = 0; i < frames; i++) frame(t += 1 / 60) }
+    const [left] = presenter.modelledArms()
+    const { arm } = left
+    const gestures = arm.gestures.map(({ layer }) => layer)
+    const names = (map: ReadonlyMap<unknown, number>, at: number) => [...map].filter(([, opacity]) => opacity === at).map(([layer]) => (layer as Anime25DGpuLayer).source.name).sort()
+    const own = [...arm.bases, ...arm.pieces]
+    // What the hanging one is touched by is worked out every frame, though it is not drawn as a layer.
+    for (const layer of own) assert.ok((layer.followedByArms ?? 0) > 0, layer.source.name)
+    run(30)
+    const hanging = presenter.touchedAt(60, 200)
+    assert.deepEqual(hanging.arms, [])
+    assert.deepEqual(names(hanging.opacity, 0), ['arm-variant-point-L', 'arm-variant-wave-L', 'arm-variant-wave-R'])
+    for (const layer of own) assert.equal(hanging.opacity.get(layer), 1, layer.source.name)
+
+    presenter.request('L', 'wave')
+    run(150)
+    const { s, e, w } = presenter.drawnArms()[0].now!.frame.pose
+    const between = (a: readonly number[], b: readonly number[]): [number, number] => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+    const [band, ring] = layers.filter(({ source }) => source.name === 'face' || source.name === 'front-hair')
+    arm.carried = { upper: [band], lower: [ring] }
+    const up = presenter.touchedAt(...between(e, w))
+    for (const layer of own) assert.ok(!up.opacity.has(layer))
+    for (const layer of gestures) assert.equal(up.opacity.get(layer), 0)
+    // The other arm hangs, and is no arm that is up.
+    assert.equal(up.arms.length, 1)
+    assert.equal(up.arms[0].on, gestures.find(({ source }) => source.name === 'arm-variant-wave-L'))
+    // The forearm is folded up over its upper arm, and over what that wears.
+    assert.ok(arm3DFolded(presenter.drawnArms()[0].now!.frame.pose))
+    assert.deepEqual(up.arms[0].over, [[ring]])
+    // Beside it, what it wears is there still.
+    assert.deepEqual(presenter.touchedAt(2000, 2000).arms, [{ on: null, over: [[ring], [band]] }])
+    // On its upper arm alone, under what the portrait draws in front of that.
+    const front = layers.filter(({ source }) => source.name === 'body')
+    assert.equal(front.length, 1)
+    arm.front = front
+    const onUpper = [0.1, 0.2, 0.3, 0.4, 0.5].map((k) => presenter.touchedAt(s[0] + (e[0] - s[0]) * k, s[1] + (e[1] - s[1]) * k).arms[0])
+    assert.ok(onUpper.some(({ on, over }) => on && over[0] === front && over.length === 3), 'its upper arm')
+
+    // Two up: the one drawn last is the uppermost.
+    presenter.request('R', 'wave')
+    run(150)
+    assert.equal(presenter.touchedAt(...between(e, w)).arms.length, 2)
+    assert.equal(presenter.touchedAt(...between(e, w)).arms[1].over.length, 1)
+  }
+  finally {
+    done()
+  }
+})
+
+test('asked for another modelled gesture as it makes way for a flat one, the arm stays where it hangs till it is wholly in; and its cloths are back in their layers before it goes', () => {
+  for (const [side, one, other] of [['L', 'wave', 'point'], ['R', 'chin', 'wave']] as const) {
+    const { presenter, outfit, frame, done } = setUp()
+    try {
+      const { layers, binding } = outfit({ L: [], R: [], [side]: [one, other] }, (layers) => {
+        // A third gesture, drawn alone.
+        const like = layers.find(({ source }) => source.role === 'arm-variant' && source.side === side)!
+        layers.push({ ...like, rest: like.rest.slice(), deformed: like.deformed.slice(), layerTransform: like.layerTransform.slice(), source: { ...like.source, name: 'arm-variant-chest', armVariant: { gesture: 'chest', lift: 'whole' } } })
+      })
+      presenter.adopt(binding)
+      const { arm } = presenter.modelledArms().find((it) => it.side === side)!
+      // A cloth over it, still out of its layer.
+      const cloth = { awake: false, step() {}, fold: () => null, drawn: () => ({ under: { indexCount: 0 }, front: null }), over: [], dispose() {} }
+      let t = 0
+      const run = (frames: number, asked: string | null) => {
+        presenter.request(side, asked)
+        for (let i = 0; i < frames; i++) {
+          for (const layer of layers) { if (layer.source.role === 'handwear') layer.frameOpacity = 1
+}
+          frame(t += 1 / 60)
+          const now = presenter.drawnArms().find((it) => it.side === side)?.now
+          if (now && now.frame.presence < 1) assert.ok(now.frame.hanging > 0.999, `${side} ${asked}, frame ${i}: half in at ${now.frame.hanging}`)
+        }
+      }
+      for (let gap = 60; gap <= 80; gap += 2) {
+        run(120, one)
+        run(gap, 'chest')
+        run(150, other)
+        assert.equal(presenter.raised()[side], other)
+        run(150, null)
+      }
+      arm.cloths = [cloth as never]
+      cloth.awake = true
+      run(150, 'chest')
+      assert.deepEqual([presenter.drawnArms().find((it) => it.side === side)?.cloths.length, presenter.raised()[side]], [1, null])
+      cloth.awake = false
+      run(60, 'chest')
+      assert.deepEqual([presenter.drawnArms().find((it) => it.side === side)?.now, presenter.raised()[side]], [null, 'chest'])
+    }
+    finally {
+      done()
+    }
+  }
+})
+
+test('a colour previewed on a part of a gesture with no model is laid on its drawing, beside one that has a model', async () => {
+  const { gl, presenter, outfit, done } = setUp()
+  const { atlas } = modelledFigure()
+  const laid: string[] = []
+  const marks = new EditMarks(presenter, () => {})
+  try {
+    const { layers, binding } = outfit({ L: ['wave'], R: [] })
+    presenter.adopt(binding)
+    const sources = paintSources(layers)
+    Object.assign(gl, { texSubImage2D: (...[, , x, y]: unknown[]) => laid.push(sources.find((source) => {
+      const rect = layerCropRect(atlas, source)
+      return rect[0] === x && rect[1] === y
+    })?.name ?? '') })
+    const mask = { width: FIGURE_CANVAS.width, height: FIGURE_CANVAS.height, pixels: new Uint8ClampedArray(FIGURE_CANVAS.width * FIGURE_CANVAS.height * 4).fill(255) }
+    const on = { gl, layers, sources, patches: [], atlas, texture: {} as WebGLTexture, canvasHeight: FIGURE_CANVAS.height, arm: { gl, atlas, canvasWidth: FIGURE_CANVAS.width } }
+    marks.show(on, [{ layers: [], hue: 120, saturation: 0, lightness: 0, piece: 'topwear', marks: ['handwear-L', 'arm-variant-wave-L', 'arm-variant-point-L'].map(layer => ({ layer, mask, x: 0, y: 0 })) }])
+    assert.deepEqual(laid.sort(), ['arm-variant-point-L', 'handwear-L'])
+  }
+  finally {
+    await marks.stop()
+    done()
   }
 })

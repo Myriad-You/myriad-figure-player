@@ -73,6 +73,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         let mut motion = Motion::new(&shape, wave, side, keep, hung, away);
         let anchor = shape.rest.s;
         let expected = &oracle[name];
+        near_pose(&super::carry::worn_on(&motion, &shape), &expected["worn"], &format!("{name} worn"));
         near_pose(&motion.key_pose(0, anchor), &expected["key0"], &format!("{name} key 0"));
         near_pose(&motion.key_pose(1, anchor), &expected["key1"], &format!("{name} key 1"));
         let mut t = 0.0;
@@ -113,6 +114,89 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
     for (j, p) in blend_hands(&rest.hand, &raised.hand, 0.37).iter().enumerate() {
         near3(*p, &oracle["blend"][j], &format!("blend {j}"));
     }
+}
+
+#[test]
+fn what_a_gesture_draws_under_its_arm_fades_as_the_arm_is_put_off_it() {
+    // (arm3d.test.ts's own cases.)
+    let cases = [
+        (0.0, [25.0, 100.0, 40.0], true, 0.01, 0.0),
+        (0.0, [25.0, 105.0, 40.0], true, 0.01, 0.0),
+        (0.0, [25.0, 107.0, 40.0], true, 0.01, 0.1),
+        (0.45, [25.0, 105.0, 0.0], true, 0.01, 0.55),
+        (0.45, [25.0, 103.0, 0.0], true, 0.01, 0.35),
+        (0.95, [-30.0, 100.0, 0.0], true, 0.02, 1.0),
+        (0.45, [60.0, 140.0, 0.0], false, 0.01, 0.45),
+        (0.45, [40.0, 100.0, 0.0], false, 0.01, 0.35),
+        (0.05, [0.0, 100.0, 0.0], false, 0.01, 0.0),
+        (0.0, [60.0, 140.0, 0.0], false, 0.01, 0.0),
+    ];
+    for (before, e, put, dt, after) in cases {
+        let now = super::reach::bared(before, e, [[0.0, 100.0, 9.0], [50.0, 100.0, -9.0]], 100.0, put, dt);
+        assert!((now - after).abs() < 1e-9, "{before} {e:?} {put}: {now}");
+    }
+}
+
+#[test]
+fn what_a_gesture_keeps_of_the_hanging_sleeve_hangs_with_the_arm() {
+    // (arm3d.test.ts's own cases.) The body leans: a turn and a shift.
+    let placed = |p: [f64; 2]| {
+        let (s, c) = 0.1f64.sin_cos();
+        [p[0] * c - p[1] * s + 30.0, p[0] * s + p[1] * c - 5.0]
+    };
+    let rest = [[100.0, 90.0], [100.0, 120.0], [110.0, 160.0], [90.0, 200.0], [105.0, 215.0], [100.0, 280.0]];
+    let was = [[100.0, 100.0, 0.0], [100.0, 200.0, 5.0], [90.0, 300.0, 9.0]];
+    let now = [[118.0, 104.0, 0.0], [95.0, 203.0, 5.0], [70.0, 300.0, 9.0]];
+    let cases = [
+        (1.0, [[120.515, 94.534], [113.829, 123.861], [114.1, 165.7], [85.124, 201.092], [97.654, 218.535], [82.881, 281.812]]),
+        (0.4, [[120.515, 94.534], [116.044, 124.175], [119.726, 165.389], [93.8, 202.228], [106.868, 219.059], [94.081, 282.875]]),
+        (0.0, [[120.515, 94.534], [117.52, 124.384], [123.477, 165.182], [99.584, 202.986], [113.011, 219.408], [101.547, 283.585]]),
+    ];
+    for (share, at) in cases {
+        for (i, (r, to)) in rest.iter().zip(at).enumerate() {
+            let q = placed(super::hung::hung_point(*r, *r, &was, &now, share, &placed));
+            assert!((q[0] - to[0]).abs() < 2e-3 && (q[1] - to[1]).abs() < 2e-3, "{share} {i}: {q:?}");
+        }
+    }
+}
+
+#[test]
+fn a_held_forearms_cut_goes_with_its_own_bone() {
+    // (arm3d.test.ts's own cases.)
+    let near = |got: &[f64], want: &[f64]| assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?}");
+    let carried = super::hung::bone_carry([95.0, 203.0, 5.0], [70.0, 300.0, 9.0], [100.0, 200.0, 5.0], [180.0, 110.0, 9.0]);
+    near(&carried, &[-1.069364161849711, -0.5491329479768786, 90.11560693641617, 469.2485549132948]);
+    let side = super::hung::upper_side([60.0, 90.0, 0.0], [100.0, 200.0, 5.0], [180.0, 110.0, 9.0]);
+    near(&side, &[-0.9822046873332094, -0.18781361021148693, 135.78319077561835]);
+    near(&super::hung::upper_side([100.0, 100.0, 0.0], [100.0, 200.0, 5.0], [100.0, 150.0, 9.0]), &[0.0; 3]);
+}
+
+#[test]
+fn a_busts_held_arm_is_cut_where_its_gesture_draws_none() {
+    use super::prepare::{HeldOn, Rect, body_over, held_clip};
+    // (arm3d.test.ts's own cases.)
+    let picture = |f: &dyn Fn(usize, usize) -> [u8; 4]| (0..100).flat_map(|i| f(i % 10, i / 10)).collect::<Vec<u8>>();
+    let gesture = picture(&|x, _| [90, 90, 90, if x < 5 { 255 } else if x == 5 { 60 } else { 0 }]);
+    let body = picture(&|x, y| [200, 180, 160, if y < 3 && x > 7 { 0 } else { 255 }]);
+    let portrait = picture(&|_, y| [if y > 7 { 170 } else { 200 }, 180, 160, 255]);
+    // Two pixels wide, twenty high: down its left side its line runs down, on the right it comes in halfway.
+    let ground = ((0..20).flat_map(|y| [10, 20, 0, 255, 30, if y < 10 { 5 } else { 40 }, 0, 255]).collect::<Vec<u8>>(), Rect { x: 104.0, y: 203.0, w: 2.0, h: 20.0 });
+    let on = HeldOn { gesture: &gesture, body: &body, under: &[0; 400], portrait: &portrait };
+    let places: [[usize; 2]; 14] = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 214], [105, 215], [104, 215]];
+    let cuts: [[u8; 3]; 14] = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [65, 5, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]];
+    // (A forearm that swings off its drawing is not cut by it.)
+    for (forearm, blue) in [(Some([[110.0, 200.0], [110.0, 220.0]]), true), (None, false)] {
+        let (pixels, rect) = held_clip(Some(&ground), &on, [10, 10], Rect { x: 100.0, y: 200.0, w: 20.0, h: 20.0 }, forearm).unwrap();
+        assert_eq!(rect, Rect { x: 20.0, y: 120.0, w: 180.0, h: 180.0 });
+        for ([x, y], cut) in places.iter().zip(cuts) {
+            let o = ((y - 120) * 180 + x - 20) * 4;
+            assert_eq!(pixels[o..o + 3], [cut[0], cut[1], if blue { cut[2] } else { 0 }], "{x} {y}");
+        }
+    }
+    let mut under = vec![0u8; 64];
+    under[3] = 200;
+    body_over(&mut under, Rect { x: 0.0, y: 0.0, w: 4.0, h: 4.0 }, &[0, 0, 0, 90, 0, 0, 0, 180, 0, 0, 0, 0, 0, 0, 0, 0], [2, 2], Rect { x: 1.0, y: 0.0, w: 2.0, h: 4.0 });
+    assert_eq!(under.iter().skip(3).step_by(4).copied().collect::<Vec<u8>>(), [200, 90, 180, 0, 0, 90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 #[test]
@@ -1503,7 +1587,9 @@ fn her_modelled_arm_turned_over_into_its_own_target_and_back_lies_on_her_frame_w
         let mut points = vec![arm.s, arm.e, arm.w];
         points.extend_from_slice(&arm.hand);
         // Her shoulder, elbow, wrist and hand, out by a sleeve's breadth; her hand alone; her upper arm.
-        let ((in_arm, arm_area), (in_hand, hand_area), (in_upper, _)) = (boxed(&points, reach * 0.4), boxed(&arm.hand, 0.0), boxed(&[arm.s, arm.e], reach * 0.25));
+        // (Hanging, what the portrait draws over its arm lies over it all the way down.)
+        let over = if *gesturing { [arm.s, arm.e, arm.e] } else { [arm.s, arm.e, arm.w] };
+        let ((in_arm, arm_area), (in_hand, hand_area), (in_upper, _)) = (boxed(&points, reach * 0.4), boxed(&arm.hand, 0.0), boxed(&over, reach * 0.25));
         let inside = changed.iter().filter(|&&p| in_arm(p)).count();
         let on_hand = changed.iter().filter(|&&p| in_hand(p)).count();
         let upper = again.iter().filter(|&&p| in_upper(p)).count();
@@ -1544,4 +1630,82 @@ fn a_busts_drawn_hand_is_as_drawn_larger_or_smaller_too() {
     assert_eq!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, false), 0.0, "one modelled whole is not grown");
     assert!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, true) > 1.0 - 1e-9);
     assert_eq!(hand_exactness(&drawn, &laid(2.2), 1.0, 1.0, 4.0, true), 0.0, "past what an aimed hand grows");
+}
+
+#[test]
+fn a_gesture_with_no_model_comes_up_flat_once_the_modelled_arm_is_down_and_out() {
+    // The bake figure with no model of the hand on her chest: that is raised flat, her wave (left) as modelled.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let chest = layers.iter_mut().find(|l| l["name"] == "arm-variant-chest-left").unwrap();
+    chest["armVariant"].as_object_mut().unwrap().remove("model").unwrap();
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    let at = |name: &str| rig.playback.layers.iter().position(|l| l.name == name).unwrap();
+    let (chest, portrait) = (at("arm-variant-chest-left"), at("handwear-L"));
+    assert_eq!(stage.arm_gestures()[0], ["wave", "chest"]);
+    let mut t = 0.0;
+    // Each frame: how far her modelled arm shows, how far it hangs, her chest gesture's and her portrait arm's opacity.
+    let mut run = |wave: f64, on_chest: f64, frames: usize| {
+        let mut d = crate::Driver::default();
+        d[crate::driver::Key::handWaveL] = wave;
+        d[crate::driver::Key::handChestL] = on_chest;
+        let mut seen = Vec::new();
+        for _ in 0..frames {
+            t += 1.0 / 60.0;
+            let pose = stage.step(&rig.playback, &mesh, &crate::StageFrame::new(t, 1.0 / 60.0, &d));
+            let arm = pose.arms.iter().find(|a| !a.leaving && a.side == 0).map(|a| (a.frame.presence, a.frame.hanging));
+            let (shown, hanging) = arm.unwrap_or((0.0, 1.0));
+            let (flat, drawn) = (pose.layers[chest][0], pose.layers[portrait][0]);
+            assert!(flat == 0.0 || shown == 0.0, "never both: {shown} {flat}");
+            assert!(shown == 1.0 || hanging > 0.999, "it goes where it hangs: {shown} {hanging}");
+            assert!(shown == 1.0 || flat == 1.0 || drawn == 1.0, "one of them is whole: {shown} {flat} {drawn}");
+            seen.push((shown, flat));
+        }
+        (seen, stage.raised()[0].map(str::to_owned), stage.raised_drawn()[0].map(str::to_owned))
+    };
+    let (seen, raised, flat) = run(1.0, 0.0, 150);
+    assert_eq!((seen[149], raised.as_deref(), flat), ((1.0, 0.0), Some("wave"), None));
+    let (seen, raised, flat) = run(0.0, 1.0, 180);
+    assert_eq!((seen[179], raised.as_deref(), flat.as_deref()), ((0.0, 1.0), Some("chest"), Some("chest")));
+    assert!(seen.iter().position(|s| s.1 == 1.0).unwrap() < 90);
+    let (seen, raised, flat) = run(1.0, 0.0, 180);
+    assert_eq!((seen[179], raised.as_deref(), flat), ((1.0, 0.0), Some("wave"), None));
+    let (seen, raised, _) = run(0.0, 0.0, 180);
+    assert_eq!((seen[179], raised), ((1.0, 0.0), None));
+}
+
+#[test]
+fn asked_for_another_modelled_gesture_as_it_makes_way_the_arm_stays_where_it_hangs_till_it_is_wholly_in() {
+    // The bake figure with a third gesture on her left, a point drawn alone.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let mut point = layers.iter().find(|l| l["name"] == "arm-variant-chest-left").unwrap().clone();
+    point["name"] = serde_json::json!("arm-variant-point-left");
+    point["armVariant"] = serde_json::json!({"gesture": "point"});
+    layers.push(point);
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    let mut t = 0.0;
+    let mut run = |key: crate::driver::Key, frames: usize| {
+        let mut d = crate::Driver::default();
+        d[key] = 1.0;
+        for i in 0..frames {
+            t += 1.0 / 60.0;
+            let pose = stage.step(&rig.playback, &mesh, &crate::StageFrame::new(t, 1.0 / 60.0, &d));
+            let half = pose.arms.iter().find(|a| !a.leaving && a.side == 0 && a.frame.presence < 1.0);
+            assert!(half.is_none_or(|a| a.frame.hanging > 0.999), "frame {i}: half in at {:?}", half.map(|a| a.frame.hanging));
+        }
+        stage.raised()[0].map(str::to_owned)
+    };
+    use crate::driver::Key::{handChestL, handPointL, handWaveL};
+    for gap in (55..=85).step_by(3) {
+        assert_eq!(run(handWaveL, 120).as_deref(), Some("wave"));
+        run(handPointL, gap);
+        assert_eq!(run(handChestL, 150).as_deref(), Some("chest"), "after {gap} frames");
+    }
 }

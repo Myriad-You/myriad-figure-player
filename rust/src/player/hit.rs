@@ -172,6 +172,12 @@ pub fn hit_at(
     None
 }
 
+/// A touch at `point` on her modelled arm, of the gesture layer `layer`: it has no place on the atlas to tell.
+pub(crate) fn on_arm(playback: &Playback, layer: usize, point: [f32; 2]) -> Option<Hit> {
+    let canvas = playback.pixel_canvas;
+    ((0.0..canvas.width).contains(&point[0]) && (0.0..canvas.height).contains(&point[1])).then(|| Hit { region: Region::of(&playback.layers[layer].role), layer, triangle: 0, uv: [0.0; 2] })
+}
+
 /// `RigTouchPicking.neckOpacity`: how much of her neck shows at `(u, v)` in the atlas, where it
 /// fades into her open top's skin.
 fn neck_opacity(playback: &Playback, index: usize, layer: &crate::package::Layer, u: f32, v: f32) -> f32 {

@@ -18,6 +18,33 @@ extension Arm3D {
     /// hanging.
     private static let shortest = 0.35
 
+    /// `handAlong`: the hand at `pose` from its wrist, turned in the picture as its forearm is to lie along `along`'s, and
+    /// put there.
+    private static func handAlong(_ pose: Pose, _ along: Pose) -> [V3] {
+        let turn = atan2(along.w.y - along.e.y, along.w.x - along.e.x) - atan2(pose.w.y - pose.e.y, pose.w.x - pose.e.x)
+        return pose.hand.map { add(along.w, spin(sub($0, pose.w), turn)) }
+    }
+
+    /// Whether a model is a bust's: its arm hangs out of the picture, its hand undrawn.
+    private static func isBust(_ shape: Shape) -> Bool { shape.restHand == nil && shape.restFore == nil }
+
+    /// `arm3DWornOn`: the arm as the portrait hangs it, which what it wears is drawn on. A bust's motion keeps its hand as
+    /// the gesture is drawn, up over the forearm, out of the picture: for what is worn it is turned down with that.
+    static func wornOn(_ motion: Motion, _ shape: Shape) -> Pose {
+        var hung = motion.keyPose(0, shape.rest.s)
+        if isBust(shape) { hung.hand = handAlong(motion.restPose(shape.rest.s), hung) }
+        return hung
+    }
+
+    /// `arm3DWornAt`: the arm at `pose` for what it wears, `hanging` as `wornOn` has it: a bust's come to where it hangs
+    /// (`atRest`) has its hand down as there, so what is worn stays where it is given.
+    static func wornAt(_ pose: Pose, hanging: Pose, _ shape: Shape, atRest: Bool) -> Pose {
+        guard atRest, isBust(shape) else { return pose }
+        var worn = pose
+        worn.hand = handAlong(hanging, pose)
+        return worn
+    }
+
     /// Whether the arm is bent enough (past 60°) for its forearm to come in front of its upper arm; less, a band by the
     /// elbow would be cut at it.
     static func folded(_ pose: Pose) -> Bool {

@@ -15,6 +15,7 @@ pub(crate) mod canvas;
 pub(crate) mod carry;
 pub mod cloth;
 pub mod cloth_layer;
+pub(crate) mod hung;
 pub mod look;
 pub mod math;
 pub mod mesh;
@@ -24,6 +25,7 @@ pub mod picture;
 pub mod prepare;
 pub mod reach;
 pub mod side;
+pub(crate) mod touch;
 pub mod view;
 
 #[cfg(test)]

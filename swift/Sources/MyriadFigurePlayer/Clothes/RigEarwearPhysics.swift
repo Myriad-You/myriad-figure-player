@@ -205,6 +205,15 @@ extension RigEarwearPhysics {
         let out = (x - face.cx) / max(1,(face.x1 - face.x0) / 2)
         return abs(out) < 0.3 ? 0 : (out > 0 ? 1 : -1)
     }
+    /// longEar (earwearPhysics.ts): whether the ear on a side of the head is a long one (an elf's), drawn past the face's
+    /// edge by more than half its half-width: it still stands out past the cheek at a full turn away. A layer reaching up
+    /// over the face says nothing of it: a cat's ears may be drawn there, in one with her own.
+    static func longEar(_ side: Double,face: RigFacialAnchor,layers: some Sequence<RigLayerAttachment.Source>) -> Bool {
+        layers.contains { ear in
+            ["ears","ears-l","ears-r"].contains(ear.role) && ear.y >= face.y0
+                && (side > 0 ? ear.x + ear.w - face.x1 : face.x0 - ear.x) > 0.5 * (face.x1 - face.x0) / 2
+        }
+    }
     /// earBehindFace (layerFrameDeformation.ts:437): an earring goes behind the face as the head turns its side away,
     /// from about 6° of turn to 20°; a computed turn (11°) barely starts it, a keyed one (30°) hides it.
     public static func behindFace(side: Double,turnSine: Double) -> Double {

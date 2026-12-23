@@ -715,7 +715,7 @@ Present on a gesture-arm layer: a drawn arm that rises in when the figure gestur
 |---|---|---|---|
 | `gesture` | string | yes | text(64). The gesture the arm draws. The reference driver's gestures are `wave`, `point`, `chest` and `chin` (driver fields `handWaveL`, `handPointL`, …). |
 | `lift` | string | yes | `"whole"` or `"shoulder"` |
-| `model` | record | no | §5.3.6. Without it, the arm is raised in flat. |
+| `model` | record | no | §5.3.6. Without it, the arm is raised in flat; where another gesture of that side has one, once the modelled arm hangs again and has given its place back to the portrait's own (a player of 0.5.1 or before does not raise it). |
 | `held` | record | no | Below. Not checked by the validator. |
 
 - `lift: "whole"` moves the layer as one piece, for a hand raised clear of the body.
@@ -815,8 +815,11 @@ layer:
 - one worn on an arm (`handwear`, a `handwear` piece, or a piece such a one wears) goes with that arm as a gesture raises
   it. Where the gesture arms carry a model (§5.3.6) it is drawn over the modelled arm, flat: it turns with the bone it
   lies nearest to where the portrait's arm hangs (the upper arm, the forearm, the palm or a finger's), as long along it
-  as the bone is seen, never under 0.35 of its length, and as wide across it as it is drawn. One on the upper arm goes
-  under a forearm folded up in front of it. Where they carry none, it fades with the drawn arm. One worn on either arm
+  as the bone is seen, never under 0.35 of its length, and as wide across it as it is drawn. A bust's model
+  (neither `restHand` nor `restFore`) counts as hanging its gesture's hand, turned in the picture's plane as its forearm
+  is from the gesture to hanging: below the picture's edge, where a piece on that hand is given and stays until the arm
+  is raised. One on the upper arm goes under a forearm folded up in front of
+  it. Where they carry none, it fades with the drawn arm. One worn on either arm
   (`handwear`, no side) is the nearer one's.
 
 A value not in the table is ignored: the layer plays as its role says, as does a layer of another role. A value in the
@@ -1687,7 +1690,9 @@ versions.
 | `arms` | array | One per modelled arm side (below) |
 
 **Layer pose**: `transform` (f32, 9 values, a 3×3 matrix in column order), `opacity` (number), `multiply` (f32 of 3, or
-`null`), `behindFace` (number), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move).
+`null`), `behindFace` (number), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move;
+a modelled gesture arm's layer may have `null`, as every pose written up to 0.5.1 does, and is then drawn as it rests. A
+player of 0.5.1 or before refuses a bust's pose that has them).
 
 **Arm pose**: `side` (`"L"` or `"R"`), `now` and `leaving` (drawn arm or `null`), `cloths` (array, each `null` or
 `{nodes: f32, under: u16, front: u16}`).

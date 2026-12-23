@@ -7,7 +7,6 @@ use std::sync::{Arc, PoisonError};
 use super::math::V3;
 use super::picture::Tex;
 use super::side::{Bound, Figure, Frame, Placed, Side, Swing};
-use crate::driver::Driver;
 use crate::mesh::Mesh;
 use crate::package::{Atlas, Playback};
 use crate::pose::Data;
@@ -32,6 +31,8 @@ pub struct Draw {
     pub(crate) side: usize,
     /// Which way round its elbow was turned as last drawn, kept to; afresh without.
     pub(crate) twist: Option<f64>,
+    /// The layers a touch on her takes it by, and its gesture's; none while it is not whole, nor of a pose shown.
+    pub(crate) touch: Option<(Arc<super::touch::Layers>, usize)>,
 }
 
 /// (Two draws are the same arm, posed alike, in the same pictures.)
@@ -55,6 +56,8 @@ pub struct Arms {
     sides: Vec<(usize, Side, Arc<Vec<usize>>)>,
     /// What each side wears that is a layer of its own (`Draw::carried`).
     carried: Vec<Arc<[Vec<usize>; 2]>>,
+    /// What layers each side's arm stands for to a touch (`Draw::touch`).
+    touch: Vec<Arc<super::touch::Layers>>,
     rest: Vec<Vec<[f32; 2]>>,
     indices: Vec<Vec<u32>>,
     /// Which of her layers wear a cloth's cut now, by the cloth's piece.
@@ -76,7 +79,7 @@ impl Arms {
             .collect();
         // (Nothing modelled to bind: no work.)
         if !playback.modelled_arms() || atlas.levels.is_empty() {
-            return Arms { sides: Vec::new(), carried: Vec::new(), rest, indices, worn: Default::default() };
+            return Arms { sides: Vec::new(), carried: Vec::new(), touch: Vec::new(), rest, indices, worn: Default::default() };
         }
         let figure = Figure::of(playback, atlas, rest.iter().map(Vec::as_slice).collect(), indices.clone());
         let sides: Vec<_> = [(0, "L"), (1, "R")]
@@ -88,7 +91,8 @@ impl Arms {
             })
             .collect();
         let carried = sides.iter().map(|(_, side, _): &(usize, Side, _)| Arc::new(side.carried())).collect();
-        Arms { sides, carried, rest, indices, worn: Default::default() }
+        let touch = sides.iter().map(|(_, side, _)| Arc::new(super::touch::Layers { gestures: side.followers(), portrait: side.bases.iter().chain(&side.pieces).copied().collect() })).collect();
+        Arms { sides, carried, touch, rest, indices, worn: Default::default() }
     }
 
     /// What each bound side (`[L, R]`) draws over its arm again (`Arm3DSide.front`).
@@ -125,12 +129,25 @@ impl Arms {
         self.sides.iter().find(|(s, ..)| *s == side)?.1.aim_of(gesture)
     }
 
-    /// `follow`: raises on each side the gesture whose driver is strongest past a half.
-    pub fn follow(&mut self, d: &Driver) {
+    /// `request`: what each side (`[L, R]`) is asked to raise; one it has no model of puts its arm down.
+    pub(crate) fn request(&mut self, asked: &[Option<String>; 2]) {
         for (i, side, _) in &mut self.sides {
-            let best = crate::gesture::strongest(d, *i, &side.gestures());
-            side.request(best.as_deref());
+            side.request(asked[*i].as_deref());
         }
+    }
+
+    /// Each side's arm out of the way from before a gesture arm comes up flat till that is down again (`standAside`):
+    /// `flat`, whether one is not down, and whether one is asked for.
+    pub(crate) fn make_way(&mut self, flat: [(bool, bool); 2]) {
+        for (i, side, _) in &mut self.sides {
+            let (up, asked) = flat[*i];
+            side.stand_aside(up || (asked && !side.aim_asked()));
+        }
+    }
+
+    /// Whether each side (`[L, R]`) leaves its place to a gesture arm raised flat: not modelled, or stood aside and gone.
+    pub(crate) fn leaves(&self) -> [bool; 2] {
+        [0, 1].map(|i| self.sides.iter().find(|(s, ..)| *s == i).is_none_or(|(_, side, _)| side.gone() && !side.aim_asked()))
     }
 
     /// Whether a side follows `layer` (`followedByArms`): it is worked out every frame, shown or not.
@@ -154,6 +171,18 @@ impl Arms {
         }
     }
 
+    /// Whether `hang_sleeves` moves `layer`'s vertices.
+    pub(crate) fn hangs(&self, layer: usize) -> bool {
+        self.sides.iter().any(|(_, side, _)| side.hangs(layer))
+    }
+
+    /// `hangSleeves`, both sides: once each is posed.
+    pub(crate) fn hang_sleeves(&self, positions: &mut [[f32; 2]], mesh: &Mesh, on_body: &dyn Fn(V3) -> V3) {
+        for (_, side, _) in &self.sides {
+            side.hang_sleeves(positions, &mesh.rest, &mesh.ranges, on_body);
+        }
+    }
+
     /// What her shown arms wear, each layer's transform this frame (`carryTo`).
     pub(crate) fn carrying(&self) -> impl Iterator<Item = (usize, [f32; 9])> + '_ {
         self.sides.iter().flat_map(|(_, side, _)| side.carrying.iter().copied())
@@ -165,13 +194,13 @@ impl Arms {
         let placed = Placed { positions, ranges: &mesh.ranges, rest: &rest, indices: &self.indices, on_body };
         let mut out = Vec::new();
         let twist = |bound: &Bound| *bound.elbow_twist.lock().unwrap_or_else(PoisonError::into_inner);
-        for ((i, side, front), carried) in self.sides.iter_mut().zip(&self.carried) {
+        for (((i, side, front), carried), touch) in self.sides.iter_mut().zip(&self.carried).zip(&self.touch) {
             if let Some((bound, frame)) = side.leaving_frame(&placed) {
-                out.push(Draw { twist: twist(&bound), bound, frame, carried: Arc::default(), front: front.clone(), leaving: true, cloths: Vec::new(), side: *i });
+                out.push(Draw { twist: twist(&bound), bound, frame, carried: Arc::default(), front: front.clone(), leaving: true, cloths: Vec::new(), side: *i, touch: None });
             }
             if let Some((bound, frame)) = side.frame(&placed) {
                 let cloths = side.cloths.iter().filter(|c| c.awake).map(|c| c.drawn()).collect();
-                out.push(Draw { twist: twist(&bound), bound, frame, carried: carried.clone(), front: front.clone(), leaving: false, cloths, side: *i });
+                out.push(Draw { twist: twist(&bound), bound, frame, carried: carried.clone(), front: front.clone(), leaving: false, cloths, side: *i, touch: side.touched_as().map(|layer| (touch.clone(), layer)) });
             }
         }
         out
@@ -197,7 +226,7 @@ impl Arms {
             let drawn = side.drawn_pose(CODES[*i], own, &self.rest, &self.indices)?;
             let mut push = |arm, leaving, cloths| {
                 let (bound, frame, twist) = arm;
-                draws.push(Draw { bound, frame, carried: if leaving { Arc::default() } else { carried.clone() }, front: front.clone(), leaving, cloths, side: *i, twist });
+                draws.push(Draw { bound, frame, carried: if leaving { Arc::default() } else { carried.clone() }, front: front.clone(), leaving, cloths, side: *i, twist, touch: None });
             };
             worn.extend(drawn.cloths.iter().map(|(at, _)| (side.cloths[*at].host, side.cloths[*at].without.clone())));
             if let Some(arm) = drawn.leaving {

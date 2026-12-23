@@ -5,13 +5,13 @@ import Foundation
 /// from where she was.
 extension RigSceneMotion {
     /// Whether a layer's vertices move (`moves`): worked out by its own deformation, turned by a key or bent by its swing
-    /// where it is held on something, or raised flat; any other is carried whole by its transform, its vertices as they
+    /// where it is held on something, raised flat, or a bust's hung with its arm; any other is carried whole by its transform, its vertices as they
     /// rest. (The neck drawn through a collar's opening has none of its own.)
     private func moves(_ i: Int) -> Bool {
         let g = bindings.geometry.layers[i], s = g.entry.source
         if collar != nil && s.renderKind == .neck { return false }
         let held = bindings.surfaces.attachments.entries[i]
-        return bindings.layers[i].policy.localDynamic || held.bridge != nil || held.turn != nil || held.hangBend != nil || gestures.raises(g.id)
+        return bindings.layers[i].policy.localDynamic || held.bridge != nil || held.turn != nil || held.hangBend != nil || gestures.raises(g.id) || modelled.hangs(g.id)
     }
 
     /// `frame`, as it was presented last, as a pose, drawn at `time` with `driver`.
@@ -94,7 +94,8 @@ extension RigSceneMotion {
                   let vertices = own["vertices"] else { return nil }
             var layer: Layer
             if moves(i) {
-                guard let at = vertices.places(g.rest.count) else { return nil }
+                // (A gesture's did not move up to 0.5.1: a pose of then has none, and it lay as it rests.)
+                guard let at = vertices.isNull && g.entry.source.role == "arm-variant" ? g.rest : vertices.places(g.rest.count) else { return nil }
                 layer = .init(id: g.id, positions: at, transform: transform, opacity: opacity, geometryChanged: true)
             } else {
                 guard vertices.isNull else { return nil }

@@ -44,7 +44,7 @@ export class PosePresenter {
     // Shown from here on: whatever is written below, the next tick puts back.
     this.shown = { pose: poseFrame(figure, pose), mouth: this.shown ? this.shown.mouth : figure.mouth ? { ...figure.mouth.shape } : null }
     figure.layers.forEach((layer, i) => {
-      const { vertices } = pose.layers[i]!
+      const vertices = pose.layers[i]!.vertices ?? (moves(layer) ? layer.rest : null)
       if (vertices) upload(gl, layer.vertexBuffer, vertices)
     })
     if (figure.collarClip && pose.collar) upload(gl, figure.collarClip.vertexBuffer, pose.collar)

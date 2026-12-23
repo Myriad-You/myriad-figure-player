@@ -104,7 +104,7 @@ if let Some(shown) = player.pose_frame(&FigurePose::from_json(&saved)?) {
 }
 ```
 
-她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体跟着动；不画三维手臂就 `player.answer_modelled_arms(false)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。
+她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体跟着动；不画三维手臂就 `player.answer_modelled_arms(false)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。抬着的三维手臂按骨头和粗细判断，碰到时给它的手势图层，不给图集上的位置（`triangle`、`uv` 都是 0）。
 
 自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）：一帧分几个子步时，前几步用 `Stage::substep`，只走弹簧；要画的最后一步用 `Stage::step`，手势臂、耳饰、件的摆动、嘴型交接和两腿的前后照 TS 每帧只在这里走一次。两步之间不要读 `positions()`，也不要查触摸。
 

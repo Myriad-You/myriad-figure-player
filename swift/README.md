@@ -109,7 +109,7 @@ if let shown = player.poseFrame(try FigurePose(json: saved)) {
 }
 ```
 
-她的手臂和触摸：`player.scene.armGestures` 是两侧（`[L, R]`）画了哪些手势，`raisedGestures` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aimArm(.left, RigArmAim(out: 0.4, up: 0.2, forward: 0.3))`，从肩膀量、以臂长为单位，给 `nil` 就放回去听驱动的；`scene.armGestureAim(.left, gesture: "wave")` 给出照某个手势摆好的位置，当作起点。`RigSceneTouchSurface(geometry:).hit(point, frame:)` 说画布上一点碰到她的哪个部位、哪个图层、图集上的哪里；视图上的点先用 `RigTouchPicking.aspectFitPoint` 换到画布上。
+她的手臂和触摸：`player.scene.armGestures` 是两侧（`[L, R]`）画了哪些手势，`raisedGestures` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aimArm(.left, RigArmAim(out: 0.4, up: 0.2, forward: 0.3))`，从肩膀量、以臂长为单位，给 `nil` 就放回去听驱动的；`scene.armGestureAim(.left, gesture: "wave")` 给出照某个手势摆好的位置，当作起点。`RigSceneTouchSurface(geometry:).hit(point, frame:)` 说画布上一点碰到她的哪个部位、哪个图层、图集上的哪里（抬着的三维手臂按骨头和粗细判断，碰到时给它的手势图层，不给图集上的位置，`triangle`、`u`、`v` 都是 0）；视图上的点先用 `RigTouchPicking.aspectFitPoint` 换到画布上。
 
 自己写驱动的宿主实现 `RigDriving`（只答自己需要的，其余有不表演时的默认值），用 `RigFigurePlayer(asset:driving:)`。
 

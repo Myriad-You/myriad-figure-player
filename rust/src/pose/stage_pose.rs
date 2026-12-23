@@ -28,12 +28,12 @@ pub(super) struct Whole {
 }
 
 impl Whole {
-    /// Every layer of hers carried whole. `modelled`: the sides whose gestures play as a model; `attachments`: what is
+    /// Every layer of hers carried whole. `modelled`: the gestures each side plays as a model; `attachments`: what is
     /// held on something; `hanging`: how a layer hangs from where it is held; `cut`: whether one hangs where it was cut.
     pub(super) fn of_all(
         playback: &Playback,
         mesh: &Mesh,
-        modelled: [bool; 2],
+        modelled: &[Option<Vec<&str>>; 2],
         attachments: &[crate::attach::Attachment],
         hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>,
         cut: impl Fn(usize) -> bool,
@@ -44,7 +44,7 @@ impl Whole {
                 let layer = &playback.layers[i];
                 let held = attachments.iter().find(|a| a.layer() == i);
                 let bends = held.is_some_and(|a| a.turned() || a.hosts()[1].is_some()) || hanging(i) == Some(crate::earwear::Hangs::Below) || cut(i);
-                let flat = layer.role == "arm-variant" && layer.arm_variant.is_some() && ["L", "R"].iter().zip(modelled).any(|(code, modelled)| !modelled && layer.side.as_deref() == Some(*code));
+                let flat = crate::gesture::raised_flat(layer, modelled);
                 !bends && !flat && !local_dynamic(playback, layer)
             })
             .filter_map(|layer| {
@@ -135,7 +135,8 @@ impl Stage {
         for (at, &i) in order.iter().enumerate() {
             place[i] = at;
         }
-        let whole: Vec<Option<&Whole>> = (0..order.len()).map(|i| self.whole.iter().find(|w| w.layer == i)).collect();
+        // (What a bust's gesture keeps of her sleeve goes with the arm: said where it lies.)
+        let whole: Vec<Option<&Whole>> = (0..order.len()).map(|i| self.whole.iter().find(|w| w.layer == i && !self.modelled.hangs(i))).collect();
         let layers = order
             .iter()
             .map(|&i| {
@@ -268,9 +269,11 @@ impl Stage {
                 behind.push((i, b));
             }
             let range = mesh.ranges[i].clone();
-            let rests = mesh.clipped(i) || range.is_none() || self.whole.iter().any(|w| w.layer == i);
+            let rests = mesh.clipped(i) || range.is_none() || self.whole.iter().any(|w| w.layer == i && !self.modelled.hangs(i));
             let vertices = match (own.get("vertices")?, rests) {
                 (Data::Null, true) => None,
+                // (It did not move up to 0.5.1: a pose of then has none, and lay as it rests.)
+                (Data::Null, false) if playback.layers[i].role == "arm-variant" => None,
                 (vertices, false) => Some(floats(vertices, range.clone().map_or(0, |r| r.len()) * 2)?),
                 _ => return None,
             };
