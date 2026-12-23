@@ -269,14 +269,13 @@ export function splitArm3DLayerReference(
       bare ? bareAt(p) * Math.min(1, Math.max(0, (alongFore(p) - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - alongFore(p)) / 0.04)) : 0,
     )
     if (handA <= 0 && armA <= 0) continue
-    // The arm only where either picture has anything: within the model's outline but past both (off the figure's
+    // Only where either picture has anything: within the model's outline but past both (off the figure's
     // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
     const have = k + (1 - k) * portrait.whole[i + 3] / 255
     for (let c = 0; c < 3; c += 1) {
-      hand[i + c] = pixels[i + c] * k + portrait.whole[i + c] * (1 - k)
-      arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
+      hand[i + c] = arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
     }
-    hand[i + 3] = handA * 255
+    hand[i + 3] = handA * have * 255
     arm[i + 3] = armA * have
   }
   return { hand, arm, body, portraitArm }

@@ -100,6 +100,31 @@ test('splitArm3DLayer gives the bytes it gave before, for a bust\'s arm and a st
   }
 })
 
+test('a bare forearm takes no colour from where neither picture has any', () => {
+  const { restore } = installPaintPage()
+  try {
+    const model = armModel('L', 'wave')
+    const [width, height] = [100, 230]
+    const { elbow, wrist } = model.raised
+    const t = (1 + model.cuff) / 2
+    const x = Math.round(elbow[0] + (wrist[0] - elbow[0]) * t)
+    const y = Math.round(elbow[1] + (wrist[1] - elbow[1]) * t)
+    // The gesture drew nothing there, and the portrait ends at the forearm's middle.
+    const none = new Uint8ClampedArray(width * height * 4)
+    const whole = none.slice()
+    for (let i = 0; i < width * height; i += 1) {
+      if (i % width >= x) whole.set([200, 150, 140, i % width === x + 1 ? 128 : 255], i * 4)
+    }
+    const { hand } = splitArm3DLayer({ pixels: none, width, height }, model, 1, { whole, arm: none, near: none })
+    const at = (column: number) => [...hand.slice((y * width + column) * 4, (y * width + column) * 4 + 4)]
+    assert.deepEqual(at(x + 2), [200, 150, 140, 255])
+    assert.deepEqual(at(x + 1), [200, 150, 140, 128], 'half there, half taken')
+    assert.deepEqual(at(x - 2), [0, 0, 0, 0])
+  } finally {
+    restore()
+  }
+})
+
 test('a picture no layer reaches is empty, and read back on a step of its own', () => {
   const { restore } = installPaintPage()
   try {

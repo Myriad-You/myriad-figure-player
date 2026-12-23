@@ -381,7 +381,6 @@ pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: 
         }
         let arm_a = core(p).max(((arm_cover[p] * 255.0 - 128.0) * 2.5 + 128.0).clamp(0.0, 255.0));
         let k = a / 255.0;
-        let v: [f64; 3] = std::array::from_fn(|c| pixels[i + c] as f64 * k + portrait.whole[i + c] as f64 * (1.0 - k));
         let x = (p % w) as f64 / scale;
         let y = (p / w) as f64 / scale;
         let into_hand = (((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size).max(0.0) / (0.08 * size);
@@ -389,12 +388,13 @@ pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: 
         if hand_a <= 0.0 && arm_a <= 0.0 {
             continue;
         }
+        // Only where either picture has anything: past both it is solid black, which a sleeve or a bare forearm would wear.
         let have = k + (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0;
         for c in 0..3 {
-            hand[i + c] = clamp_u8(v[c]);
             arm[i + c] = if have > 0.0 { clamp_u8((pixels[i + c] as f64 * k + portrait.whole[i + c] as f64 * (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0) / have) } else { 0 };
+            hand[i + c] = arm[i + c];
         }
-        hand[i + 3] = clamp_u8(hand_a * 255.0);
+        hand[i + 3] = clamp_u8(hand_a * have * 255.0);
         arm[i + 3] = clamp_u8(arm_a * have);
     }
     Split { hand, arm, body, portrait_arm }

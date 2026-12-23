@@ -348,13 +348,14 @@ extension Arm3D {
             let handA = fmax(handCover[p] * fmin(intoHand, 1), bareHand)
             if handA <= 0 && armA <= 0 { continue }
             let w3 = Double(portrait.whole[i + 3])
+            // Only where either picture has anything: past both it is solid black, which a sleeve or a bare forearm would wear.
             let have = k + (1 - k) * w3 / 255
             for c in 0..<3 {
                 let g = Double(pixels[i + c]), o = Double(portrait.whole[i + c])
-                hand[i + c] = clampU8(g * k + o * (1 - k))
                 arm[i + c] = have > 0 ? clampU8((g * k + o * (1 - k) * w3 / 255) / have) : 0
+                hand[i + c] = arm[i + c]
             }
-            hand[i + 3] = clampU8(handA * 255)
+            hand[i + 3] = clampU8(handA * have * 255)
             arm[i + 3] = clampU8(armA * have)
         }
         return Split(hand: hand, arm: arm, body: body, portraitArm: portraitArm)
@@ -649,6 +650,27 @@ extension Arm3D {
             for k in 0..<3 { px[i * 4 + k] = asU8(clamp(jsRound(Double(done.c[i * 3 + k])), 0, 255)) }
             px[i * 4 + 3] = 255
         }
+    }
+
+    /// Nowhere in a picture (`OFF_PICTURE`): past its edge by far, where the hand's shading takes none of it (at its corner,
+    /// 0, it would).
+    static let offPicture: Float = -1e3
+
+    /// `arm3DWristPic`: where each vertex of the wrist (the bare forearm too; `n` of them), as it is at `pose`, lies in the
+    /// gesture's picture, and how squarely that saw it. As bound where that was for a wrist of these rings. A forearm on its
+    /// way from another gesture's cuff, or bent so its cuff is further off the hand than drawn, has others: its place is
+    /// found anew, at the drawn pose with the cuff it has now. Not with more of it bare than was drawn, which has its sleeve
+    /// there; that has no picture.
+    static func wristPic(_ bound: Bound, count n: Int, _ pose: Pose, hanging: Double) -> (uv: [Float], wt: [Float]) {
+        if bound.wristPic.count == n * 2 { return (bound.wristPic, bound.wristWt) }
+        if hanging >= 1 || bound.shape.cuff < bound.drawnCuff - 1e-3 { return ([Float](repeating: offPicture, count: n * 2), [Float](repeating: 0, count: n)) }
+        return wristPicAnew(bound.shape, hand: bound.drawnHand, fore: bound.drawnFore, picture: bound.drawnPic, bare: wristBare(bound.shape, pose, rest: hanging))
+    }
+
+    /// Where each vertex of the wrist (the bare forearm too) lies in the gesture's picture, which has the canvas at `picture`,
+    /// found anew: at the drawn pose (`hand`, `fore`), `bare` as it is now (`arm3DWristPic`).
+    static func wristPicAnew(_ shape: Shape, hand: [V3], fore: (e: V3, w: V3), picture at: SIMD4<Double>, bare: Bool) -> (uv: [Float], wt: [Float]) {
+        project(wristMesh(shape, Pose(s: fore.e, e: fore.e, w: fore.w, hand: hand), rest: 0, bare: bare)) { x, y in P2((x - at.x) * at.z, (y - at.y) * at.w) }
     }
 
     /// `arm3DProject`: where each vertex of the hand lies in its picture, and how squarely the picture saw it.
