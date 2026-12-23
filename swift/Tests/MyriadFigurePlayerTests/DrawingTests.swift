@@ -112,7 +112,8 @@ private func whole(_ ids: [Int]) -> [[Double]] { ids.map { [Double($0), 1] } }
     func drawn(_ drawing: String, switched: [Double] = [], _ face: [UInt8], _ patch: [UInt8], _ below: [UInt8], _ line: String) throws {
         guard let got = try bow(drawing, switched: switched) else { return }
         // (A share of a colour may round either way.)
-        #expect(zip(got.face + got.patch + got.below, face + patch + below).allSatisfy { abs(Int($0) - Int($1)) <= 1 }, "\(line): \(got)")
+        let ours: [UInt8] = got.face + got.patch + got.below, theirs: [UInt8] = face + patch + below
+        #expect(zip(ours, theirs).allSatisfy { (a: UInt8, b: UInt8) in abs(Int(a) - Int(b)) <= 1 }, "\(line): \(got)")
     }
     try drawn(#"{"version": 1}"#, green, green, green, "whole")
     try drawn(#"{"version": 1, "clips": [{"layers": ["bow"], "inside": ["patch"]}]}"#, red, green, red, "inside the patch")
