@@ -3,6 +3,7 @@ import type { HeadTurn, HeadTurnOffset } from '../head/headTurn'
 import type { AttachmentTurn, HostKeyMove } from '../head/turnKeyforms'
 import type { AttachmentMesh, AttachmentMeshSample, MovedPoint } from '../mesh/attachmentMesh'
 import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
+import type { SurfaceContact } from '../skin/surfaceContact'
 import type {
   Anime25DSecondaryDeformationBinding,
   Anime25DSecondaryDeformationFrame,
@@ -427,6 +428,27 @@ export function bindAnime25DLayerAttachment(
     ...(source.role === 'headwear' && host.source.role === 'back-hair' && overFrontHair(source, samples, hosts, readPixels)
       ? { coiffure: true }
       : {}),
+  }
+}
+
+/** What a layer rides its hosts by. */
+interface Rider {
+  attachment?: Anime25DLayerAttachment | null
+  neckwearBridge?: Anime25DNeckwearBridge | null
+  surfaceContact?: SurfaceContact | null
+}
+
+/** Has `rider` read `host` by the vertices, and the mesh, it has now: they were others when it was bound on it. */
+export function rideAnew(rider: Rider, host: AttachmentMesh & { hostIndices?: Uint16Array, layerTransform: Float32Array }): void {
+  const mesh = { rest: host.rest, deformed: host.deformed, indices: host.hostIndices ?? host.indices, transform: host.layerTransform }
+  for (const attachment of [rider.attachment, rider.neckwearBridge?.upper, rider.neckwearBridge?.lower]) {
+    if (attachment?.meshSamples?.[0].mesh.transform !== host.layerTransform) continue
+    const origin = bindAttachmentMesh(mesh, attachment.x, attachment.y)
+    attachment.meshSamples = origin ? [origin, offsetAttachmentMeshSample(origin, 1, 0)] : undefined
+  }
+  // (A sleeve's contact is with a garment, whose mesh stays.)
+  for (const sample of rider.surfaceContact?.samples ?? []) {
+    if (sample?.mesh.transform === host.layerTransform) sample.mesh.deformed = host.deformed
   }
 }
 

@@ -558,8 +558,10 @@ export function bindLayerAttachments(
       child.neckwearBridge?.lower.hostSource,
     ])
     for (const parent of layers) {
-      if (sources.has(parent.source))
-        (parent.attachmentDependents ??= []).push(child)
+      if (sources.has(parent.source)) {
+        ;(parent.attachmentDependents ??= []).push(child)
+        ;(child.attachmentHosts ??= []).push(parent)
+      }
     }
   }
 }

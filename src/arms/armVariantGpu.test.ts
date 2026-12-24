@@ -1165,6 +1165,31 @@ test('a band on the forearm goes up with the modelled arm and comes back to wher
   }
 })
 
+test('what a modelled arm wears goes with it as its chains have swung it; with none, as it rests', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    const { layers, binding } = outfit()
+    const { source } = layers.find(layer => layer.source.name === 'handwear-R')!
+    const box = { x: source.x + source.w / 2 - 8, y: source.y + source.h * 0.7, w: 16, h: 10 }
+    const worn = [{ given: true }, undefined].map((piecePhysics, i) => {
+      const rest = Float32Array.from([box.x, box.y, box.x + box.w, box.y, box.x + box.w, box.y + box.h, box.x, box.y + box.h])
+      return { ...layers[0], source: { ...layers[0].source, ...box, name: `objects:band-${i}`, role: 'objects', mount: 'handwear@r' }, rest, deformed: rest.slice(), piecePhysics, layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), frameOpacity: 1, follows: false } as unknown as Anime25DGpuLayer
+    })
+    presenter.adopt(binding)
+    presenter.carry(carriedPieces([...layers, ...worn]))
+    presenter.request('R', 'wave')
+    for (let i = 0; i < 60; i++) {
+      for (const layer of worn) layer.deformed.set(layer.rest.map(value => value + 7))
+      presenter.applyOpacity(i / 30)
+      presenter.applyLift(i / 30)
+    }
+    assert.deepEqual(worn.map(layer => [layer.follows, layer.deformed[0]! - layer.rest[0]!]), [[true, 7], [true, 0]])
+  }
+  finally {
+    done()
+  }
+})
+
 test('what a bust wears stays where it is given while her arm hangs, its hand out of the picture, and goes with the hand raised', () => {
   const { presenter, outfit, done } = setUp()
   try {

@@ -253,3 +253,24 @@ test('a hidden piece does not glint, and a piece with another follower is left a
   run(taken, 30)
   for (const layer of taken) assert.deepEqual(layer.followers, [other])
 })
+
+test('a piece given another mesh glints where its highlight is on it', () => {
+  const layer = gpuLayer('neckwear', 'neckwear')
+  const glints = new Anime25DAccessoryGlints(fakeGl(), {} as WebGLProgram, [layer], 100)
+  const at = () => {
+    const [piece] = (glints as unknown as { pieces: Array<{ spots: Array<{ place: Parameters<typeof pointAt>[2] }> }> }).pieces
+    return pointAt(layer.deformed, layer.indices, piece!.spots[0]!.place, { x: 0, y: 0 })
+  }
+  glints.update(0)
+  const { x, y } = at()
+  // Nine points for four, and four again.
+  const finer = Float32Array.from({ length: 18 }, (_, i) => (i % 2 ? Math.floor(i / 6) : (i >> 1) % 3) * 5)
+  const cells = [0, 1, 3, 4].flatMap(v => [v, v + 1, v + 3, v + 3, v + 1, v + 4])
+  for (const [rest, indices] of [[finer, Uint16Array.from(cells)], [REST, INDICES]] as const) {
+    Object.assign(layer, { rest, indices, deformed: rest.slice() })
+    glints.update(0)
+    const now = at()
+    assert.ok(Math.hypot(now.x - x, now.y - y) < 1e-5, `${now.x} ${now.y}`)
+  }
+  glints.dispose()
+})

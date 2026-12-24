@@ -93,6 +93,15 @@ public struct RigPlaybackDocument: Sendable {
         public init(name: String, layer: String?, separate: Bool, box: [Double], anchor: [Double], bone: String, motion: Motion, material: String, stiffness: Double, weight: Double, chains: [Chain]? = nil) {
             self.name = name; self.layer = layer; self.separate = separate; self.box = box; self.anchor = anchor; self.bone = bone; self.motion = motion; self.material = material; self.stiffness = stiffness; self.weight = weight; self.chains = chains
         }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decode(String.self,forKey: .name); layer = try c.decodeIfPresent(String.self,forKey: .layer); separate = try c.decode(Bool.self,forKey: .separate)
+            box = try c.decode([Double].self,forKey: .box); anchor = try c.decode([Double].self,forKey: .anchor)
+            bone = try c.decode(String.self,forKey: .bone); motion = try c.decode(Motion.self,forKey: .motion); material = try c.decode(String.self,forKey: .material)
+            stiffness = try c.decode(Double.self,forKey: .stiffness); weight = try c.decode(Double.self,forKey: .weight)
+            // Left out, or chains: null is refused (format.md §2.6).
+            chains = c.contains(.chains) ? try c.decode([Chain].self,forKey: .chains) : nil
+        }
         public var valid: Bool {
             box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite)
                 && (chains.map { (1...RigGivenChains.maxChains).contains($0.count) && $0.allSatisfy(\.valid) } ?? true)

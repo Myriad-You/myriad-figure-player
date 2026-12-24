@@ -696,7 +696,7 @@ pub struct Part {
     pub stiffness: f32,
     pub weight: f32,
     /// The chains of joints it swings by, in place of those the player works out (`given_chains`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "given")]
     pub chains: Option<Vec<PartChain>>,
 }
 
@@ -1085,7 +1085,12 @@ pub struct TorsoProfile {
 /// An optional number that, where the key is given, is a number: an explicit null is not "absent" (types.ts's
 /// `!== undefined && !numberInRange(…)` refuses it).
 fn given_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
-    f64::deserialize(deserializer).map(Some)
+    given(deserializer)
+}
+
+/// A field that may be left out, but where the key is given is what it is: null is refused (format §2.6).
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 /// A field that is null read as one left out: what `check` makes of it then (`shellProfile`, its pin's `mode`).

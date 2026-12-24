@@ -154,12 +154,15 @@ function chained(p: Json): void {
   }
   p.layers.splice(p.layers.indexOf(at(p, 'footwear-R')) + 1, 0, { ...at(p, 'neckwear'), name: 'objects:lace', role: 'objects', piece: 'objects:lace', x: 100, y: 560, w: 30, h: 50 })
   p.pieces.pieces.push({ id: 'objects:lace', label: 'lace', kind: 'accessory', source: 'ai-vision' })
-  // (What is worn on what swings goes as it has swung: a pin on the bow's tail, a charm on her skirt.)
-  p.layers.splice(p.layers.indexOf(at(p, 'headwear-bow')) + 1, 0, { ...at(p, 'headwear-bow'), name: 'pin-on-bow', piece: undefined, mount: 'headwear-bow', x: 210, y: 48, w: 10, h: 10 })
+  // (What is worn on what swings goes as it has swung: a pin on the bow's tail and one behind it, a charm on her skirt.)
+  const bow = at(p, 'headwear-bow')
+  bow.name = 'headwear:bow'
+  const pin = (name: string, x: number) => ({ ...bow, name, piece: undefined, mount: 'headwear:bow', x, y: 48, w: 10, h: 10 })
+  p.layers.splice(p.layers.indexOf(bow), 1, pin('pin-behind-bow', 182), bow, pin('pin-on-bow', 210))
   p.layers.splice(p.layers.indexOf(at(p, 'bottomwear')) + 1, 0, { ...at(p, 'neckwear'), name: 'charm-on-skirt', role: 'objects', piece: undefined, mount: 'bottomwear', x: 76, y: 430, w: 16, h: 20 })
   numbered(p)
   part('headwear', 'clips', [[[110, 45], [108, 60], [112, 78]], [[190, 45], [196, 62], [190, 78]]], { bone: 'head' })
-  part('headwear-bow', 'bow', [[[200, 34], [190, 44], [184, 58]], [[200, 34], [211, 42], [216, 58]], [[200, 36], [214, 36]]], { bone: 'head' })
+  part('headwear:bow', 'bow', [[[200, 34], [190, 44], [184, 58]], [[200, 34], [211, 42], [216, 58]], [[200, 36], [214, 36]]], { bone: 'head' })
   part('earwear-L', 'drop', [[[78, 152], [78, 188]]], { bone: 'head', motion: 'dangle', material: 'metal' })
   part('earwear-R', 'drop', [[[222, 152], [222, 165], [222, 165], [219, 188]]], { bone: 'head', motion: 'rigid', material: 'metal' })
   part('neckwear', 'tassel', [[[150, 263], [152, 270], [146, 284]]], { bone: 'neck', motion: 'dangle', material: 'silk' })

@@ -434,7 +434,7 @@ export class Anime25DStage<Measured = unknown> {
     checkMarks(preview?.recolor ?? [])
     checkPreviewedChains(preview?.chains ?? {})
     const drawn = this.drawn !== null
-    // Placed first: one that cannot be made (a lost context) throws with the preview before still shown.
+    // Placed first: what cannot be made (a lost context) throws here, and the preview before stays the one placed next.
     const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeEdits(preview)
     this.editPreview = preview
     if (changed) {
@@ -493,7 +493,7 @@ export class Anime25DStage<Measured = unknown> {
       this.placeEdits(this.editPreview)
     }
     catch {
-      // Only a lost context fails here (previewEdits checked them), and nothing was changed.
+      // Only a lost context fails here (previewEdits checked them): the outfit is taken without what was not made.
     }
     try {
       this.applyPreview()

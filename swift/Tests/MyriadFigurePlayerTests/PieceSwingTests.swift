@@ -224,6 +224,6 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
     func read(_ chains: Any) -> Bool { var given = basePart(); given["chains"] = chains; return (try? part(given))?.valid == true }
     func chains(_ count: Int, _ joints: Int) -> [Any] { Array(repeating: ["joints": (0..<joints).map { [$0, 16_384] }],count: count) }
     #expect(read(chains(1,2)) && read(chains(8,16)))
-    let bad: [Any] = [[Any](), chains(9,2), chains(1,1), chains(1,17), [["joints": [[0,0],[0,16_385]]]], [["joints": [[0,0],[1]]]], [[[0,0],[1,1]]], [[String: Any]()]]
+    let bad: [Any] = [NSNull(), [Any](), chains(9,2), chains(1,1), chains(1,17), [["joints": [[0,0],[0,16_385]]]], [["joints": [[0,0],[1]]]], [[[0,0],[1,1]]], [[String: Any]()]]
     for given in bad { #expect(!read(given),"\(given)") }
 }

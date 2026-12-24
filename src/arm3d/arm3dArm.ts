@@ -1322,6 +1322,8 @@ export class Arm3DSide {
       layer.follows = shown
       if (!shown) continue
       layer.layerTransform.set(columns(arm3DCarried(bone, hanging, pose)))
+      // Its vertices as they rest, or as the chains it is given swing it.
+      if (layer.piecePhysics?.given) continue
       if (layer.deformed.every((value, i) => value === layer.rest[i])) continue
       layer.deformed.set(layer.rest)
       layer.geometryDirty = true

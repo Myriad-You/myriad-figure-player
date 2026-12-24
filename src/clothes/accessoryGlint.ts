@@ -76,6 +76,8 @@ interface GlintSpotOnMesh {
 
 interface GlintPiece {
   layer: Anime25DGpuLayer
+  /** The mesh its spots are placed in: a preview may give the layer another (editChains.ts). */
+  rest: Float32Array
   spots: GlintSpotOnMesh[]
   random: () => number
   mesh: IndexedDeformableMesh
@@ -125,6 +127,13 @@ export function glintStarPixels(size = STAR_SIZE): Uint8Array {
   return pixels
 }
 
+/** Finds the piece's spots in the mesh its layer has now. */
+function placeAnew(piece: GlintPiece): void {
+  const { layer: { rest, indices }, spots } = piece
+  for (const at of spots) at.place = placeInMesh(rest, indices, at.spot.x, at.spot.y) ?? at.place
+  piece.rest = rest
+}
+
 /** A seed of its own for each piece, from its name: the same glints every time it is played. */
 function seedOf(name: string): number {
   let hash = 0x811C9DC5
@@ -171,6 +180,7 @@ export class Anime25DAccessoryGlints {
         const random = figureLightRandom(seedOf(layer.source.name))
         this.pieces.push({
           layer,
+          rest: layer.rest,
           spots,
           random,
           mesh,
@@ -216,6 +226,9 @@ export class Anime25DAccessoryGlints {
    */
   update(time: number): void {
     if (!Number.isFinite(time)) return
+    for (const piece of this.pieces) {
+      if (piece.rest !== piece.layer.rest) placeAnew(piece)
+    }
     // The figure's clock goes on across outfits: the first glint is timed from the first frame drawn with these.
     if (this.lastTime === null || time < this.lastTime) {
       this.lastTime = time

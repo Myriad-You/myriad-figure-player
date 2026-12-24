@@ -483,7 +483,7 @@ fn a_parts_chains_are_read_within_their_limits_only() {
     let joints = |count: usize| json!({"joints": (0..count).map(|i| json!([i, 16_384])).collect::<Vec<_>>()});
     let chains = |count: usize, joint: usize| Value::Array(vec![joints(joint); count]);
     assert!([chains(1, 2), chains(8, 16)].into_iter().all(read));
-    let bad = [json!([]), chains(9, 2), chains(1, 1), chains(1, 17), json!([{"joints": [[0, 0], [0, 16_385]]}]), json!([{"joints": [[0, 0], [1]]}]), json!([[[0, 0], [1, 1]]]), json!([{}])];
+    let bad = [json!(null), json!([]), chains(9, 2), chains(1, 1), chains(1, 17), json!([{"joints": [[0, 0], [0, 16_385]]}]), json!([{"joints": [[0, 0], [1]]}]), json!([[[0, 0], [1, 1]]]), json!([{}])];
     for given in bad {
         assert!(!read(given.clone()), "{given}");
     }
