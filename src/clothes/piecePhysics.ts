@@ -1,5 +1,6 @@
 import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../package/types'
-import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
+import type { ChainWeights, GivenChains } from './givenChains'
+import { alongChain, chainWeights, givenChainsOf, isGarmentPiece } from './givenChains'
 import { RestBrake } from './restBrake'
 
 /**
@@ -259,7 +260,12 @@ export class PiecePhysics {
   readonly material: PieceMaterial
   private readonly chains: Chain[]
   private readonly skins: Skin[]
+  /** For chains the package gives: how each vertex follows their joints, in place of its skin. */
+  private readonly weights: ChainWeights | null
+  /** Whether its chains are the package's (or an editor's preview's), not worked out here. */
+  readonly given: boolean
   private time = Number.NaN
+  private hanging = 0
   private readonly phase: number
   /** The screen's linear map at rest (the first frame): which way is down as drawn. */
   private restMap: [number, number, number, number] | null = null
@@ -267,25 +273,34 @@ export class PiecePhysics {
   /** Whether it is brought to rest once its body is still (restBrake.ts), or rings out as its spring does. */
   private readonly settles: boolean
 
-  constructor(kind: PieceKind, material: PieceMaterial, rest: Float32Array, drawn: readonly number[], anchor: readonly [number, number], faceHeight: number, settles = true) {
+  constructor(kind: PieceKind, material: PieceMaterial, rest: Float32Array, drawn: readonly number[], anchor: readonly [number, number], faceHeight: number, settles = true, given: GivenChains | null = null) {
     this.settles = settles
     this.kind = kind
     this.material = material
     this.phase = (anchor[0] * 0.013 + anchor[1] * 0.007) % (2 * Math.PI)
     const points = drawn.map(v => [rest[v * 2]!, rest[v * 2 + 1]!] as [number, number])
     const [ax, ay] = anchor
-    const { chains, skins, reaches } = buildChains(kind, points, rest, drawn, ax, ay)
+    // (A charm on one straight link turns whole about it, as the player's own does; by any other chains it is given it bends.)
+    const { chains, skins, reaches } = given && kind !== 'pendant'
+      ? { chains: given.map(joints => joints.map(([x, y]): [number, number] => [x, y])), skins: [], reaches: kind === 'bow' ? given.map(loopReach) : undefined }
+      : buildChains(kind, points, rest, drawn, ax, ay, given?.[0])
+    this.weights = given && kind !== 'pendant' ? chainWeights(given, rest) : null
+    // Chains given are given as the package is drawn: down is down there, whatever pose they are first met in.
+    if (given) this.restMap = [1, 0, 0, 1]
+    this.given = given !== null
     this.faceHeight = faceHeight
     this.chains = chains.map((joints, index) => {
       const chain = makeChain(joints, rest, drawn)
       chain.reach = reaches?.[index] ?? 1
       const tip = joints[joints.length - 1]!
-      const reach = Math.hypot(tip[0] - joints[0]![0], tip[1] - joints[0]![1])
+      // (A chain given may wind: it is as long as its line is, and its joints as far along it.)
+      const wound = given && alongChain(joints)
+      const reach = wound ? wound.length : Math.hypot(tip[0] - joints[0]![0], tip[1] - joints[0]![1])
       // Cloth springs: a short arm (a bow's loop) springs back faster than a long one (its tail), about as √(1/L).
       const arm = Math.min(1.2, Math.max(0.75, Math.sqrt((0.5 * faceHeight) / Math.max(1, reach))))
       for (let i = 1; i < chain.count; i++) {
-        const length = Math.hypot(joints[i]![0] - joints[0]![0], joints[i]![1] - joints[0]![1])
-        chain.along[i] = reach > 0 ? Math.min(1, length / reach) : 1
+        const length = wound ? wound.along[i]! * reach : Math.hypot(joints[i]![0] - joints[0]![0], joints[i]![1] - joints[0]![1])
+        chain.along[i] = wound ? wound.along[i]! : reach > 0 ? Math.min(1, length / reach) : 1
         chain.frequency[i] = material.frequency > 0
           ? material.frequency * arm * (1 + TAPER * (1 - material.bend) * (TAPER_PIVOT - chain.along[i]!))
           : pendulumFrequency(length, faceHeight)
@@ -305,6 +320,11 @@ export class PiecePhysics {
     return this.chains.map(({ rest, at }) => ({ rest: pairs(rest), now: Number.isFinite(this.time) ? pairs(at) : null }))
   }
 
+  /** For a package taken in place of another: its next two frames hang it as it is carried (`EarwearPhysics.hangStill`). */
+  hangStill(): void {
+    this.hanging = 2
+  }
+
   /**
    * Moves the garment's vertices (`deformed`, local px, as `transform` puts them on screen) by the chains, after
    * stepping them to `time` (s). With physics off it holds them where the garment carries them; with `wind`, idle
@@ -312,7 +332,8 @@ export class PiecePhysics {
    */
   apply(time: number, physics: boolean, wind: boolean, rest: Float32Array, deformed: Float32Array, transform: Float32Array): boolean {
     const dt = Number.isFinite(this.time) ? Math.min(1 / 15, Math.max(0, time - this.time)) : 0
-    const settle = !Number.isFinite(this.time) || !physics
+    const settle = !Number.isFinite(this.time) || !physics || this.hanging > 0
+    if (dt > 0 || !Number.isFinite(this.time)) this.hanging = Math.max(0, this.hanging - 1)
     this.time = time
     const [a, b, , c, d, , tx, ty] = transform as unknown as number[]
     this.restMap ??= [a!, b!, c!, d!]
@@ -337,7 +358,7 @@ export class PiecePhysics {
       for (const chain of this.chains) {
         const { carried, lastCarried, carriedVelocity, carriedAcceleration } = chain
         const tip = chain.count * 2 - 2
-        const swiftest = THROW * this.material.maxAngle * chain.reach * Math.hypot(carried[tip]! - carried[0]!, carried[tip + 1]! - carried[1]!)
+        const swiftest = THROW * this.material.maxAngle * chain.reach * (this.weights ? lineLength(carried) : Math.hypot(carried[tip]! - carried[0]!, carried[tip + 1]! - carried[1]!))
           * 2 * Math.PI * chain.frequency[chain.count - 1]! / STOP[this.kind]
         // The joint carried fastest says how its body moves: a tilt carries a front's top and leaves its hem.
         let ledX = 0; let ledY = 0; let pushed = 0
@@ -383,6 +404,7 @@ export class PiecePhysics {
     const det = a! * d! - b! * c!
     if (!(Math.abs(det) > 1e-9)) return false
     let moved = false
+    if (this.weights) return this.follow(this.weights, deformed, a!, b!, c!, d!, det)
     for (let v = 0; v < this.skins.length; v++) {
       const skin = this.skins[v]!
       if (!(skin.share > 0)) continue
@@ -404,6 +426,33 @@ export class PiecePhysics {
       const dx = nx - tx!; const dy = ny - ty!
       const x = Math.fround((d! * dx - c! * dy) / det)
       const y = Math.fround((-b! * dx + a! * dy) / det)
+      if (x !== deformed[v * 2] || y !== deformed[v * 2 + 1]) moved = true
+      deformed[v * 2] = x
+      deformed[v * 2 + 1] = y
+    }
+    return moved
+  }
+
+  /** Moves each vertex as the joints it follows have moved off where the garment carries them. */
+  private follow({ start, joint, share }: ChainWeights, deformed: Float32Array, a: number, b: number, c: number, d: number, det: number): boolean {
+    const offX: number[] = []
+    const offY: number[] = []
+    for (const { at, carried } of this.chains) {
+      for (let k = 0; k < at.length; k += 2) {
+        offX.push(at[k]! - carried[k]!)
+        offY.push(at[k + 1]! - carried[k + 1]!)
+      }
+    }
+    let moved = false
+    for (let v = 0; v + 1 < start.length; v++) {
+      let mx = 0; let my = 0
+      for (let i = start[v]!; i < start[v + 1]!; i++) {
+        mx += share[i]! * offX[joint[i]!]!
+        my += share[i]! * offY[joint[i]!]!
+      }
+      if (mx === 0 && my === 0) continue
+      const x = Math.fround(deformed[v * 2]! + (d * mx - c * my) / det)
+      const y = Math.fround(deformed[v * 2 + 1]! + (-b * mx + a * my) / det)
       if (x !== deformed[v * 2] || y !== deformed[v * 2 + 1]) moved = true
       deformed[v * 2] = x
       deformed[v * 2 + 1] = y
@@ -527,6 +576,25 @@ function shift(chain: Chain, j: number, t: number): [number, number] {
   return [x0 + u * (x1 - x0), y0 + u * (y1 - y0)]
 }
 
+/** How far a chain given to a bow turns, of its material's: a loop, out to a side of the knot, half as far as a tail. */
+function loopReach(joints: ReadonlyArray<readonly [number, number]>): number {
+  const [x0, y0] = joints[0]!
+  const [x1, y1] = joints[joints.length - 1]!
+  return isTail(x1 - x0, y1 - y0) ? 1 : 0.5
+}
+
+/** Whether what lies this way from a bow's knot is a tail, not a loop. */
+function isTail(dx: number, dy: number): boolean {
+  return dy > 0.55 * Math.abs(dx)
+}
+
+/** A chain's length along its line, joints at x, y, x, y, … */
+function lineLength(at: Readonly<Float32Array>): number {
+  let length = 0
+  for (let k = 2; k < at.length; k += 2) length += Math.sqrt((at[k]! - at[k - 2]!) ** 2 + (at[k + 1]! - at[k - 1]!) ** 2)
+  return length
+}
+
 function wrap(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle))
 }
@@ -619,12 +687,14 @@ function along(joints: ReadonlyArray<[number, number]>, x: number, y: number): {
 }
 
 /** The chains a piece is rigged with, by its kind, and each vertex's place on them. */
-function buildChains(kind: PieceKind, points: ReadonlyArray<[number, number]>, rest: Float32Array, drawn: readonly number[], ax: number, ay: number): {
+function buildChains(kind: PieceKind, points: ReadonlyArray<[number, number]>, rest: Float32Array, drawn: readonly number[], anchorX: number, anchorY: number, link?: ReadonlyArray<readonly [number, number]>): {
   chains: Array<Array<[number, number]>>
   skins: Skin[]
   /** Each chain's turn, of its material's (1 unless said). */
   reaches?: number[]
 } {
+  // (`link`, for a pendant: the one it is given.)
+  const [ax, ay] = link?.[0] ?? [anchorX, anchorY]
   const count = rest.length / 2
   const skins: Skin[] = Array.from({ length: count }, () => ({ chain: 0, segment: 0, t: 0, share: 0 }))
   const chains: Array<Array<[number, number]>> = []
@@ -641,8 +711,7 @@ function buildChains(kind: PieceKind, points: ReadonlyArray<[number, number]>, r
     const groups: number[][] = [[], [], [], []]
     const groupOf = (x: number, y: number): number => {
       const dx = x - ax; const dy = y - ay
-      const tail = dy > 0.55 * Math.abs(dx)
-      return (dx < 0 ? 0 : 1) + (tail ? 2 : 0)
+      return (dx < 0 ? 0 : 1) + (isTail(dx, dy) ? 2 : 0)
     }
     for (let v = 0; v < count; v++) {
       const x = rest[v * 2]!; const y = rest[v * 2 + 1]!
@@ -746,6 +815,7 @@ function buildChains(kind: PieceKind, points: ReadonlyArray<[number, number]>, r
     const dist = Math.hypot(x - ax, y - ay)
     if (dist > far) { far = dist; tx = x; ty = y }
   }
+  if (link) { [tx, ty] = link[1]!; far = Math.hypot(tx - ax, ty - ay) }
   const joints = kind === 'pendant' ? line(ax, ay, tx, ty, 1) : line(ax, ay, tx, ty, 5)
   chains.push(joints)
   const hold = Math.max(2, 0.06 * far)
@@ -758,8 +828,9 @@ function buildChains(kind: PieceKind, points: ReadonlyArray<[number, number]>, r
 }
 
 /**
- * The physics of a layer that is a piece of a split garment, with a moving part drawn alone in it; null for any
- * other layer. Its rest mesh is in canvas px; `indices` say which vertices are drawn.
+ * The physics of a layer that is a piece of a split garment, with a moving part drawn alone in it, or of a layer whose
+ * part the package gives chains (givenChains.ts), a worn one's too; null for any other layer. Its rest mesh is in
+ * canvas px; `indices` say which vertices are drawn; `name` is the package's for it.
  */
 export function piecePhysicsFor(
   source: Readonly<Anime25DPlaybackLayer>,
@@ -768,27 +839,30 @@ export function piecePhysicsFor(
   rest: Float32Array,
   indices: Uint16Array,
   face: Readonly<{ y0: number, y1: number }>,
+  name = source.name,
 ): PiecePhysics | null {
+  const given = givenChainsOf(source, name, profile)
   // A garment's piece only: what is worn on the ear, in the hair or in the hand swings its own way (earwearPhysics.ts).
-  if (!GARMENT_MESH_ROLES.has(source.role) || typeof source.piece !== 'string' || !source.piece.includes(':')) return null
-  const part = profile?.parts.find(p => p.layer === source.name && p.separate && p.motion !== 'rigid')
+  const part = given?.part ?? (isGarmentPiece(source) ? profile?.parts.find(p => p.layer === source.name && p.separate && p.motion !== 'rigid') : undefined)
   if (!part) return null
   // Its own vertices: those drawn, within the part's box (a piece meshed on even cells, as one under a collar's
-  // contact lines is, is drawn over its garment's whole rectangle).
+  // contact lines is, is drawn over its garment's whole rectangle). Chains given say themselves where it is.
   const [bx0, by0, bx1, by1] = part.box
   const margin = 0.05 * Math.max(bx1 - bx0, by1 - by0)
   const inBox = (v: number): boolean => {
     const x = rest[v * 2]!; const y = rest[v * 2 + 1]!
     return x >= bx0 - margin && x <= bx1 + margin && y >= by0 - margin && y <= by1 + margin
   }
-  const drawn = [...new Set(indices)].filter(inBox)
+  const drawn = [...new Set(indices)].filter(v => given !== null || inBox(v))
   if (drawn.length < 3) return null
   let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity
   for (const v of drawn) {
     x0 = Math.min(x0, rest[v * 2]!); x1 = Math.max(x1, rest[v * 2]!)
     y0 = Math.min(y0, rest[v * 2 + 1]!); y1 = Math.max(y1, rest[v * 2 + 1]!)
   }
-  const slug = source.piece.split(':')[1] ?? ''
-  const kind = pieceKindOf(part, [slug, label ?? '', part.name], { w: x1 - x0, h: y1 - y0 })
-  return new PiecePhysics(kind, pieceMaterialOf(part, kind), rest, drawn, part.anchor, face.y1 - face.y0, pieceSettles(kind, part, face))
+  const slug = (source.piece ?? name).split(':')[1] ?? ''
+  const named = pieceKindOf(part, [slug, label ?? '', part.name], { w: x1 - x0, h: y1 - y0 })
+  // A charm given more than one straight link is to bend, as a cord does.
+  const kind = given && named === 'pendant' && (given.chains.length > 1 || given.chains[0]!.length > 2) ? 'rope' : named
+  return new PiecePhysics(kind, pieceMaterialOf(part, kind), rest, drawn, part.anchor, face.y1 - face.y0, pieceSettles(kind, part, face), given?.chains ?? null)
 }

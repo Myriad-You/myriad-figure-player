@@ -1162,6 +1162,7 @@ bone and a swing.
 | `material` | string | text(64) | What it is made of |
 | `stiffness` | number | share | 0 limp … 1 stiff |
 | `weight` | number | share | 0 very light … 1 heavy |
+| `chains` | array | optional; 1 to 8 chains, each a record whose `joints` is an array of 2 to 16 `[x, y]`, every number within ±16384 | The chains of joints it swings by, each from its root to its tip, in place of those the player works out (§5.10.2) |
 
 A part that is not `separate`, has `motion: "dangle"`, and is small relative to the canvas, is cut out of the layer it
 shares and meshed as a piece of its own (`src/clothes/partSplit.ts`). Such pieces count toward the mesh limits
@@ -1206,6 +1207,35 @@ a slow move that starts right after a quick one stops finds the brake still on, 
 hair or from a head ornament, is braked the same way. A bow is braked when it is tied at least 0.45 face heights below
 the chin (`anchors.face`) and its `bone` is not one of the hips, the waist, an arm or a leg; one at the throat or on
 the waist rings out.
+
+#### 5.10.2 Chains of its own
+
+A `separate` part with `chains` swings by them, whatever its `motion` (a `"rigid"` one too), when its layer is
+
+- a piece split out of a garment (§5.10.1), or
+- worn or held: a layer that rides what it is on whole (`isAnime25DRigidAttachment`: headwear, eyewear, neckwear, earwear, a
+  thing held) and has no `fade` and no `phys`.
+
+On any other layer (hair, the face, a garment not split) `chains` is checked and does nothing. Of several such parts of
+one layer the first with `chains` is taken. A player released before `chains` reads the package and swings the part its own way, so the
+version stays as it is.
+
+The first joint of a chain is its root: it does not swing. What is worn then no longer swings whole as a pendulum
+(an earring, a charm, what hangs from a head ornament): it goes where its host carries it, turned by its own turn keys,
+and bends from there by its chains. What is worn on it goes with it.
+
+How it swings is still by what it is: the kind is told as in §5.10.1, a layer with no `piece` by its name after the
+`:`, and `material`, `stiffness` and `weight` say how fast and how far. A bow's chain that goes out to a side turns half
+as far as one that hangs. A pendant with one chain of two joints turns as one, rigid; with any other chains it is a rope.
+Lengths are taken along the chain, however it winds. `anchor` does not move the chains.
+
+Each vertex goes with its nearest place on the nearest chain. Inside a bend it goes partly with each segment about as
+near, and between two chains partly with each, so the cloth does not part. What lies beside a root or past it is held with it. (A chain that
+doubles back close beside itself, or two drawn over one another, asks two ways of the same cloth: thrown hard, some of
+it folds there.) A worn layer given chains is meshed with at least 16 cells along its longer side.
+
+A pair drawn in one layer that the player draws as two halves gives each half the chains whose joints lie, on average, on
+its side. A piece the player cuts out of a layer itself (§5.10) takes no chains.
 
 ### 5.11 `figureStance`
 

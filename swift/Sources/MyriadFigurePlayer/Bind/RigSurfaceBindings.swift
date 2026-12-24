@@ -16,7 +16,7 @@ public struct RigSurfaceBindings: Sendable {
     /// For a package taken in place of another: what hangs from her hangs still from her next frames (`RigAttachmentBindings.hangStill`).
     public mutating func hangStill() { attachments.hangStill() }
     private var finalContactGeometry: [Int:[SIMD2<Float>]]
-    public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:], wornTop: [Int]? = nil, limbs: RigAttachmentBindings.Limbs) throws {
+    public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:], wornTop: [Int]? = nil, limbs: RigAttachmentBindings.Limbs, chained: [Int:RigAttachmentBindings.Chained] = [:]) throws {
         let hosts = layers.map(\.host)
         guard !hosts.isEmpty, hosts.allSatisfy({ $0.mesh != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneSurfaceMesh", defaultValue: "场景表面缺少网格")) }
         let rest = Dictionary(hosts.map { ($0.source.id,$0.mesh!.rest) },uniquingKeysWith: { first,_ in first })
@@ -28,7 +28,7 @@ public struct RigSurfaceBindings: Sendable {
         }()
         let split = surface.flatMap { $0.count > 1 ? $0 : nil }
         let splitImage = split.flatMap { RigPieces.surfacePixels($0,read: { images[$0] }) }
-        attachments = try .init(hosts: hosts,rest: rest,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: { split?.first == $0.id ? splitImage : images[$0.id] },turnKeyforms: turnKeyforms,bodyTurnKeyforms: bodyTurnKeyforms,standingLeg: standingLeg,hanging: hanging,splitTop: split,limbs: limbs)
+        attachments = try .init(hosts: hosts,rest: rest,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: { split?.first == $0.id ? splitImage : images[$0.id] },turnKeyforms: turnKeyforms,bodyTurnKeyforms: bodyTurnKeyforms,standingLeg: standingLeg,hanging: hanging,splitTop: split,limbs: limbs,chained: chained)
         var contacts = [Int:RigSurfaceContact](), contactHosts = [Int:Int](), crops = [Int:RigCropBoundary](), dependents = [Int:[Int]]()
         let torso = surface.flatMap { s in hosts.first { $0.source.id == s[0] } }
         // Preserve the compiler's torso-raster eligibility: it reads this surface for split arms.
@@ -78,7 +78,7 @@ public struct RigSurfaceBindings: Sendable {
             if try crop.apply(to: &vertices,host: hosts[crop.hostID]!.mesh!) { dirty.insert(id) }
             try hosts[id]!.mesh!.update(deformed: vertices,transform: hosts[id]!.mesh!.transform); next.crops[id] = crop
         }
-        let attached = try next.attachments.resolve(frame: frame,hosts: hosts,visible: visible,swing: swing)
+        let attached = try next.attachments.resolve(frame: frame,hosts: hosts,visible: visible,worked: worked,swing: swing)
         for (id,transform) in attached.transforms {
             let vertices = attached.bridgeVertices[id] ?? hosts[id]!.mesh!.deformed
             try hosts[id]!.mesh!.update(deformed: vertices,transform: transform)

@@ -1,3 +1,4 @@
+import type { GivenChains } from '../clothes/givenChains'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DRenderableLayer } from '../render/renderer'
 
@@ -19,6 +20,11 @@ export interface Anime25DEditPreview {
    * named, hidden, recoloured and selected as package layers are, by their `name`.
    */
   added?: readonly Anime25DEditAddition[]
+  /**
+   * The chains of joints the parts of these layers swing by, as `chain` steps would save them (docs/edit-record.md
+   * §7), an addition's by its `name`; null, the player's own again. A layer not named swings as its package has it.
+   */
+  chains?: Readonly<Record<string, GivenChains | null>>
 }
 
 /** A piece an editor previews adding: the fields of an `add` step, with the image itself. */

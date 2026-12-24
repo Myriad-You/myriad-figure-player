@@ -242,6 +242,8 @@ impl Mesh {
             };
             // A line of her own face bends between its cells' corners.
             let least = playback.drawing.as_ref().and_then(|d| d.own_face.as_ref()?.cells(&layer.name));
+            // What is worn bends by the chains it is given.
+            let least = least.or_else(|| crate::given_chains::cells(layer, playback.part_profile.as_ref()));
             let (cols, rows) = least.map_or((cols, rows), |[across, down]| (cols.max(across), rows.max(down)));
             let hair = figure && role == "back-hair" && phys == "hair" && layer.cut.is_none();
             let hair = hair && playback.turn_keyforms.as_ref().and_then(|keys| crate::keyform::key(keys, layer)).is_some_and(|key| key.up.is_some() && key.down.is_some());

@@ -34,11 +34,12 @@ import { duplicateAccessoryLayers } from '../clothes/accessoryDuplicate'
 import { findAccessoryGlintSpots, GLINT_ROLES } from '../clothes/accessoryGlintSpots'
 import { buildFrontCollarContactModel } from '../clothes/collarContact'
 import { createCollarClipMesh, disposeCollarClipMesh } from '../clothes/collarRuntime'
-import { plainHiddenCollars } from '../clothes/hiddenCollar'
+import { chainedCells } from '../clothes/givenChains'
 
-import { createCutTexture, hangCutFrom, splitHangingPartSteps } from '../clothes/partSplit'
+import { plainHiddenCollars } from '../clothes/hiddenCollar'
+import { createCutTexture, cutFrom, hangCutFrom, splitHangingPartSteps } from '../clothes/partSplit'
 import { surfacePixels, wornSurface } from '../clothes/wornSurface'
-import { drawnFor } from '../edit/editPreview'
+import { drawnFor, packageLayerOf } from '../edit/editPreview'
 import { ownFaceParts } from '../face/ownFace'
 import { headSilhouetteFromFace, headTurnFeatures } from '../head/headTurn'
 import { turnsAndNodsByKey } from '../head/turnKeyforms'
@@ -72,7 +73,7 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   indices: Uint16Array
   /** See Anime25DLayerBinding.hostIndices. */
   hostIndices?: Uint16Array
-  /** A split garment's piece swinging as what it is (piecePhysics.ts). */
+  /** A split garment's piece swinging as what it is, or a worn layer by the chains it is given (piecePhysics.ts). */
   piecePhysics?: PiecePhysics
   deformed: Float32Array
   vertexBuffer: WebGLBuffer | null
@@ -371,6 +372,7 @@ export function* compileAnime25DGpuLayerSteps(
     const bindings = new Map<Anime25DPlayback['layers'][number], Anime25DLayerBinding>()
     const drawing = drawingOf(playback)
     const ownCells = ownFaceCells(drawing)
+    const chained = chainedCells(playback.layers, playback.partProfile)
     const ownMouth = drawing?.ownFace?.mouth
     // What a garment is meshed along (garmentMesh.ts): its own pixels, a piece of a split garment's too; none once
     // the figure's garments could pass the vertices such meshes may add (GARMENT_MESH_VERTEX_BUDGET).
@@ -397,7 +399,7 @@ export function* compileAnime25DGpuLayerSteps(
         figure: figureRestOf(playback.anchors) !== null,
         hairKeyed: turnsAndNodsByKey(playback.turnKeyforms, source),
         garmentPixels: garmentPixelsOf(source),
-        leastCells: ownCells.get(source.name),
+        leastCells: ownCells.get(source.name) ?? (cutFrom(source) === undefined ? chained.get(packageLayerOf(source).name) : undefined),
       })
       if (ownMouth && (source.name === ownMouth.fill || source.name === ownMouth.line)) layAlongLips(binding, source, ownMouth)
       // Its even cells' vertices come after those drawn: the first of them is how many are drawn.

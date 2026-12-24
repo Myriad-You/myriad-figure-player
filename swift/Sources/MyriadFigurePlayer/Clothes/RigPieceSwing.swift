@@ -187,7 +187,13 @@ public struct RigPieceSwing: Sendable {
     public let kind: Kind, material: Material
     var chains: [Chain]
     let skins: [Skin]
+    /// For chains the package gives: how each vertex follows their joints, in place of its skin.
+    let weights: RigGivenChains.Weights?
+    /// Whether its chains are the package's, not worked out here.
+    public let given: Bool
     var time = Double.nan
+    /// Frames left that hang it as it is carried (`hangStill`).
+    var hanging = 0
     let phase: Double
     /// The screen's linear map at rest (the first frame): which way is down as drawn.
     var restMap: [Double]? = nil
@@ -196,21 +202,31 @@ public struct RigPieceSwing: Sendable {
     let settles: Bool
 
     /// A piece of `kind` and `material` whose vertices at rest are `rest` (the layer's px), `drawn` of them its own,
-    /// tied at `anchor`, on a figure whose face is `faceHeight` px high.
-    public init(kind: Kind, material: Material, rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, faceHeight: Double, settles: Bool = true) {
+    /// tied at `anchor`, on a figure whose face is `faceHeight` px high; `given`: the chains the package gives it.
+    public init(kind: Kind, material: Material, rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, faceHeight: Double, settles: Bool = true, given: [[SIMD2<Double>]]? = nil) {
         self.kind = kind; self.material = material; self.faceHeight = faceHeight; self.settles = settles
         phase = (anchor.x * 0.013 + anchor.y * 0.007).truncatingRemainder(dividingBy: 2 * Double.pi)
         let points = drawn.map { SIMD2(Double(rest[$0].x),Double(rest[$0].y)) }
-        let built = Self.buildChains(kind,points: points,rest: rest,drawn: drawn,ax: anchor.x,ay: anchor.y)
+        // (A charm on one straight link turns whole about it, as the player's own does; by any other chains it is given it
+        // bends.)
+        let bent = kind == .pendant ? nil : given
+        let built = bent.map { (chains: $0,skins: [Skin](),reaches: kind == .bow ? $0.map(Self.loopReach) : nil) }
+            ?? Self.buildChains(kind,points: points,rest: rest,drawn: drawn,anchor: anchor,link: given?.first)
+        weights = bent.map { RigGivenChains.weights($0,rest: rest) }
+        self.given = given != nil
+        // Chains given are given as the package is drawn: down is down there, whatever pose they are first met in.
+        if given != nil { restMap = [1,0,0,1] }
         chains = built.chains.enumerated().map { index, joints in
             var chain = Self.makeChain(joints,rest: rest,drawn: drawn)
             chain.reach = built.reaches?[index] ?? 1
             let first = joints[0], tip = joints[joints.count - 1]
-            let reach = Self.hypot(tip.x - first.x,tip.y - first.y)
+            // (A chain given may wind: it is as long as its line is, and its joints as far along it.)
+            let wound = given == nil ? nil : RigGivenChains.along(joints)
+            let reach = wound?.length ?? Self.hypot(tip.x - first.x,tip.y - first.y)
             let arm: Double = Self.jsMin(1.2,Self.jsMax(0.75,((0.5 * faceHeight) / Self.jsMax(1,reach)).squareRoot()))
             for i in 1..<chain.count {
-                let length = Self.hypot(joints[i].x - first.x,joints[i].y - first.y)
-                chain.along[i] = Float(reach > 0 ? Self.jsMin(1,length / reach) : 1)
+                let length: Double = wound.map { $0.along[i] * $0.length } ?? Self.hypot(joints[i].x - first.x,joints[i].y - first.y)
+                chain.along[i] = Float(wound?.along[i] ?? (reach > 0 ? Self.jsMin(1,length / reach) : 1))
                 let tapered: Double = 1 + Self.taper * (1 - material.bend) * (Self.taperPivot - Double(chain.along[i]))
                 let frequency: Double = material.frequency > 0 ? material.frequency * arm * tapered : Self.pendulumFrequency(length,faceHeight: faceHeight)
                 chain.frequency[i] = Float(frequency)
@@ -221,13 +237,32 @@ public struct RigPieceSwing: Sendable {
         skins = built.skins
     }
 
+    /// hangStill: for a package taken in place of another, its next two frames hang it as it is carried.
+    mutating func hangStill() { hanging = 2 }
+
+    /// loopReach: how far a chain given to a bow turns, of its material's: a loop, out to a side of the knot, half as far as
+    /// a tail.
+    static func loopReach(_ joints: [SIMD2<Double>]) -> Double {
+        let tip = joints[joints.count - 1]
+        return isTail(tip.x - joints[0].x,tip.y - joints[0].y) ? 1 : 0.5
+    }
+    /// isTail: whether what lies this way from a bow's knot is a tail, not a loop.
+    static func isTail(_ dx: Double, _ dy: Double) -> Bool { dy > 0.55 * abs(dx) }
+    /// lineLength: a chain's length along its line, joints at x, y, x, y, …
+    static func lineLength(_ at: [Float]) -> Double {
+        var length = 0.0
+        for k in stride(from: 2,to: at.count,by: 2) { length += RigGivenChains.distance(Double(at[k]) - Double(at[k - 2]),Double(at[k + 1]) - Double(at[k - 1])) }
+        return length
+    }
+
     /// apply: moves the garment's vertices (`deformed`, the layer's px, as `transform` puts them on screen: a 3 × 3
     /// matrix by columns) by the chains, after stepping them to `time` (s). With `physics` off it holds them where the
     /// garment carries them; with `wind`, idle air stirs them as it does the hair. Whether a vertex moved.
     @discardableResult
     public mutating func apply(time: Double, physics: Bool, wind: Bool, rest: [SIMD2<Float>], deformed: inout [SIMD2<Float>], transform: [Float]) -> Bool {
         let dt = self.time.isFinite ? Self.jsMin(1.0 / 15,Self.jsMax(0,time - self.time)) : 0
-        let settle = !self.time.isFinite || !physics
+        let settle = !self.time.isFinite || !physics || hanging > 0
+        if hanging > 0, dt > 0 || !self.time.isFinite { hanging -= 1 }
         self.time = time
         let a = Double(transform[0]), b = Double(transform[1]), c = Double(transform[3]), d = Double(transform[4]), tx = Double(transform[6]), ty = Double(transform[7])
         if restMap == nil { restMap = [a,b,c,d] }
@@ -250,7 +285,8 @@ public struct RigPieceSwing: Sendable {
             for n in chains.indices {
                 var chain = chains[n]
                 let tip = chain.count * 2 - 2
-                let swiftest = Self.throwShare * material.maxAngle * chain.reach * Self.hypot(Double(chain.carried[tip]) - Double(chain.carried[0]),Double(chain.carried[tip + 1]) - Double(chain.carried[1]))
+                let long: Double = weights != nil ? Self.lineLength(chain.carried) : Self.hypot(Double(chain.carried[tip]) - Double(chain.carried[0]),Double(chain.carried[tip + 1]) - Double(chain.carried[1]))
+                let swiftest: Double = Self.throwShare * material.maxAngle * chain.reach * long
                     * 2 * Double.pi * Double(chain.frequency[chain.count - 1]) / Self.stop(kind)
                 // The joint carried fastest says how its body moves: a tilt carries a front's top and leaves its hem.
                 var ledX = 0.0, ledY = 0.0, pushed = 0.0
@@ -296,6 +332,7 @@ public struct RigPieceSwing: Sendable {
         // Skin: each vertex moves as its chain has moved at its height; a pendant turns with it.
         let det = a * d - b * c
         if !(abs(det) > 1e-9) { return false }
+        if let weights { return Self.follow(chains,weights,&deformed,a,b,c,d,det) }
         var moved = false
         for (v, skin) in skins.enumerated() where skin.share > 0 {
             let lx = Double(deformed[v].x), ly = Double(deformed[v].y)
@@ -309,6 +346,26 @@ public struct RigPieceSwing: Sendable {
             // Back to the layer's own px.
             let dx = nx - tx, dy = ny - ty
             let x = Float((d * dx - c * dy) / det), y = Float((-b * dx + a * dy) / det)
+            if x != deformed[v].x || y != deformed[v].y { moved = true }
+            deformed[v] = SIMD2(x,y)
+        }
+        return moved
+    }
+
+    /// follow: moves each vertex as the joints it follows have moved off where the garment carries them.
+    static func follow(_ chains: [Chain], _ weights: RigGivenChains.Weights, _ deformed: inout [SIMD2<Float>], _ a: Double, _ b: Double, _ c: Double, _ d: Double, _ det: Double) -> Bool {
+        let off = chains.flatMap { chain in
+            (0..<chain.count).map { SIMD2(Double(chain.at[$0 * 2]) - Double(chain.carried[$0 * 2]),Double(chain.at[$0 * 2 + 1]) - Double(chain.carried[$0 * 2 + 1])) }
+        }
+        var moved = false
+        for v in deformed.indices {
+            var mx = 0.0, my = 0.0
+            for (joint, share) in weights.joints[weights.start[v]..<weights.start[v + 1]] {
+                mx += Double(share) * off[joint].x
+                my += Double(share) * off[joint].y
+            }
+            if mx == 0 && my == 0 { continue }
+            let x = Float(Double(deformed[v].x) + (d * mx - c * my) / det), y = Float(Double(deformed[v].y) + (-b * mx + a * my) / det)
             if x != deformed[v].x || y != deformed[v].y { moved = true }
             deformed[v] = SIMD2(x,y)
         }
@@ -471,9 +528,10 @@ public struct RigPieceSwing: Sendable {
         return (tip,far)
     }
 
-    /// buildChains: the chains a piece is rigged with, by its kind, and each vertex's place on them.
-    static func buildChains(_ kind: Kind, points: [SIMD2<Double>], rest: [SIMD2<Float>], drawn: [Int], ax: Double, ay: Double) -> (chains: [[SIMD2<Double>]], skins: [Skin], reaches: [Double]?) {
-        let count = rest.count
+    /// buildChains: the chains a piece is rigged with, by its kind, and each vertex's place on them. `link`, for a pendant:
+    /// the one it is given.
+    static func buildChains(_ kind: Kind, points: [SIMD2<Double>], rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, link: [SIMD2<Double>]? = nil) -> (chains: [[SIMD2<Double>]], skins: [Skin], reaches: [Double]?) {
+        let count = rest.count, ax = link?[0].x ?? anchor.x, ay = link?[0].y ?? anchor.y
         var skins = [Skin](repeating: .init(),count: count), chains = [[SIMD2<Double>]]()
         var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
         for p in points { x0 = jsMin(x0,p.x); x1 = jsMax(x1,p.x); y0 = jsMin(y0,p.y); y1 = jsMax(y1,p.y) }
@@ -491,7 +549,7 @@ public struct RigPieceSwing: Sendable {
             var groups = [[Int]](repeating: [],count: 4)
             for v in 0..<count {
                 let p = at(v), dx = p.x - ax, dy = p.y - ay
-                if hypot(dx,dy) > knot { groups[(dx < 0 ? 0 : 1) + (dy > 0.55 * abs(dx) ? 2 : 0)].append(v) }
+                if hypot(dx,dy) > knot { groups[(dx < 0 ? 0 : 1) + (isTail(dx,dy) ? 2 : 0)].append(v) }
             }
             var reaches = [Double]()
             for (group, members) in groups.enumerated() {
@@ -561,6 +619,7 @@ public struct RigPieceSwing: Sendable {
                 let dist = hypot(p.x - ax,p.y - ay)
                 if dist > far { far = dist; tx = p.x; ty = p.y }
             }
+            if let link { tx = link[1].x; ty = link[1].y; far = hypot(tx - ax,ty - ay) }
             let joints = line(ax,ay,tx,ty,kind == .pendant ? 1 : 5)
             chains.append(joints)
             let hold = jsMax(2,0.06 * far)
@@ -572,21 +631,20 @@ public struct RigPieceSwing: Sendable {
         }
     }
 
-    /// piecePhysicsFor: the physics of a layer that is a piece of a split garment, with a moving part drawn alone in
-    /// it; nil for any other layer. `rest`: its vertices at rest in canvas px; `indices`: its triangles as drawn;
+    /// piecePhysicsFor: the physics of a layer that is a piece of a split garment, with a moving part drawn alone in it, or
+    /// of one whose part the package gives chains, a worn one's too; nil for any other layer. `rest`: its vertices at rest in canvas px; `indices`: its triangles as drawn;
     /// `label`: its piece's in the table; `face`: the face's top and bottom.
     public static func forLayer(_ source: RigPlaybackDocument.Layer, profile: RigPlaybackDocument.PartProfile?, label: String?, rest: [SIMD2<Float>], indices: [UInt16], face: (y0: Double, y1: Double)) -> RigPieceSwing? {
+        let given = RigGivenChains.of(source,profile)
         // A garment's piece only: what is worn on the ear, in the hair or in the hand swings its own way.
-        // (Its id by code points, as the reference runtime reads a string, not by characters.)
-        guard RigGarmentMesh.roles.contains(source.role), let piece = source.piece, piece.unicodeScalars.contains(":"),
-              let part = profile?.parts.first(where: { $0.layer == source.name && $0.separate && $0.motion != .rigid }) else { return nil }
-        // Its own vertices: those drawn, within the part's box.
+        guard let part = given?.part ?? (RigGivenChains.garmentPiece(source) ? profile?.parts.first { $0.layer == source.name && $0.separate && $0.motion != .rigid } : nil) else { return nil }
+        // Its own vertices: those drawn, within the part's box. Chains given say themselves where it is.
         let bx0 = part.box[0], by0 = part.box[1], bx1 = part.box[2], by1 = part.box[3]
         let margin = 0.05 * jsMax(bx1 - bx0,by1 - by0)
         var drawn = [Int](), seen = Set<Int>()
         for i in indices where seen.insert(Int(i)).inserted {
             let x = Double(rest[Int(i)].x), y = Double(rest[Int(i)].y)
-            if x >= bx0 - margin && x <= bx1 + margin && y >= by0 - margin && y <= by1 + margin { drawn.append(Int(i)) }
+            if given != nil || (x >= bx0 - margin && x <= bx1 + margin && y >= by0 - margin && y <= by1 + margin) { drawn.append(Int(i)) }
         }
         if drawn.count < 3 { return nil }
         var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
@@ -594,9 +652,12 @@ public struct RigPieceSwing: Sendable {
             let x = Double(rest[v].x), y = Double(rest[v].y)
             x0 = jsMin(x0,x); x1 = jsMax(x1,x); y0 = jsMin(y0,y); y1 = jsMax(y1,y)
         }
-        let parts = piece.unicodeScalars.split(separator: ":",omittingEmptySubsequences: false)
-        let kind = kind(of: part,names: [parts.count > 1 ? String(String.UnicodeScalarView(parts[1])) : "",label ?? "",part.name],w: x1 - x0,h: y1 - y0)
+        // (Its id by code points, as the reference runtime reads a string, not by characters.)
+        let parts = (source.piece ?? source.packageName).unicodeScalars.split(separator: ":",omittingEmptySubsequences: false)
+        let named = kind(of: part,names: [parts.count > 1 ? String(String.UnicodeScalarView(parts[1])) : "",label ?? "",part.name],w: x1 - x0,h: y1 - y0)
+        // A charm given more than one straight link is to bend, as a cord does.
+        let kind = named == .pendant && given.map { $0.chains.count > 1 || $0.chains[0].count > 2 } == true ? .rope : named
         return .init(kind: kind,material: material(of: part,kind: kind),rest: rest,drawn: drawn,anchor: SIMD2(part.anchor[0],part.anchor[1]),faceHeight: face.y1 - face.y0,
-                     settles: settles(kind,anchorY: part.anchor[1],bone: part.bone,face: face))
+                     settles: settles(kind,anchorY: part.anchor[1],bone: part.bone,face: face),given: given?.chains)
     }
 }

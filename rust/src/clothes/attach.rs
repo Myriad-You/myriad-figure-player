@@ -629,7 +629,7 @@ pub(crate) struct Attachment {
     carry: Carry,
     turn: Option<Turn>,
     /// Whether it gives back its vertices as its keys have them (`Carried::keyed`): a head ornament's do, what hangs
-    /// from it bending them (`hang_carried`).
+    /// from it bending them (`hang_carried`), and what swings by chains it is given (`carried_swing`).
     gives_keyed: bool,
 }
 
@@ -664,7 +664,8 @@ impl Attachment {
     /// Every accessory read at load (`playback.attachments`), bound to its host's triangles (or, its anchor on none
     /// of them, to its host's deformation there: `At::Lone`), with
     /// its own turn as drawn unless it swings whole by `hanging` (a hanging earring rides its swing,
-    /// not a key); a head ornament whose chains hang gives back its vertices as its keys have them.
+    /// not a key); a head ornament whose chains hang, or what is given chains, gives back its vertices as its keys have
+    /// them.
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>) -> Vec<Attachment> {
         let swings = |layer: usize| hanging(layer) == Some(crate::earwear::Hangs::Whole);
         // (A host without a mesh of its own holds nothing.)
@@ -697,7 +698,7 @@ impl Attachment {
                     let host = keyform::bind_part(keys, &playback.layers[carrier.host], &points);
                     Some(Turn { own, host, anchor: carrier.anchor, patch })
                 });
-                Some(Attachment { layer: *layer, carry, turn, gives_keyed: hanging(*layer) == Some(crate::earwear::Hangs::Below) })
+                Some(Attachment { layer: *layer, carry, turn, gives_keyed: hanging(*layer) == Some(crate::earwear::Hangs::Below) || crate::given_chains::of(&playback.layers[*layer], playback.part_profile.as_ref()).is_some() })
             })
             .collect()
     }
@@ -806,7 +807,8 @@ pub(crate) struct Carried {
     /// Its host's size there as a standing figure leans (`leanAnime25DAttachment`), when she does.
     pub(crate) lean: Option<f64>,
     /// Its own vertices as its keys have them this frame, before the carry (`deformAttachmentTurn`'s `keyed`, f32),
-    /// when it takes keys of its own and what hangs from it bends them (`Hangs::Below`).
+    /// when it takes keys of its own and what hangs from it bends them (`Hangs::Below`), or it swings by chains it is
+    /// given.
     pub(crate) keyed: Option<Vec<[f32; 2]>>,
     /// Its `layerTransform` as it is drawn: its lean taken, and where it swings whole, its swing in place of the carry
     /// (`Earwear::apply`). What lies in its own frame on it (a glint's star) goes by this, not by its keys.

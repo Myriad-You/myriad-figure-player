@@ -782,13 +782,24 @@ for an aim that is not numbers.
 draw them over the figure: `{ source, rest, now }`, `rest` and `now` each a list of chains, a chain its joints `[x, y]`
 from its root to its tip. `rest` has them as the part is drawn in the package; `now` where they are on the canvas as last
 drawn, as `armBonesOnCanvas` gives an arm's, and as at rest before the first frame. `source` is `automatic`: the player
-works the chains out from what the part is (docs/format.md §5.10.1). What swings as one rigid pendulum (an earring, a
+works the chains out from what the part is (docs/format.md §5.10.1); `package`: they are the ones the package gives
+(docs/format.md §5.10.2), or the preview. What swings as one rigid pendulum (an earring, a
 charm, what hangs from a head ornament) has one chain of two joints, where it hangs from and its foot. A pair drawn in
 one layer has each half's. It is null for a layer without a part of its own that moves; so too for one whose moving part
 is drawn together with other things (`separate: false`), a charm the player cuts out of it included, and for what moves
 with no joints: the hair, and a figure's skirt not split into pieces, which trails as the body moves. (Earrings swing
 whatever `separate` says.) It is null as well while a package being swapped in has its arms made. A layer the preview
 hides has its joints going on with her.
+
+`chains` in the preview is a record of layer names, each with the chains the layer's part is to swing by (a list of
+chains, a chain its joints `[x, y]` in the package's canvas pixels, under docs/format.md §5.10's limits), or null for
+the player's own again. A layer not named swings as its package has it. An `added` piece is named by its `name`. A layer that
+swings by chains (docs/format.md §5.10.2) and has no part drawn alone in it is given one: `name` the layer's after
+the `:`, `box` the layer's, `anchor` the first chain's root, `bone` `head` or `chest` by its group, `flutter`, `ribbon`,
+`stiffness` and `weight` 0.3 (an earring: `dangle`, `metal`). One that takes no chains, or is not in the package, is left as it is. The same chains
+passed again leave the swing going. A worn layer is meshed anew to bend by them, but not while another piece is
+worn on it or a raised arm carries it: it then bends as finely as its mesh was, until saved. Chains out of the limits make
+`previewEdits` throw, changing nothing.
 
 A preview is close to, not the same as, what saving makes:
 

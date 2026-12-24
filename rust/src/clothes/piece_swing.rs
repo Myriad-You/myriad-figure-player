@@ -18,6 +18,7 @@
 //! a part of no whole numbers swings a hundred-thousandth of a pixel or so apart. `sin`, `cos`, `tanh` and `powf` are
 //! the platform's, which may differ from the reference runtime's in their last bit.
 
+use crate::given_chains::{self, Joint, Weights};
 use crate::rest_brake::RestBrake;
 use crate::package::{Layer, Part, PartMotion, PartProfile, Playback};
 
@@ -332,7 +333,13 @@ pub struct PiecePhysics {
     pub material: PieceMaterial,
     chains: Vec<Chain>,
     skins: Vec<Skin>,
+    /// For chains the package gives: how each vertex follows their joints, in place of its skin.
+    weights: Option<Weights>,
+    /// Whether its chains are the package's, not worked out here.
+    pub(crate) given: bool,
     time: f64,
+    /// Frames left that hang it as it is carried (`hanging`).
+    hanging: u8,
     phase: f64,
     /// The screen's linear map at rest (the first frame): which way is down as drawn.
     rest_map: Option<[f64; 4]>,
@@ -341,16 +348,21 @@ pub struct PiecePhysics {
     settles: bool,
 }
 
-/// A joint, in the layer's px.
-type Joint = [f64; 2];
-
 impl PiecePhysics {
     /// A piece of `kind` and `material` whose vertices at rest are `rest` (the layer's px), `drawn` of them its own,
-    /// tied at `anchor`, on a figure whose face is `face_height` px high; `settles`, brought to rest once its body is still.
-    pub fn new(kind: PieceKind, material: PieceMaterial, rest: &[[f32; 2]], drawn: &[usize], anchor: [f64; 2], face_height: f64, settles: bool) -> PiecePhysics {
+    /// tied at `anchor`, on a figure whose face is `face_height` px high; `settles`, brought to rest once its body is
+    /// still; `given`, the chains the package gives it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(kind: PieceKind, material: PieceMaterial, rest: &[[f32; 2]], drawn: &[usize], anchor: [f64; 2], face_height: f64, settles: bool, given: Option<&[Vec<Joint>]>) -> PiecePhysics {
         let phase = (anchor[0] * 0.013 + anchor[1] * 0.007) % (2.0 * std::f64::consts::PI);
         let points: Vec<Joint> = drawn.iter().map(|&v| [rest[v][0] as f64, rest[v][1] as f64]).collect();
-        let (chains, skins, reaches) = build_chains(kind, &points, rest, drawn, anchor[0], anchor[1]);
+        // (A charm on one straight link turns whole about it, as the player's own does; by any other chains it is given
+        // it bends.)
+        let bent = given.filter(|_| kind != PieceKind::Pendant);
+        let (chains, skins, reaches) = match bent {
+            Some(given) => (given.to_vec(), Vec::new(), (kind == PieceKind::Bow).then(|| given.iter().map(|joints| loop_reach(joints)).collect())),
+            None => build_chains(kind, &points, rest, drawn, anchor, given.map(|given| [given[0][0], given[0][1]])),
+        };
         let chains = chains
             .iter()
             .enumerate()
@@ -358,11 +370,17 @@ impl PiecePhysics {
                 let mut chain = make_chain(joints, rest, drawn);
                 chain.reach = reaches.as_ref().map_or(1.0, |r| r[index]);
                 let (first, tip) = (joints[0], joints[joints.len() - 1]);
-                let reach = hypot(tip[0] - first[0], tip[1] - first[1]);
+                // (A chain given may wind: it is as long as its line is, and its joints as far along it.)
+                let wound = given.map(|_| given_chains::along(joints));
+                let reach = wound.as_ref().map_or_else(|| hypot(tip[0] - first[0], tip[1] - first[1]), |(_, length)| *length);
                 let arm = js_min(1.2, js_max(0.75, ((0.5 * face_height) / js_max(1.0, reach)).sqrt()));
                 for (i, joint) in joints.iter().enumerate().skip(1) {
-                    let length = hypot(joint[0] - first[0], joint[1] - first[1]);
-                    chain.along[i] = (if reach > 0.0 { js_min(1.0, length / reach) } else { 1.0 }) as f32;
+                    let length = wound.as_ref().map_or_else(|| hypot(joint[0] - first[0], joint[1] - first[1]), |(along, length)| along[i] * length);
+                    chain.along[i] = (match &wound {
+                        Some((along, _)) => along[i],
+                        None if reach > 0.0 => js_min(1.0, length / reach),
+                        None => 1.0,
+                    }) as f32;
                     chain.frequency[i] = (if material.frequency > 0.0 {
                         material.frequency * arm * (1.0 + TAPER * (1.0 - material.bend) * (TAPER_PIVOT - chain.along[i] as f64))
                     } else {
@@ -373,7 +391,14 @@ impl PiecePhysics {
                 chain
             })
             .collect();
-        PiecePhysics { kind, material, chains, skins, time: f64::NAN, phase, rest_map: None, face_height, settles }
+        // Chains given are given as the package is drawn: down is down there, whatever pose they are first met in.
+        let rest_map = given.map(|_| [1.0, 0.0, 0.0, 1.0]);
+        PiecePhysics { kind, material, chains, skins, weights: bent.map(|given| given_chains::weights(given, rest)), given: given.is_some(), time: f64::NAN, hanging: 0, phase, rest_map, face_height, settles }
+    }
+
+    /// For a package taken in place of another: its next two frames hang it as it is carried (`hangStill`).
+    pub(crate) fn hang_still(&mut self) {
+        self.hanging = 2;
     }
 
     /// Moves the garment's vertices (`deformed`, the layer's px, as `transform` puts them on screen: a 3 × 3 matrix by
@@ -381,7 +406,10 @@ impl PiecePhysics {
     /// carries them; with `wind`, idle air stirs them as it does the hair. Whether a vertex moved (`apply`).
     pub fn apply(&mut self, time: f64, physics: bool, wind: bool, rest: &[[f32; 2]], deformed: &mut [[f32; 2]], transform: &[f32; 9]) -> bool {
         let dt = if self.time.is_finite() { js_min(1.0 / 15.0, js_max(0.0, time - self.time)) } else { 0.0 };
-        let settle = !self.time.is_finite() || !physics;
+        let settle = !self.time.is_finite() || !physics || self.hanging > 0;
+        if dt > 0.0 || !self.time.is_finite() {
+            self.hanging = self.hanging.saturating_sub(1);
+        }
         self.time = time;
         let [a, b, _, c, d, _, tx, ty, _] = transform.map(f64::from);
         let [ra, rb, rc, rd] = *self.rest_map.get_or_insert([a, b, c, d]);
@@ -408,7 +436,8 @@ impl PiecePhysics {
             for chain in &mut self.chains {
                 let tip = chain.count * 2 - 2;
                 let (carried, last) = (&chain.carried, &chain.last_carried);
-                let swiftest = THROW * self.material.max_angle * chain.reach * hypot(carried[tip] as f64 - carried[0] as f64, carried[tip + 1] as f64 - carried[1] as f64)
+                let long = if self.weights.is_some() { line_length(carried) } else { hypot(carried[tip] as f64 - carried[0] as f64, carried[tip + 1] as f64 - carried[1] as f64) };
+                let swiftest = THROW * self.material.max_angle * chain.reach * long
                     * 2.0
                     * std::f64::consts::PI
                     * chain.frequency[chain.count - 1] as f64
@@ -474,6 +503,9 @@ impl PiecePhysics {
         let det = a * d - b * c;
         if det.abs() <= 1e-9 || det.is_nan() {
             return false;
+        }
+        if let Some(weights) = &self.weights {
+            return follow(&self.chains, weights, deformed, [a, b, c, d], det);
         }
         let mut moved = false;
         for (v, skin) in self.skins.iter().enumerate() {
@@ -602,6 +634,50 @@ fn shift(chain: &Chain, j: usize, t: f64) -> [f64; 2] {
     [x0 + u * (x1 - x0), y0 + u * (y1 - y0)]
 }
 
+/// Moves each vertex as the joints it follows have moved off where the garment carries them (`follow`).
+fn follow(chains: &[Chain], weights: &Weights, deformed: &mut [[f32; 2]], [a, b, c, d]: [f64; 4], det: f64) -> bool {
+    let off: Vec<[f64; 2]> = chains
+        .iter()
+        .flat_map(|chain| (0..chain.count).map(|i| [chain.at[i * 2] as f64 - chain.carried[i * 2] as f64, chain.at[i * 2 + 1] as f64 - chain.carried[i * 2 + 1] as f64]))
+        .collect();
+    let mut moved = false;
+    for (v, span) in deformed.iter_mut().zip(weights.start.windows(2)) {
+        let (mut mx, mut my) = (0.0, 0.0);
+        for &(joint, share) in &weights.joints[span[0]..span[1]] {
+            mx += share as f64 * off[joint][0];
+            my += share as f64 * off[joint][1];
+        }
+        if mx == 0.0 && my == 0.0 {
+            continue;
+        }
+        let to = [(v[0] as f64 + (d * mx - c * my) / det) as f32, (v[1] as f64 + (-b * mx + a * my) / det) as f32];
+        moved |= to != *v;
+        *v = to;
+    }
+    moved
+}
+
+/// How far a chain given to a bow turns, of its material's: a loop, out to a side of the knot, half as far as a tail
+/// (`loopReach`).
+fn loop_reach(joints: &[Joint]) -> f64 {
+    let ([x0, y0], [x1, y1]) = (joints[0], joints[joints.len() - 1]);
+    if is_tail(x1 - x0, y1 - y0) { 1.0 } else { 0.5 }
+}
+
+/// Whether what lies this way from a bow's knot is a tail, not a loop (`isTail`).
+fn is_tail(dx: f64, dy: f64) -> bool {
+    dy > 0.55 * dx.abs()
+}
+
+/// A chain's length along its line, joints at x, y, x, y, … (`lineLength`).
+fn line_length(at: &[f32]) -> f64 {
+    let mut length = 0.0;
+    for k in (2..at.len()).step_by(2) {
+        length += ((at[k] as f64 - at[k - 2] as f64).powi(2) + (at[k + 1] as f64 - at[k - 1] as f64).powi(2)).sqrt();
+    }
+    length
+}
+
 fn wrap(angle: f64) -> f64 {
     atan2(angle.sin(), angle.cos())
 }
@@ -707,7 +783,9 @@ fn farthest(of: &[usize], rest: &[[f32; 2]], ax: f64, ay: f64) -> (usize, f64) {
 type Chains = (Vec<Vec<Joint>>, Vec<Skin>, Option<Vec<f64>>);
 
 /// The chains a piece is rigged with, by its kind, and each vertex's place on them (`buildChains`).
-fn build_chains(kind: PieceKind, points: &[Joint], rest: &[[f32; 2]], drawn: &[usize], ax: f64, ay: f64) -> Chains {
+/// `link`, for a pendant: the one it is given.
+fn build_chains(kind: PieceKind, points: &[Joint], rest: &[[f32; 2]], drawn: &[usize], anchor: Joint, link: Option<[Joint; 2]>) -> Chains {
+    let [ax, ay] = link.map_or(anchor, |link| link[0]);
     let count = rest.len();
     let mut skins = vec![Skin::default(); count];
     let mut chains: Vec<Vec<Joint>> = Vec::new();
@@ -732,7 +810,7 @@ fn build_chains(kind: PieceKind, points: &[Joint], rest: &[[f32; 2]], drawn: &[u
                 let (x, y) = at(v);
                 if hypot(x - ax, y - ay) > knot {
                     let (dx, dy) = (x - ax, y - ay);
-                    let tail = dy > 0.55 * dx.abs();
+                    let tail = is_tail(dx, dy);
                     groups[usize::from(dx >= 0.0 || dx.is_nan()) + if tail { 2 } else { 0 }].push(v);
                 }
             }
@@ -834,6 +912,10 @@ fn build_chains(kind: PieceKind, points: &[Joint], rest: &[[f32; 2]], drawn: &[u
                     (far, tx, ty) = (dist, x, y);
                 }
             }
+            if let Some([_, to]) = link {
+                [tx, ty] = to;
+                far = hypot(tx - ax, ty - ay);
+            }
             let joints = line(ax, ay, tx, ty, if kind == PieceKind::Pendant { 1 } else { 5 });
             let hold = js_max(2.0, 0.06 * far);
             for v in 0..count {
@@ -890,13 +972,16 @@ pub(crate) fn carried_whole(playback: &Playback, layer: &Layer) -> bool {
 }
 
 /// The physics of a layer that is a piece of a split garment with a moving part drawn alone in it
-/// (`piecePhysicsFor`); none for any other layer. `rest`: its vertices at rest in canvas px; `indices`: its triangles
+/// or of one whose part the package gives chains, a worn one's too (`piecePhysicsFor`); none for any other layer. `rest`: its vertices at rest in canvas px; `indices`: its triangles
 /// as drawn (by its own vertices); `label`: its piece's in the table; `face`: her face's top and bottom.
 pub fn for_layer(layer: &Layer, profile: Option<&PartProfile>, label: Option<&str>, rest: &[[f32; 2]], indices: &[u32], face: [f64; 2]) -> Option<PiecePhysics> {
+    let given = given_chains::of(layer, profile);
     // A garment's piece only: what is worn on the ear, in the hair or in the hand swings its own way.
-    let piece = layer.piece.as_deref().filter(|p| crate::garment_mesh::ROLES.contains(&layer.role.as_str()) && p.contains(':'))?;
-    let part = profile?.parts.iter().find(|p| p.layer.as_deref() == Some(layer.name.as_str()) && p.separate && p.motion != PartMotion::Rigid)?;
-    // Its own vertices: those drawn, within the part's box.
+    let part = match &given {
+        Some((part, _)) => *part,
+        None => profile.filter(|_| given_chains::garment_piece(layer))?.parts.iter().find(|p| p.layer.as_deref() == Some(layer.name.as_str()) && p.separate && p.motion != PartMotion::Rigid)?,
+    };
+    // Its own vertices: those drawn, within the part's box. Chains given say themselves where it is.
     let [bx0, by0, bx1, by1] = [0, 1, 2, 3].map(|i| part.bounds[i] as f64);
     let margin = 0.05 * js_max(bx1 - bx0, by1 - by0);
     let mut drawn: Vec<usize> = Vec::new();
@@ -907,7 +992,7 @@ pub fn for_layer(layer: &Layer, profile: Option<&PartProfile>, label: Option<&st
             continue;
         }
         let (x, y) = (rest[v][0] as f64, rest[v][1] as f64);
-        if x >= bx0 - margin && x <= bx1 + margin && y >= by0 - margin && y <= by1 + margin {
+        if given.is_some() || x >= bx0 - margin && x <= bx1 + margin && y >= by0 - margin && y <= by1 + margin {
             drawn.push(v);
         }
     }
@@ -919,8 +1004,11 @@ pub fn for_layer(layer: &Layer, profile: Option<&PartProfile>, label: Option<&st
         let (x, y) = (rest[v][0] as f64, rest[v][1] as f64);
         (x0, x1, y0, y1) = (js_min(x0, x), js_max(x1, x), js_min(y0, y), js_max(y1, y));
     }
-    let slug = piece.split(':').nth(1).unwrap_or("");
-    let kind = kind_of(part, &[slug, label.unwrap_or(""), &part.name], x1 - x0, y1 - y0);
+    let slug = layer.piece.as_deref().unwrap_or(given_chains::package_name(layer)).split(':').nth(1).unwrap_or("");
+    let named = kind_of(part, &[slug, label.unwrap_or(""), &part.name], x1 - x0, y1 - y0);
+    // A charm given more than one straight link is to bend, as a cord does.
+    let chains = given.as_ref().map(|(_, chains)| &chains[..]);
+    let kind = if named == PieceKind::Pendant && chains.is_some_and(|c| c.len() > 1 || c[0].len() > 2) { PieceKind::Rope } else { named };
     let settles = settles(kind, part.anchor[1] as f64, part.bone.as_deref().unwrap_or(""), face);
-    Some(PiecePhysics::new(kind, material_of(part, kind), rest, &drawn, [part.anchor[0] as f64, part.anchor[1] as f64], face[1] - face[0], settles))
+    Some(PiecePhysics::new(kind, material_of(part, kind), rest, &drawn, [part.anchor[0] as f64, part.anchor[1] as f64], face[1] - face[0], settles, chains))
 }

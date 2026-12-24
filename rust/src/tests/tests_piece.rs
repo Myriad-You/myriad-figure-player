@@ -463,12 +463,28 @@ fn a_piece_with_its_physics_off_goes_as_its_garment_carries_it_and_settles_from_
     let drawn: Vec<usize> = (0..rest.len()).collect();
     let given = json!({"name": "x", "layer": "t", "separate": true, "box": [40, 0, 60, 200], "anchor": [50, 0], "motion": "dangle", "material": "silk", "stiffness": 0.3, "weight": 0.3});
     let part = part(&given);
-    let mut physics = PiecePhysics::new(PieceKind::Rope, material_of(&part, PieceKind::Rope), &rest, &drawn, [50.0, 0.0], 300.0, true);
+    let mut physics = PiecePhysics::new(PieceKind::Rope, material_of(&part, PieceKind::Rope), &rest, &drawn, [50.0, 0.0], 300.0, true, None);
     let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     for f in 0..10 {
         let mut deformed: Vec<[f32; 2]> = rest.iter().map(|r| [r[0] + f as f32 * 10.0, r[1]]).collect();
         let carried = deformed.clone();
         assert!(!physics.apply(f as f64 / 30.0, false, false, &rest, &mut deformed, &identity));
         assert_eq!(deformed, carried);
+    }
+}
+
+#[test]
+fn a_parts_chains_are_read_within_their_limits_only() {
+    let read = |chains: Value| {
+        let mut given = json!({"name": "x", "layer": "topwear", "separate": true, "box": [0, 0, 100, 100], "anchor": [50, 0], "bone": "chest", "motion": "sway", "material": "", "stiffness": 0.3, "weight": 0.3});
+        given["chains"] = chains;
+        serde_json::from_value::<crate::package::Part>(given).is_ok_and(|part| part.valid())
+    };
+    let joints = |count: usize| json!({"joints": (0..count).map(|i| json!([i, 16_384])).collect::<Vec<_>>()});
+    let chains = |count: usize, joint: usize| Value::Array(vec![joints(joint); count]);
+    assert!([chains(1, 2), chains(8, 16)].into_iter().all(read));
+    let bad = [json!([]), chains(9, 2), chains(1, 1), chains(1, 17), json!([{"joints": [[0, 0], [0, 16_385]]}]), json!([{"joints": [[0, 0], [1]]}]), json!([[[0, 0], [1, 1]]]), json!([{}])];
+    for given in bad {
+        assert!(!read(given.clone()), "{given}");
     }
 }

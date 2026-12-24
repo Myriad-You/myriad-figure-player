@@ -1,5 +1,6 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { JellyElement } from '../body/jellyVolume'
+import type { PiecePhysics } from '../clothes/piecePhysics'
 import type { Anime25DExpressionDeformationFrame } from '../face/expressionDeformation'
 import type { Anime25DIrisRebound } from '../face/irisRebound'
 import type { Anime25DMouthDeformationFrame } from '../face/mouthDeformation'
@@ -382,8 +383,32 @@ export function settleDependentLayers(
       if (layer.earSide) layer.behindFace = earBehindFace(layer.earSide, secondaryDeformationFrame.headTurn?.sine ?? 0)
       leanAnime25DAttachment(layer.attachment, secondaryDeformationFrame, layer.layerTransform)
     }
+    if (layer.piecePhysics && swingsWhole(layer) && drawnFor(layer)) swingOver(layer, layer.piecePhysics, time, current)
   }
   return savedUploadBytes
+}
+
+/**
+ * Whether a layer given chains swings over its carry, not over its own deformed vertices: what is worn, but for one that
+ * stands with its limb (standOnLimb), and a garment's piece carried whole, which by the player's own chains never swings.
+ */
+function swingsWhole(layer: Pick<Anime25DGpuLayer, 'attachment' | 'neckwearBridge' | 'localDynamic' | 'piecePhysics'>): boolean {
+  return Boolean(layer.piecePhysics?.given) && (Boolean(layer.attachment || layer.neckwearBridge) || !layer.localDynamic)
+}
+
+/** Whether a layer swinging whole is worked out this frame: shown, or followed, or what is worn on it is. (A bridge is laid only while it is shown.) */
+function drawnFor(layer: Anime25DGpuLayer): boolean {
+  if (layer.neckwearBridge) return shouldDeformLayer(layer.source, layer.frameOpacity)
+  return worked(layer) || Boolean(layer.attachmentDependents?.some(worked))
+}
+
+/** A layer carried whole swung by the chains it is given, over where its host has carried it and its keys have turned it. */
+function swingOver(layer: Anime25DGpuLayer, swing: PiecePhysics, time: number, current: Anime25DDriver): void {
+  if (!layer.neckwearBridge && !layer.attachmentTurn) layer.deformed.set(layer.rest)
+  swing.apply(time, current.physics, current.hairWind, layer.rest, layer.deformed, layer.layerTransform)
+  layer.geometryDirty = layer.vertexBuffer !== null
+  // Its keys are laid anew under its next swing, as far as she has turned or not.
+  if (layer.attachmentTurn) layer.attachmentTurn.amount = Number.NaN
 }
 
 /**
@@ -458,7 +483,7 @@ export function deformLayers(
       context,
       jellyFor(layer),
     )
-    const swung = Boolean(layer.piecePhysics?.apply(context.time, context.current.physics, context.current.hairWind, layer.rest, layer.deformed, layer.layerTransform))
+    const swung = !swingsWhole(layer) && Boolean(layer.piecePhysics?.apply(context.time, context.current.physics, context.current.hairWind, layer.rest, layer.deformed, layer.layerTransform))
     const geometryChanged = based || swung
     if (layer.deformationPlan.cacheable) {
       markAnime25DLayerGeometryUpdated(layer.deformationPlan)

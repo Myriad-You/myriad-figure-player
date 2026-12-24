@@ -369,6 +369,7 @@ export class Anime25DBodyFrames {
         for (const layer of layers) {
           for (const spring of layer.springs ?? []) spring.chain.hanging = 2
           layer.earwearPhysics?.hangStill()
+          if (layer.attachment || layer.neckwearBridge) layer.piecePhysics?.hangStill()
         }
       }
     }

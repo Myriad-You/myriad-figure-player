@@ -144,10 +144,10 @@ function hostMesh<T extends { rest: Float32Array, indices: Uint16Array, hostIndi
   return { rest: binding.rest, indices: binding.hostIndices ?? binding.indices }
 }
 
-/** A split garment's piece swinging as what it is (piecePhysics.ts), where it is one that moves on its own. */
+/** A split garment's piece swinging as what it is, or a worn layer by the chains it is given (piecePhysics.ts). */
 function pieceSwing(source: PlaybackLayer, playback: Readonly<Anime25DPlayback>, rest: Float32Array, indices: Uint16Array): { piecePhysics?: PiecePhysics } {
   const label = playback.pieces?.pieces.find(piece => piece.id === source.piece)?.label
-  const physics = piecePhysicsFor(source, playback.partProfile, label, rest, indices, playback.anchors.face)
+  const physics = piecePhysicsFor(source, playback.partProfile, label, rest, indices, playback.anchors.face, packageLayerOf(source).name)
   return physics ? { piecePhysics: physics } : {}
 }
 
@@ -320,6 +320,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   })
   const layerTransform = new Float32Array(9)
   writeIdentityLayerTransform(layerTransform)
+  const swing = pieceSwing(source, playback, rest, indices)
   // Hair drawn in finer cells than it swings by still swings by those, its roots with them.
   const swung = swingCells > 1 ? hairSwingCells(cols, rows, swingCells) : null
   const hairRoots = bindHairRootMotion(source, secondaryDeformation, rest, swung?.indices ?? indices)
@@ -328,14 +329,14 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     packageName: packageLayerOf(source).name,
     baseRole,
     rest,
-    deformed: deformationPolicy.localDynamic ? rest.slice() : rest,
+    deformed: deformationPolicy.localDynamic || swing.piecePhysics?.given ? rest.slice() : rest,
     hairSurface: source.phys === 'hair' && ['front-hair', 'back-hair'].includes(source.role) && hair.springs && hair.alongStrand
       ? bindHairSurface(rest, swung?.indices ?? indices, hair.alongStrand, hairlinePinWeights, swung?.between)
       : undefined,
     atlasUvs,
     indices,
     ...(hostIndices && !surfaceMesh ? { hostIndices } : {}),
-    ...pieceSwing(source, playback, rest, indices),
+    ...swing,
     vao: null,
     vertexBuffer: null,
     uvBuffer: null,
@@ -549,7 +550,7 @@ export function bindLayerAttachments(
     bindAttachmentRide(layer, playback, readBindingPixels)
   }
   shareEarringHosts(layers, playback, readBindingPixels)
-  shareHatAnchor(layers, playback)
+  shareHatAnchor(layers, playback, readBindingPixels)
   for (const child of layers) {
     const sources = new Set([
       child.attachment?.hostSource,
@@ -573,26 +574,7 @@ export function bindAttachmentRide(
   playback: Readonly<Anime25DPlayback>,
   readBindingPixels: ReadPixels,
 ): void {
-  if (layer.neckwearBridge) {
-    // A keyed bridge rides the neck at its upper anchor.
-    const { upper } = layer.neckwearBridge
-    layer.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, upper.hostSource, upper)
-  } else if (layer.attachment) {
-    // A piece that hangs and swings is rigid: it rides its anchor and turns
-    // with its swing, not by a key warping it like a patch of its host.
-    layer.earwearPhysics = bindHangingPhysics(layer.source, layer.attachment, playback, readBindingPixels)
-    bindHangBend(layer, playback.partProfile)
-    if (layer.source.role === 'earwear') {
-      const side = earSideOf(layer.attachment.x, playback.anchors.face)
-      layer.earSide = longEar(side, playback.anchors.face, playback.layers) ? 0 : side
-    }
-    const { hostSource } = layer.attachment
-    layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
-    if (layer.attachmentTurn) layer.deformed = layer.rest.slice()
-    // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
-    const pinned = layer.earwearPhysics?.from && bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
-    if (pinned) layer.pinnedTurn = { turn: pinned, keyed: layer.rest.slice() }
-  }
+  bindHang(layer, playback, readBindingPixels)
   standOnLimb(layer, playback, readBindingPixels)
   for (const attachment of [layer.attachment, layer.neckwearBridge?.upper, layer.neckwearBridge?.lower]) {
     // Its host's body key, per vertex of the host, is taken at the anchor and a pixel across (vertices 0, 1).
@@ -604,6 +586,31 @@ export function bindAttachmentRide(
         attachment.binding.figureColumn = bindLimbColumn(points, attachment.hostSource, playback.layers, (layer) => readBindingPixels((layer ?? attachment.hostSource) as Anime25DPlaybackLayer), standingLegOf(playback))
       }
     }
+  }
+}
+
+/** How a layer held on its host hangs from there and turns by its own keys, as its part and its chains have it. */
+export function bindHang(layer: Anime25DGpuLayer, playback: Readonly<Anime25DPlayback>, readBindingPixels: ReadPixels): void {
+  if (layer.neckwearBridge) {
+    // A keyed bridge rides the neck at its upper anchor.
+    const { upper } = layer.neckwearBridge
+    layer.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, upper.hostSource, upper)
+  } else if (layer.attachment) {
+    // A piece that hangs and swings is rigid: it rides its anchor and turns
+    // with its swing, not by a key warping it like a patch of its host.
+    // (By chains it is given it bends instead, over its keys: swingOver.)
+    layer.earwearPhysics = layer.piecePhysics ? null : bindHangingPhysics(layer.source, layer.attachment, playback, readBindingPixels)
+    bindHangBend(layer, playback.partProfile)
+    if (layer.source.role === 'earwear') {
+      const side = earSideOf(layer.attachment.x, playback.anchors.face)
+      layer.earSide = longEar(side, playback.anchors.face, playback.layers) ? 0 : side
+    }
+    const { hostSource } = layer.attachment
+    layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
+    if (layer.attachmentTurn) layer.deformed = layer.rest.slice()
+    // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
+    const pinned = layer.earwearPhysics?.from && bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
+    if (pinned) layer.pinnedTurn = { turn: pinned, keyed: layer.rest.slice() }
   }
 }
 
@@ -728,6 +735,11 @@ function shareEarringHosts(
       if (member === lead) continue
       member.attachment = { ...lead.attachment! }
       member.earSide = lead.earSide
+      if (member.piecePhysics) {
+        // By its own chains it is turned by its keys still, from where it hangs now.
+        member.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, member.source, member.rest, member.attachment.hostSource, member.attachment)
+        continue
+      }
       member.earwearPhysics = bindEarwearPhysics(member.source, member.attachment,
         readBindingPixels(member.source), playback.anchors.face.y1 - playback.anchors.face.y0)
       if (member.earwearPhysics) member.attachmentTurn = null
@@ -741,11 +753,12 @@ function shareEarringHosts(
  * goes as the hair bends there, and the pieces part along their seam (a gap
  * showing what is under the hat, an ornament cut across it out of register).
  * Pieces that overlap ride the largest one's anchor. One that swings on its
- * own (a ribbon) keeps its own.
+ * own (a ribbon) keeps its own, one that would but for the chains it is given too.
  */
-function shareHatAnchor(layers: Anime25DGpuLayer[], playback: Readonly<Anime25DPlayback>): void {
+function shareHatAnchor(layers: Anime25DGpuLayer[], playback: Readonly<Anime25DPlayback>, readBindingPixels: ReadPixels): void {
+  const swings = (layer: Anime25DGpuLayer) => layer.earwearPhysics ?? (layer.piecePhysics && bindHangingPhysics(layer.source, layer.attachment ?? null, playback, readBindingPixels))
   const pieces = layers.filter((layer) =>
-    layer.source.group === 'head' && layer.source.role === 'headwear' && layer.attachment && !layer.earwearPhysics && !layerMount(layer.source))
+    layer.source.group === 'head' && layer.source.role === 'headwear' && layer.attachment && !swings(layer) && !layerMount(layer.source))
   const touches = (a: PlaybackLayer, b: PlaybackLayer) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
   const placed = new Set<Anime25DGpuLayer>()

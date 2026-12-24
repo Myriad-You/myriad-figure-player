@@ -7,7 +7,7 @@ import { cutFrom } from './partSplit'
 
 /** The chains of joints a layer's own part swings by (`Anime25DStage.partChains`), each from its root to its tip. */
 export interface Anime25DPartChains {
-  /** Whose they are: `automatic`, worked out by the player from what the part is; `package`, the package's own (none has any yet). */
+  /** Whose they are: `automatic`, worked out by the player from what the part is; `package`, given by the package or by an editor's preview (givenChains.ts). */
   source: 'automatic' | 'package'
   /** The joints as the part is drawn in the package, canvas pixels. */
   rest: Array<Array<[number, number]>>
@@ -21,12 +21,13 @@ const CARRIED = Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1)
 
 /**
  * The chains of the part drawn alone in the package's layer `name`, over every layer the player draws it as (a pair's
- * two halves). A garment's piece has its own (piecePhysics.ts); a pendulum (earwearPhysics.ts) is one of two joints,
+ * two halves). A garment's piece, or one given chains, has its own (piecePhysics.ts); a pendulum (earwearPhysics.ts) is one of two joints,
  * where it hangs from and its foot. Null for a layer with neither, a charm cut out of the layer included: that is not
  * the layer's own. `frame` null, none was drawn yet.
  */
 export function partChainsOf(layers: readonly ChainLayer[], name: string, frame: Readonly<Anime25DRenderFrame> | null): Anime25DPartChains | null {
   const rest: Anime25DPartChains['rest'] = []
+  let source: Anime25DPartChains['source'] = 'automatic'
   const now: Anime25DPartChains['now'] = []
   const add = (joints: Array<[number, number]>, placed: Array<[number, number]>, transform: Float32Array) => {
     rest.push(joints)
@@ -35,6 +36,7 @@ export function partChainsOf(layers: readonly ChainLayer[], name: string, frame:
   for (const layer of layers) {
     if ((layer.packageName ?? packageLayerOf(layer.source).name) !== name || cutFrom(layer.source) !== undefined) continue
     if (layer.piecePhysics) {
+      if (layer.piecePhysics.given) source = 'package'
       // Posed, they are where the layer's transform puts them already; never swung (a bust's skirt that is all her own
       // turning), they go as the layer does.
       for (const chain of layer.piecePhysics.joints()) add(chain.rest, chain.now ?? chain.rest, chain.now ? CARRIED : layer.layerTransform)
@@ -49,5 +51,5 @@ export function partChainsOf(layers: readonly ChainLayer[], name: string, frame:
       }), layer.layerTransform)
     }
   }
-  return rest.length ? { source: 'automatic', rest, now } : null
+  return rest.length ? { source, rest, now } : null
 }

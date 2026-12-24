@@ -182,24 +182,28 @@ export function bindNeckwearBridge(
   const upper = bind(upperPoints, 'neck')
     const lower = bind(lowerPoints, 'topwear')
   if (!upper || !lower) return null
+  return {
+    upper,
+    lower,
+    weights: bridgeWeights(source, anchors, rest),
+    upperMatrix: new Float32Array(9),
+    lowerMatrix: new Float32Array(9),
+  }
+}
+
+/** How much of each vertex of a neck bridge goes with the body, not the neck. */
+export function bridgeWeights(source: Readonly<Anime25DPlaybackLayer>, anchors: Readonly<Anime25DPlaybackAnchors>, rest: Float32Array): Float32Array {
   const span = Math.max(
     1,
     Math.min(source.h * 0.35, (anchors.neckBottom - anchors.neckTop) * 0.5),
   )
-  const weights = Float32Array.from({ length: rest.length / 2 }, (_, i) => {
+  return Float32Array.from({ length: rest.length / 2 }, (_, i) => {
     const t = Math.max(
       0,
       Math.min(1, (rest[i * 2 + 1] - (anchors.neckBottom - span / 2)) / span),
     )
     return t * t * (3 - 2 * t)
   })
-  return {
-    upper,
-    lower,
-    weights,
-    upperMatrix: new Float32Array(9),
-    lowerMatrix: new Float32Array(9),
-  }
 }
 
 const keyed = { x: 0, y: 0 }

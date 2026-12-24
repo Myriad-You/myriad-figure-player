@@ -1,4 +1,5 @@
 import type { Anime25DArmModel, Anime25DArmVariant, Anime25DCredit, Anime25DEnhancement, Anime25DFade, Anime25DJointName, Anime25DPart, Anime25DPartProfile, Anime25DPlayback, Anime25DPlaybackAnchors, Anime25DPlaybackLayer, Anime25DShellProfile, Anime25DSkeleton } from './types'
+import { areChains, chainedCells, MAX_PART_CHAINS } from '../clothes/givenChains'
 import { largestPieces } from '../clothes/partSplit'
 import { layerMeshVertexBound } from '../mesh/layerGrid'
 import { resolveAnime25DLayerSemantics } from './anime25dLayerSemantics'
@@ -154,6 +155,7 @@ export function playbackMeshesFit(
   /** Layers that need more cells than their kind (ownFaceCells). */
   least?: ReadonlyMap<string, readonly [number, number]>,
 ): boolean {
+  const chained = chainedCells(playback.layers.map(resolveAnime25DLayerSemantics), playback.partProfile)
   const vertices = (source: Anime25DPlaybackLayer, cutPiece = false) => layerMeshVertexBound({
     source,
     canvasWidth: playback.pixelCanvas.width,
@@ -163,7 +165,7 @@ export function playbackMeshesFit(
     figure: playback.anchors.groundY !== undefined,
     // At its most: which layers take a key is settled as they are bound.
     hairKeyed: Boolean(playback.turnKeyforms),
-    leastCells: least?.get(source.name),
+    leastCells: least?.get(source.name) ?? chained.get(source.name),
   }, cutPiece)
   // As the player meshes them: an unnamed role goes by the layer's name, and the role says which group it is in.
   const layers = playback.layers.map(resolveAnime25DLayerSemantics)
@@ -227,7 +229,14 @@ function isPartProfile(value: unknown, human: boolean): value is Anime25DPartPro
       isOneOf(PART_MOTIONS, part.motion) &&
       isText(part.material, MAX_TAG) &&
       isShare(part.stiffness) &&
-      isShare(part.weight))
+      isShare(part.weight) &&
+      (part.chains === undefined || isChains(part.chains)))
+}
+
+/** A part's chains, each written `{ joints }` (areChains). */
+function isChains(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= MAX_PART_CHAINS && everyItem(value, isRecord) &&
+    areChains(value.map(chain => (chain as Record<string, unknown>).joints))
 }
 
 /**
