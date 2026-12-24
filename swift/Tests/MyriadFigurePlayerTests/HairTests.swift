@@ -219,16 +219,36 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     }
     let one: [String: Any] = ["tie": [50, 140], "tip": [50, 240], "width": 60]
     func with(_ key: String, _ value: Any) -> [Any] { [one.merging([key: value]) { $1 }] }
-    let good: [Any] = [[one], Array(repeating: one,count: 8), with("tie",[-16_384,16_384]), with("name","left")]
+    let good: [Any] = [[one], Array(repeating: one,count: 8), with("tie",[-16_384,16_384]), [["tie": [50, 140], "tip": [51, 140], "width": 1] as [String: Any]], with("name","left")]
     let bad: [Any] = [
         NSNull(), [String: Any](), [Any](), Array(repeating: one,count: 9), [NSNull()], [[Any]()], [[String: Any]()],
         with("tie",[16_385,140]), with("tip",[50,-16_385]), with("width",16_385), with("tie",[NSNull(),140]), with("tie",[50]), with("tie",[50,140,0]),
-        with("tip",["x": 50,"y": 240]), with("tip",[50,140]), with("width",0), with("width",-60), with("width","60"), with("width",NSNull()),
+        with("tip",["x": 50,"y": 240]), with("tip",[50,140]), with("tip",[50.9,140]), with("tip",[50,1e200]), with("width",1e200),
+        [["tie": [0, 0], "tip": [0, 1e-200], "width": 60] as [String: Any]], [[[50, 140], [50, 240], 60] as [Any]], with("width",0), with("width",0.999), with("width",-60), with("width","60"), with("width",NSNull()),
     ]
     for role in ["back-hair","face"] {
         for tails in good { #expect(read(tails,role),"\(role): \(tails)") }
         for tails in bad { #expect(!read(tails,role),"\(role): \(tails)") }
     }
+}
+
+/// What no package may hold is not bent, and nothing is looked for without end.
+@Test func aTailOfNoSizeOrBeyondMeasureIsLeftOut() throws {
+    let rest = (0..<150).map { SIMD2<Float>(10 + Float($0 % 15) * 20,60 + Float($0 / 15) * 20) }
+    let none: [RigPlaybackDocument.Tail] = [
+        .init(tie: [0,0],tip: [0,1e-200],width: 60), .init(tie: [50,140],tip: [50,140],width: 60), .init(tie: [50,140],tip: [50,240],width: 5e-324),
+        .init(tie: [50,140],tip: [50,240],width: .nan), .init(tie: [50,140],tip: [50,1e200],width: 60), .init(tie: [50,-1e200],tip: [50,240],width: 60),
+        .init(tie: [1e200,140],tip: [1e200,240],width: 60),
+    ]
+    for tail in none { #expect(RigHairTails(rest: rest,given: [tail],between: nil) == nil,"\(tail)") }
+    var wide = try #require(RigHairTails(rest: rest,given: [.init(tie: [50,140],tip: [50,240],width: 1e200)],between: nil))
+    wide.step(turn: 0,elapsed: 0.1,swinging: true); wide.step(turn: 1,elapsed: 0.1,swinging: true)
+    var bent = rest
+    wide.bend(&bent,rest: rest,base: rest,amplitude: 1)
+    #expect(bent.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+    // Of four vertices to read her turn by, two lie nowhere: it is left out.
+    let torn: [SIMD2<Float>] = [SIMD2(50,200),SIMD2(60,220),SIMD2(.nan,0),SIMD2(.nan,0)]
+    #expect(RigHairTails(rest: torn,given: [.init(tie: [50,140],tip: [50,240],width: 60)],between: nil) == nil)
 }
 
 private func locksOfHairSwing(as fixture: String, wind: Bool, cells: [Int] = [1, 1], place: Float = 0) throws {

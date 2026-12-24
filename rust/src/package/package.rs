@@ -205,7 +205,7 @@ pub struct Layer {
     #[serde(default)]
     pub strands: Vec<Strand>,
     /// The tails a layer of rear hair is tied in, which a turn of her head bends besides (`hair_tails`).
-    #[serde(default, deserialize_with = "given")]
+    #[serde(default, deserialize_with = "given_records")]
     pub tails: Option<Vec<Tail>>,
     /// A hanging piece cut out at load from the layer it was drawn into; never read from a package.
     #[serde(skip)]
@@ -292,9 +292,21 @@ pub struct Tail {
 impl Tail {
     /// The most tails a layer has.
     const MOST: usize = 8;
+    /// The shortest and the narrowest a tail is, canvas pixels.
+    const LEAST: f64 = 1.0;
 
     fn valid(&self) -> bool {
-        self.tie.iter().chain(&self.tip).chain([&self.width]).all(|v| v.abs() <= 16384.0) && self.tie != self.tip && self.width > 0.0
+        self.tie.iter().chain(&self.tip).chain([&self.width]).all(|v| v.abs() <= 16384.0) && self.has_size()
+    }
+
+    /// From its tie to its tip.
+    pub(crate) fn long(&self) -> f64 {
+        let (x, y) = (self.tip[0] - self.tie[0], self.tip[1] - self.tie[1]);
+        (x * x + y * y).sqrt()
+    }
+
+    pub(crate) fn has_size(&self) -> bool {
+        self.long() >= Self::LEAST && self.width >= Self::LEAST
     }
 }
 
@@ -1040,6 +1052,11 @@ fn optional_record<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) 
 /// An array of `Record`s.
 fn records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
     Ok(Vec::<Record<T>>::deserialize(d)?.into_iter().map(|r| r.0).collect())
+}
+
+/// `records` that may be left out, but not be null (`given`).
+fn given_records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Vec<T>>, D::Error> {
+    records(d).map(Some)
 }
 
 /// A version, of a package or a block in it: a JSON number that is a whole, non-negative number (format §3.1).

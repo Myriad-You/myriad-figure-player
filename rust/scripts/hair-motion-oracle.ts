@@ -81,7 +81,7 @@ function keysFor({ x, y, w, h }: { x: number, y: number, w: number, h: number })
   return { 'back-hair': { plus: lattice(24, 2), minus: lattice(-20, 3), up: lattice(0, -14), down: lattice(1, 16) } }
 }
 
-/** Back hair in a pair of tails, in one, in a pair over hair down to her waist, and the same hair, long at both sides, in none. */
+/** Back hair in a pair of tails, in one that is wider than it is long, in a pair over hair down to her waist, and the same hair, long at both sides, in none. */
 function tailLayers(): Array<{ x: number, y: number, w: number, h: number }> {
   const layer = (name: string, [x, y, w, h]: number[], strands: number[][], tails?: number[][]) => ({
     name, role: 'back-hair', group: 'head', side: null, fade: null, phys: 'hair', x, y, w, h, z: 0, depth: 1,
@@ -93,7 +93,7 @@ function tailLayers(): Array<{ x: number, y: number, w: number, h: number }> {
   const pair = [[62, 140, 32, 290, 70], [238, 144, 270, 296, 66]]
   return [
     layer('back-hair', [10, 60, 280, 260], sides, pair),
-    layer('back-hair-one', [10, 20, 230, 330], [[60, 120, 300], [150, 30, 220]], [pair[0]!]),
+    layer('back-hair-one', [10, 20, 230, 330], [[60, 120, 300], [150, 30, 220]], [[62, 140, 46, 200, 130]]),
     layer('back-hair-waist', [10, 20, 280, 360], waist, pair),
     layer('back-hair-loose', [10, 20, 280, 360], waist),
   ]

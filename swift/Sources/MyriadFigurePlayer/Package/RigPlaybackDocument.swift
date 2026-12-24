@@ -76,9 +76,12 @@ public struct RigPlaybackDocument: Sendable {
         public let tie, tip: [Double], width: Double
         /// The most tails a layer has.
         static let most = 8
-        var valid: Bool {
-            tie.count == 2 && tip.count == 2 && (tie + tip + [width]).allSatisfy { abs($0) <= 16_384 } && tie != tip && width > 0
-        }
+        /// The shortest and the narrowest a tail is, canvas pixels.
+        static let least = 1.0
+        var valid: Bool { hasSize && (tie + tip + [width]).allSatisfy { abs($0) <= 16_384 } }
+        /// From its tie to its tip.
+        var long: Double { let x = tip[0] - tie[0], y = tip[1] - tie[1]; return (x * x + y * y).squareRoot() }
+        var hasSize: Bool { tie.count == 2 && tip.count == 2 && long >= Self.least && width >= Self.least }
     }
     /// types.ts Anime25DPart (upstream 318ecb73b): a part that moves on its own, as a rigger would give it a bone and a
     /// swing: where it hangs from, which bone carries it, how it moves and what it is made of. Canvas pixels.

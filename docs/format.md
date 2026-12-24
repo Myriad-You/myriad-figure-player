@@ -846,16 +846,31 @@ pair of twin tails, one at one side). Each is a record, in canvas pixels, the sp
 | Field | Type | Rule | Meaning |
 |---|---|---|---|
 | `tie` | `[x, y]` | each within ±16384 | where it is tied: the point it swings from |
-| `tip` | `[x, y]` | each within ±16384; not the same point as `tie` | the middle of its end as drawn, which way it hangs and how long it is; not the end of its longest wisp |
-| `width` | number | greater than 0, at most 16384 | how wide the tail is at its widest, across the line from `tie` to `tip` |
+| `tip` | `[x, y]` | each within ±16384; at least 1 pixel from `tie` | the middle of its end as drawn, which way it hangs and how long it is; not the end of its longest wisp |
+| `width` | number | at least 1, at most 16384 | how wide the tail is at its widest, across the line from `tie` to `tip` |
 
 The strands (§5.3.4) swing with where the head is carried, and a turn hardly carries the ties of tails. With `tails`, a
 quick turn of the head (`headYaw`) also bends each tail back from its tie, the further down the more, and spreads its end
-a little, by as much as rear hair is asked to swing (`rearHairSway`). A tail that lies level does not bend; one that is
-long for its width bends less. The hair within half of `width` of the line from `tie` to `tip` goes with the tail. Hair
-further off goes with it less and less, none of it from two widths off that line, and so does hair well past the end:
-loose hair on the same layer stays with the head. Tails need not come in pairs. With the head still, or with physics off,
-the hair is as it is without `tails`.
+a little, by as much as rear hair is asked to swing (`rearHairSway`). Tails need not come in pairs. With the head still,
+or with physics off, the hair is as it is without `tails`.
+
+How far, in the reference player (`src/hair/hairTails.ts`):
+
+- **How long the bend is.** It starts an eighth of the way down and is 1.25 times as long as from `tie` to `tip`.
+- **How far it bends.** The end of a tail hanging straight down bends by at most 0.46 radians, and its edges spread by at
+  most 0.09 of its width or of the bend's length, whichever is less. A tail that lies level does not bend. One that is
+  long for its width bends less (its end goes about half its width), and so does one that is wide for its length (0.44
+  radians × the bend's length ÷ `width`).
+- **How soon it stops.** The bend follows the turn as a spring of 14 rad/s with a damping ratio of 0.75. Half a second after
+  the head has stopped, less than 2 % of the most is left.
+- **Which hair goes with it.** The hair within half of `width` of the line from `tie` to `tip`. Hair further off goes with
+  it less and less, none of it from two widths off that line. Hair past the end of the bend goes with it less and less too,
+  none of it from one and a half widths past. Loose hair out of that reach stays with the head.
+- **Where tails overlap.** Hair in the reach of several moves by a weighted mean of what each asks of it, weighted by how far it
+  goes with each, and altogether as far as with the one it goes with most. The same tail given twice is one tail.
+
+Do not mark a thin or short lock that lies on a much larger tail as a tail of its own. Hair a few pixels apart would be
+asked to go very different ways, and the mesh can fold there. The player does not check for it.
 
 It takes effect on a layer whose role resolves to `back-hair`, with `phys` `"hair"` and at least one strand. On any other
 layer it is checked and does nothing. Whether a tail lies on the layer is not checked: one with none of the layer's hair

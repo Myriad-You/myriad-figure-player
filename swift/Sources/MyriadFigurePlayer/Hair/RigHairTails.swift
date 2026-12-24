@@ -31,13 +31,18 @@ struct RigHairTails: Sendable {
     /// The turn's speed at which the swing nears its most, and how much further than asked it goes before it is held there.
     fileprivate static let fullSpeed = 4.0, drive = 1.5
     /// The most the end of a tail hanging straight down bends, radians, and the most its edge spreads, as a share of its
-    /// width.
+    /// width or its length, the less.
     fileprivate static let mostBend = 0.46, mostSpread = 0.09
     /// Hair beside the tail goes with it less and less, none of it this many widths past its edge: loose hair beside it does
     /// not tear off or fold.
     fileprivate static let fade = 1.5
     /// So that it does not, the end of a long thin tail swings no further than about this share of its width.
     fileprivate static let room = 0.5
+    /// Nor does a tail wide for its length bend more than this, radians, for each time its bend is as long as it is wide: its
+    /// edges would cross.
+    fileprivate static let wide = 0.44
+    /// How often what is looked at about a tie is doubled.
+    fileprivate static let doublings = 32
     /// Pieces the bend down a tail is summed in.
     fileprivate static let pieces = 32
     fileprivate static let still = 1e-5
@@ -57,10 +62,9 @@ struct RigHairTails: Sendable {
     }
 
     private static func bind(_ rest: [SIMD2<Float>], given: RigPlaybackDocument.Tail, between: [Bool]?) -> Tail? {
-        let tieX = given.tie[0], tieY = given.tie[1], width = given.width
-        let toX = given.tip[0] - tieX, toY = given.tip[1] - tieY
-        let long = (toX * toX + toY * toY).squareRoot()
-        let alongX = toX / long, alongY = toY / long, length = reach * long
+        guard given.hasSize else { return nil }
+        let tieX = given.tie[0], tieY = given.tie[1], width = given.width, long = given.long
+        let alongX = (given.tip[0] - tieX) / long, alongY = (given.tip[1] - tieY) / long, length = reach * long
         var hair: [Hair] = [], swung: [(at: Int, distance: Double)] = []
         for (at,p) in rest.enumerated() where between?[at] != true {
             let x = Double(p.x) - tieX, y = Double(p.y) - tieY
@@ -78,15 +82,16 @@ struct RigHairTails: Sendable {
         guard !hair.isEmpty, swung.count >= 2 else { return nil }
         // As far about the tie as takes in four vertices, however coarse the mesh.
         var about: [Int] = [], within = aboutTie * long
-        while about.count < min(4,swung.count) {
+        for _ in 0..<doublings where about.count < min(4,swung.count) {
             about = swung.filter { $0.distance < within }.map(\.at)
             within *= 2
         }
+        guard about.count >= min(4,swung.count) else { return nil }
         var middle = SIMD2<Double>.zero
         for v in about { middle.x += Double(rest[v].x); middle.y += Double(rest[v].y) }
         middle /= Double(about.count)
-        return Tail(along: SIMD2(alongX,alongY),length: length,width: width,bend: min(mostBend,room * width / (length / 2)) * alongY,
-                    hair: hair,about: about,middle: middle)
+        let bend = min(mostBend,room * width / (length / 2),wide * length / width) * alongY
+        return Tail(along: SIMD2(alongX,alongY),length: length,width: width,bend: bend,hair: hair,about: about,middle: middle)
     }
 
     /// From 0 to 1 as evenly as it goes with soft ends: no steeper than 4/3, where `smooth` is 3/2.
@@ -153,7 +158,7 @@ fileprivate extension RigHairTails.Tail {
         let cosine = onto / size, sine = aside / size
         let bend = bend * swing, pieces = RigHairTails.pieces, count = Double(pieces)
         // It spreads whichever way it swings.
-        let spreads = RigHairTails.mostSpread * width * abs(swing) * tanh(3 * abs(swing))
+        let spreads = RigHairTails.mostSpread * min(width,length) * abs(swing) * tanh(3 * abs(swing))
         for one in hair {
             let down = one.down, piece = min(pieces - 1,Int((down * count).rounded(.down))), over = down * count - Double(piece)
             let lineX = line[piece].x + (line[piece + 1].x - line[piece].x) * over

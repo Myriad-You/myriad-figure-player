@@ -4372,19 +4372,50 @@ fn a_layers_tails_are_read_within_their_limits_only() {
     };
     let count = |n: usize| serde_json::Value::Array(vec![one.clone(); n]);
     let bad = [
-        json!(null), json!({}), json!([]), count(9), json!([null]), json!([[]]), json!([{}]),
+        json!(null), json!({}), json!([]), count(9), json!([null]), json!([[]]), json!([{}]), json!([[[50, 140], [50, 240], 60]]),
         with("tie", json!([16_385, 140])), with("tip", json!([50, -16_385])), with("width", json!(16_385)),
         with("tie", json!([null, 140])), with("tie", json!([50])), with("tie", json!([50, 140, 0])), with("tip", json!({"x": 50, "y": 240})),
-        with("tip", json!([50, 140])), with("width", json!(0)), with("width", json!(-60)), with("width", json!("60")), with("width", json!(null)),
+        with("tip", json!([50, 140])), with("tip", json!([50.9, 140])), with("tip", json!([50, 1e200])), with("width", json!(1e200)),
+        json!([{"tie": [0, 0], "tip": [0, 1e-200], "width": 60}]), with("width", json!(0)), with("width", json!(0.999)), with("width", json!(-60)), with("width", json!("60")), with("width", json!(null)),
     ];
     for role in ["back-hair", "face"] {
-        for tails in [count(1), count(8), with("tie", json!([-16_384, 16_384])), with("name", json!("left"))] {
+        for tails in [count(1), count(8), with("tie", json!([-16_384, 16_384])), json!([{"tie": [50, 140], "tip": [51, 140], "width": 1}]), with("name", json!("left"))] {
             assert!(read(role, &tails).is_ok(), "{role}: {tails}");
         }
         for tails in &bad {
             assert!(read(role, tails).is_err(), "{role}: {tails}");
         }
     }
+}
+
+/// What no package may hold is not bent, and nothing is looked for without end.
+#[test]
+fn a_tail_of_no_size_or_beyond_measure_is_left_out() {
+    use crate::hair_tails::HairTails;
+    use crate::package::Tail;
+    let rest: Vec<[f32; 2]> = (0..150).map(|i| [10.0 + (i % 15) as f32 * 20.0, 60.0 + (i / 15) as f32 * 20.0]).collect();
+    let tail = |tie: [f64; 2], tip: [f64; 2], width: f64| Tail { tie, tip, width };
+    let none = [
+        tail([0.0, 0.0], [0.0, 1e-200], 60.0),
+        tail([50.0, 140.0], [50.0, 140.0], 60.0),
+        tail([50.0, 140.0], [50.0, 240.0], 5e-324),
+        tail([50.0, 140.0], [50.0, 240.0], f64::NAN),
+        tail([50.0, 140.0], [50.0, 1e200], 60.0),
+        tail([50.0, -1e200], [50.0, 240.0], 60.0),
+        tail([1e200, 140.0], [1e200, 240.0], 60.0),
+    ];
+    for tail in none {
+        assert!(HairTails::bind(&rest, &[tail], None).is_none(), "{tail:?}");
+    }
+    let mut wide = HairTails::bind(&rest, &[tail([50.0, 140.0], [50.0, 240.0], 1e200)], None).expect("hair in its reach");
+    wide.step(0.0, 0.1, true);
+    wide.step(1.0, 0.1, true);
+    let mut bent = rest.clone();
+    wide.bend(&rest, &rest, &mut bent, 1.0);
+    assert!(bent.iter().flatten().all(|v| v.is_finite()));
+    // Of four vertices to read her turn by, two lie nowhere: it is left out.
+    let torn = [[50.0, 200.0], [60.0, 220.0], [f32::NAN, 0.0], [f32::NAN, 0.0]];
+    assert!(HairTails::bind(&torn, &[tail([50.0, 140.0], [50.0, 240.0], 60.0)], None).is_none());
 }
 
 /// Twin tails swing looser than hair from the crown: the figure's own cases

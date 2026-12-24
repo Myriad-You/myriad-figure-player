@@ -52,7 +52,7 @@ const FOLLOW_DAMPING: f64 = 0.75;
 const FULL_SPEED: f64 = 4.0;
 const DRIVE: f64 = 1.5;
 /// The most the end of a tail hanging straight down bends, radians, and the most its edge spreads, as a share of its
-/// width.
+/// width or its length, the less.
 const BEND: f64 = 0.46;
 const SPREAD: f64 = 0.09;
 /// Hair beside the tail goes with it less and less, none of it this many widths past its edge: loose hair beside it does
@@ -60,6 +60,11 @@ const SPREAD: f64 = 0.09;
 const FADE: f64 = 1.5;
 /// So that it does not, the end of a long thin tail swings no further than about this share of its width.
 const ROOM: f64 = 0.5;
+/// Nor does a tail wide for its length bend more than this, radians, for each time its bend is as long as it is wide: its
+/// edges would cross.
+const WIDE: f64 = 0.44;
+/// How often what is looked at about a tie is doubled.
+const DOUBLINGS: i32 = 32;
 /// Pieces the bend down a tail is summed in.
 const PIECES: usize = 32;
 const STILL: f64 = 1e-5;
@@ -130,9 +135,11 @@ impl HairTails {
 impl Tail {
     fn bind(rest: &[[f32; 2]], given: &Given, between: Option<&[bool]>) -> Option<Tail> {
         let Given { tie, tip, width } = *given;
-        let reach = [tip[0] - tie[0], tip[1] - tie[1]];
-        let long = (reach[0] * reach[0] + reach[1] * reach[1]).sqrt();
-        let along = reach.map(|v| v / long);
+        if !given.has_size() {
+            return None;
+        }
+        let long = given.long();
+        let along = [(tip[0] - tie[0]) / long, (tip[1] - tie[1]) / long];
         let length = REACH * long;
         let (mut hair, mut swung) = (Vec::new(), Vec::new());
         for (at, p) in rest.iter().enumerate() {
@@ -158,16 +165,11 @@ impl Tail {
             return None;
         }
         // As far about the tie as takes in four vertices, however coarse the mesh.
-        let mut within = ABOUT * long;
-        let about = loop {
-            let about: Vec<usize> = swung.iter().filter(|(_, distance)| *distance < within).map(|(at, _)| *at).collect();
-            if about.len() >= swung.len().min(4) {
-                break about;
-            }
-            within *= 2.0;
-        };
+        let within = |reach: f64| swung.iter().filter(|(_, distance)| *distance < reach).map(|(at, _)| *at).collect::<Vec<_>>();
+        let about = (0..DOUBLINGS).map(|n| within(ABOUT * long * 2f64.powi(n))).find(|about| about.len() >= swung.len().min(4))?;
         let middle = std::array::from_fn(|k| about.iter().fold(0.0, |sum, &v| sum + rest[v][k] as f64) / about.len() as f64);
-        Some(Tail { along, length, width, bend: BEND.min(ROOM * width / (length / 2.0)) * along[1], hair, about, middle })
+        let bend = BEND.min(ROOM * width / (length / 2.0)).min(WIDE * length / width) * along[1];
+        Some(Tail { along, length, width, bend, hair, about, middle })
     }
 
     /// Bends it by `swing` of its most.
@@ -195,7 +197,7 @@ impl Tail {
             line[piece + 1] = [line[piece][0] + turned.sin() / pieces, line[piece][1] + turned.cos() / pieces];
         }
         // It spreads whichever way it swings.
-        let spreads = SPREAD * self.width * swing.abs() * (3.0 * swing.abs()).tanh();
+        let spreads = SPREAD * self.width.min(self.length) * swing.abs() * (3.0 * swing.abs()).tanh();
         for &Hair { at: v, share, down, beside, spread } in &self.hair {
             let piece = ((down * pieces).floor() as usize).min(PIECES - 1);
             let over = down * pieces - piece as f64;

@@ -63,17 +63,17 @@ func package(_ directory: URL) throws -> RigPreviewAsset {
 }
 
 /// The test playback (PlayerTests.swift) standing, keyed to turn, with what neither of the two packages has: locks that
-/// swing, a hat and an earring each drawn in two pieces, legs and shoes, and laces on a shoe.
+/// swing, some of them tied in a tail, a hat and an earring each drawn in two pieces, legs and shoes, and laces on a shoe.
 private func dressed(drawing: String? = nil) throws -> RigPreviewAsset {
-    func layer(_ name: String, _ role: String, _ group: String, _ rect: [Double], side: String? = nil, lock: Bool = false) throws -> JSONValue {
+    func layer(_ name: String, _ role: String, _ group: String, _ rect: [Double], side: String? = nil, lock: Bool = false, tails: String? = nil) throws -> JSONValue {
         let strands = lock ? #"[{"x": \#(rect[0] + rect[2] / 2), "rootY": \#(rect[1]), "tipY": \#(rect[1] + rect[3])}]"# : "[]"
         return try JSONValue.parse(#"""
             {"name": "\#(name)", "role": "\#(role)", "group": "\#(group)", "side": \#(side.map { "\"\($0)\"" } ?? "null"), "fade": null, "phys": \#(lock ? "\"hair\"" : "null"),
-             "x": \#(rect[0]), "y": \#(rect[1]), "w": \#(rect[2]), "h": \#(rect[3]), "z": 0, "depth": 1, "atlas": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}, "strands": \#(strands)}
+             "x": \#(rect[0]), "y": \#(rect[1]), "w": \#(rect[2]), "h": \#(rect[3]), "z": 0, "depth": 1, "atlas": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}, "strands": \#(strands)\#(tails.map { ", \"tails\": \($0)" } ?? "")}
             """#)
     }
     let data = try playback(sampleLayers + [
-        layer("back-hair", "back-hair", "head", [20, 0, 150, 120], lock: true), layer("front-hair", "front-hair", "head", [150, 0, 130, 120], lock: true),
+        layer("back-hair", "back-hair", "head", [20, 0, 150, 120], lock: true, tails: #"[{"tie": [60, 20], "tip": [50, 110], "width": 60}]"#), layer("front-hair", "front-hair", "head", [150, 0, 130, 120], lock: true),
         layer("crown", "headwear", "head", [40, 10, 100, 50]), layer("band", "headwear", "head", [130, 40, 40, 30]),
         layer("ear-L", "ears", "head", [60, 90, 20, 30], side: "L"),
         layer("ring", "earwear", "head", [65, 110, 10, 20], side: "L"), layer("drop", "earwear", "head", [65, 125, 10, 30], side: "L"),
@@ -101,6 +101,7 @@ private func wears(_ scene: RigSceneMotion) throws {
     let crown = try at("crown"), band = try at("band"), ring = try at("ring"), drop = try at("drop"), leg = try at("legwear-L"), laces = try at("laces")
     #expect(scene.standing != nil && scene.secondary.figure != nil && scene.legOrder != nil)
     #expect(layers.contains { !($0.hair?.springs ?? []).isEmpty }, "locks that swing")
+    #expect(layers.contains { $0.hair?.tails != nil }, "hair tied in a tail")
     #expect(entries[crown].attachment != nil && entries[crown].attachment?.x == entries[band].attachment?.x, "the band rides the crown's anchor")
     #expect(entries[crown].turn != nil || entries[band].turn != nil, "a hat with keys")
     #expect(entries[ring].attachment != nil && entries[ring].attachment?.y == entries[drop].attachment?.y && entries[ring].earwear != nil && entries[drop].earwear != nil, "an earring of two pieces that swings")

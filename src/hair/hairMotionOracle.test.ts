@@ -67,6 +67,6 @@ test('only the tails the package names are bent, and only with her physics on', 
     const { 'back-hair-loose': loose, ...tied } = furthest
     if (loose === undefined) assert.deepEqual(Object.keys(tied), ['back-hair-waist'])
     else assert.deepEqual([loose, Object.keys(tied).length], [0, 3])
-    for (const [name, most] of Object.entries(tied)) assert.ok(run.switches!.physics ? most > 20 : most === 0, `${name}: ${most}`)
+    for (const [name, most] of Object.entries(tied)) assert.ok(run.switches!.physics ? most > 15 : most === 0, `${name}: ${most}`)
   }
 })

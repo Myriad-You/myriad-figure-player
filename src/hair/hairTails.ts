@@ -49,13 +49,18 @@ const FOLLOW_DAMPING = 0.75
 /** The turn's speed at which the swing nears its most, and how much further than asked it goes before it is held there. */
 const FULL_SPEED = 4
 const DRIVE = 1.5
-/** The most the end of a tail hanging straight down bends, radians, and the most its edge spreads, as a share of its width. */
+/** The most the end of a tail hanging straight down bends, radians, and the most its edge spreads, as a share of its width or its length, the less. */
 const BEND = 0.46
 const SPREAD = 0.09
 /** Hair beside the tail goes with it less and less, none of it this many widths past its edge: loose hair beside it does not tear off or fold. */
 const FADE = 1.5
 /** So that it does not, the end of a long thin tail swings no further than about this share of its width. */
 const ROOM = 0.5
+/** Nor does a tail wide for its length bend more than this, radians, for each time its bend is as long as it is wide: its edges would cross. */
+const WIDE = 0.44
+/** The shortest and the narrowest a tail is, canvas pixels, and how often what is looked at about its tie is doubled. */
+const LEAST = 1
+const DOUBLINGS = 32
 /** Pieces the bend down a tail is summed in. */
 const PIECES = 32
 const STILL = 1e-5
@@ -67,8 +72,14 @@ export function areTails(value: unknown): value is Anime25DTail[] {
   return Array.isArray(value) && value.length >= 1 && value.length <= MAX_TAILS && Array.from(value).every((tail) => {
     if (typeof tail !== 'object' || tail === null || Array.isArray(tail)) return false
     const { tie, tip, width } = tail as Record<string, unknown>
-    return point(tie) && point(tip) && (tie[0] !== tip[0] || tie[1] !== tip[1]) && coordinate(width) && (width as number) > 0
+    return point(tie) && point(tip) && lengthOf(tie, tip) >= LEAST && coordinate(width) && (width as number) >= LEAST
   })
+}
+
+function lengthOf(tie: readonly number[], tip: readonly number[]): number {
+  const x = tip[0]! - tie[0]!
+  const y = tip[1]! - tie[1]!
+  return Math.sqrt(x * x + y * y)
 }
 
 /** The tails of a layer of rear hair as its vertices follow them; one with no hair of the layer in its reach is left out. */
@@ -93,12 +104,12 @@ export function bindHairTails(
   return bound.length ? { tails: bound, turn: 0, lag: 0, speed: 0, placed: false } : null
 }
 
-function bindTail(rest: Float32Array, { tie: [tieX, tieY], tip, width }: Readonly<Anime25DTail>, between: Uint8Array | undefined): HairTail | null {
-  const toX = tip[0] - tieX
-  const toY = tip[1] - tieY
-  const given = Math.sqrt(toX * toX + toY * toY)
-  const alongX = toX / given
-  const alongY = toY / given
+function bindTail(rest: Float32Array, { tie, tip, width }: Readonly<Anime25DTail>, between: Uint8Array | undefined): HairTail | null {
+  const [tieX, tieY] = tie
+  const given = lengthOf(tie, tip)
+  if (!(given >= LEAST && width >= LEAST)) return null
+  const alongX = (tip[0] - tieX) / given
+  const alongY = (tip[1] - tieY) / given
   const length = REACH * given
   const vertices: number[] = []
   const share: number[] = []
@@ -125,19 +136,15 @@ function bindTail(rest: Float32Array, { tie: [tieX, tieY], tip, width }: Readonl
     spread.push(across * smooth((far - 0.1) / 0.5) * Math.min(1, far))
   }
   // As far about the tie as takes in four vertices, however coarse the mesh.
-  const about: number[] = []
-  for (let reach = ABOUT * given; about.length < Math.min(4, swung.length); reach *= 2) {
-    about.length = 0
-    for (const v of swung) {
-      const x = rest[v * 2]! - tieX
-      const y = rest[v * 2 + 1]! - tieY
-      if (Math.sqrt(x * x + y * y) < reach) about.push(v)
-    }
+  let about: number[] = []
+  for (let reach = ABOUT * given, n = 0; about.length < Math.min(4, swung.length); reach *= 2, n++) {
+    if (n === DOUBLINGS) return null
+    about = swung.filter(v => lengthOf(tie, [rest[v * 2]!, rest[v * 2 + 1]!]) < reach)
   }
   if (!vertices.length || about.length < 2) return null
   const mean = (axis: 0 | 1) => about.reduce((sum, v) => sum + rest[v * 2 + axis]!, 0) / about.length
   return {
-    alongX, alongY, length, width, bend: Math.min(BEND, ROOM * width / (length / 2)) * alongY,
+    alongX, alongY, length, width, bend: Math.min(BEND, ROOM * width / (length / 2), WIDE * length / width) * alongY,
     vertices: Uint16Array.from(vertices), share: Float64Array.from(share),
     down: Float64Array.from(down), beside: Float64Array.from(beside), spread: Float64Array.from(spread),
     about: Uint16Array.from(about), aboutX: mean(0), aboutY: mean(1),
@@ -218,7 +225,7 @@ export function bendHairTails(
       bentY[piece + 1] = bentY[piece] + Math.cos(turned) / PIECES
     }
     // It spreads whichever way it swings.
-    const spread = SPREAD * tail.width * Math.abs(swing) * Math.tanh(3 * Math.abs(swing))
+    const spread = SPREAD * Math.min(tail.width, tail.length) * Math.abs(swing) * Math.tanh(3 * Math.abs(swing))
     for (let i = 0; i < tail.vertices.length; i++) {
       const v = tail.vertices[i]
       const down = tail.down[i]

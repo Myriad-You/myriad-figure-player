@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { isAnime25DPlayback } from '../package/types'
 import { hairSwingCells } from './hairSurface'
-import { areTails, bendHairTails, bindHairTails, hairTailSwing, MAX_TAILS, stepHairTails } from './hairTails'
+import { areTails, bendHairTails, bindHairTails, hairTailSwing, stepHairTails } from './hairTails'
 
 /** Two tails 100 long and 60 wide, hanging from beside a face 100 … 200 across and down. */
 const pair: Anime25DTail[] = [{ tie: [50, 140], tip: [50, 240], width: 60 }, { tie: [250, 140], tip: [250, 240], width: 60 }]
@@ -68,12 +68,13 @@ function turned(step: number, until: number, to = 1, from = 0.1, seconds = 0.2) 
 
 test('a layer\'s tails are read within their limits only, wherever they lie', () => {
   const [one] = pair
-  const good: unknown[] = [pair, [one], Array.from({ length: MAX_TAILS }, () => one), [{ ...one, tie: [-16_384, 16_384] }], [{ ...one, width: 0.001 }], [{ ...one, name: 'left' }]]
+  const good: unknown[] = [pair, [one], Array.from({ length: 8 }, () => one), [{ ...one, tie: [-16_384, 16_384] }], [{ ...one, tip: [51, 140], width: 1 }], [{ ...one, name: 'left' }]]
   const bad: unknown[] = [
-    null, {}, one, [], Array.from({ length: MAX_TAILS + 1 }, () => one), [null], [[]], [{}], Array.from({ length: 1 }),
-    ...[NaN, Infinity, 16_385, '50', null].flatMap(v => [[{ ...one, tie: [v, 140] }], [{ ...one, tip: [50, v] }], [{ ...one, width: v }]]),
+    null, {}, one, [], Array.from({ length: 9 }, () => one), [null], [[]], [{}], Array.from({ length: 1 }),
+    ...[NaN, Infinity, 16_385, 1e200, '50', null].flatMap(v => [[{ ...one, tie: [v, 140] }], [{ ...one, tip: [50, v] }], [{ ...one, width: v }]]),
     [{ ...one, tie: [50] }], [{ ...one, tie: [50, 140, 0] }], [{ ...one, tip: { x: 50, y: 240 } }],
-    [{ ...one, tip: one.tie }], [{ ...one, width: 0 }], [{ ...one, width: -60 }], [one, { ...one, width: 0 }],
+    [{ ...one, tip: one.tie }], [{ ...one, tip: [50.9, 140] }], [{ ...one, tie: [0, 0], tip: [0, 1e-200] }], [[50, 140], [50, 240], 60], [[[50, 140], [50, 240], 60]],
+    [{ ...one, width: 0 }], [{ ...one, width: 0.999 }], [{ ...one, width: 5e-324 }], [{ ...one, width: -60 }], [one, { ...one, width: 0 }],
   ]
   for (const tails of good) assert.ok(areTails(tails), JSON.stringify(tails))
   for (const tails of bad) assert.ok(!areTails(tails), JSON.stringify(tails))
@@ -192,6 +193,34 @@ test('a tail that stands up bends back too, one that lies flat does not, and a l
   for (let v = 1; v < flat.length; v += 2) assert.ok(Math.abs(flat[v] - rest[v]) < 0.1 * 60)
   const thin = end({ tie: [150, 100], tip: [150, 220], width: 10 })
   assert.ok(thin > 0 && thin < 10, `${thin}`)
+})
+
+test('a tail wider than it is long bends less, and no cell nears folding however wide it is', () => {
+  const fine = mesh(400)
+  let last = Infinity
+  for (const width of [60, 100, 150, 200, 250, 400, 1000]) {
+    const tails = bindHairTails(fine.rest, [{ tie: [150, 120], tip: [150, 220], width }])!
+    const { bend } = tails.tails[0]
+    assert.ok(width <= 100 ? bend === 0.46 : bend < last, `${width}: ${bend}`)
+    last = bend
+    for (const way of [-1, 1]) {
+      const least = flattest(most(tails, way, fine.rest), fine.rest, fine.indices)
+      assert.ok(least > 0.35, `${width}: ${least}`)
+      stepHairTails(tails, 0, 1, false)
+    }
+  }
+})
+
+test('what no package may hold is not bent, and nothing is looked for without end', () => {
+  const [one] = pair
+  const none: Anime25DTail[] = [
+    { ...one, tie: [0, 0], tip: [0, 1e-200] }, { ...one, tip: one.tie }, { ...one, width: 5e-324 }, { ...one, width: Number.NaN },
+    { ...one, tip: [50, 1e200] }, { ...one, tie: [50, -1e200] }, { ...one, tie: [1e200, 140], tip: [1e200, 240] },
+  ]
+  for (const tail of none) assert.equal(bindHairTails(rest, [tail]), null, JSON.stringify(tail))
+  assert.ok(most(bound([{ ...one, width: 1e200 }]), 1).every(Number.isFinite))
+  // Of four vertices to read her turn by, two lie nowhere: it is left out.
+  assert.equal(bindHairTails(new Float32Array([50, 200, 60, 220, Number.NaN, 0, Number.NaN, 0]), [one]), null)
 })
 
 test('they swing across her head as it is held, and no further than the hair is asked to', () => {
