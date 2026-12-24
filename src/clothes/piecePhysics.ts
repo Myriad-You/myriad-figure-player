@@ -298,7 +298,7 @@ export class PiecePhysics {
 
   /**
    * Each chain's joints, root to tip: at rest (canvas px), and as last posed, where the layer's transform puts them,
-   * before the body's lean (null before the first frame).
+   * before the body's lean (null before it is first stepped).
    */
   joints(): Array<{ rest: Array<[number, number]>, now: Array<[number, number]> | null }> {
     const pairs = (flat: Float32Array) => Array.from({ length: flat.length / 2 }, (_, i): [number, number] => [flat[i * 2]!, flat[i * 2 + 1]!])

@@ -7,7 +7,7 @@ import { cutFrom } from './partSplit'
 
 /** The chains of joints a layer's own part swings by (`Anime25DStage.partChains`), each from its root to its tip. */
 export interface Anime25DPartChains {
-  /** Whose they are: `automatic`, worked out by the player from what the part is; `package`, the package's own. */
+  /** Whose they are: `automatic`, worked out by the player from what the part is; `package`, the package's own (none has any yet). */
   source: 'automatic' | 'package'
   /** The joints as the part is drawn in the package, canvas pixels. */
   rest: Array<Array<[number, number]>>
@@ -28,16 +28,16 @@ const CARRIED = Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1)
 export function partChainsOf(layers: readonly ChainLayer[], name: string, frame: Readonly<Anime25DRenderFrame> | null): Anime25DPartChains | null {
   const rest: Anime25DPartChains['rest'] = []
   const now: Anime25DPartChains['now'] = []
-  const add = (joints: Array<[number, number]>, placed: Array<[number, number]> | null, transform: Float32Array) => {
+  const add = (joints: Array<[number, number]>, placed: Array<[number, number]>, transform: Float32Array) => {
     rest.push(joints)
-    now.push(frame && placed
-      ? placed.map(([x, y]) => { const at = layerPointInView(x, y, transform, frame); return [at.x, at.y] })
-      : joints.map(([x, y]) => [x, y]))
+    now.push(frame ? placed.map(([x, y]) => { const at = layerPointInView(x, y, transform, frame); return [at.x, at.y] }) : joints.map(([x, y]) => [x, y]))
   }
   for (const layer of layers) {
     if ((layer.packageName ?? packageLayerOf(layer.source).name) !== name || cutFrom(layer.source) !== undefined) continue
     if (layer.piecePhysics) {
-      for (const chain of layer.piecePhysics.joints()) add(chain.rest, chain.now, CARRIED)
+      // Posed, they are where the layer's transform puts them already; never swung (a bust's skirt that is all her own
+      // turning), they go as the layer does.
+      for (const chain of layer.piecePhysics.joints()) add(chain.rest, chain.now ?? chain.rest, chain.now ? CARRIED : layer.layerTransform)
     }
     else if (layer.earwearPhysics && layer.attachment) {
       const { x, y } = layer.earwearPhysics.from ?? layer.attachment

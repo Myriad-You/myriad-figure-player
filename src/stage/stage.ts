@@ -570,7 +570,7 @@ export class Anime25DStage<Measured = unknown> {
    * part, or whose part moves with no joints (docs/edit-record.md §7). It changes and draws nothing.
    */
   partChains(layer: string): Anime25DPartChains | null {
-    return this.disposed ? null : partChainsOf(this.layers, layer, this.drawn && this.renderFrame)
+    return this.disposed || this.making ? null : partChainsOf(this.layers, layer, this.drawn && this.renderFrame)
   }
 
   /** The canvas element's box on the page and the package canvas it shows; null with none laid out. */

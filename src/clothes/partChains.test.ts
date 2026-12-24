@@ -83,6 +83,16 @@ test('a pendulum is one chain of two joints, where its drawing swings them, whol
   }
 })
 
+test('a piece never stepped goes as its layer does; a head ornament\'s chain hangs from where it starts to hang', () => {
+  const cord = strip('bottomwear:skirt')
+  cord.piecePhysics = rope(cord)
+  cord.layerTransform[6] = 7
+  const still = partChainsOf([cord], 'bottomwear:skirt', { ...frame, bodyRotationCosine: 0, bodyRotationSine: 1 })!
+  still.rest[0]!.forEach(([x, y], i) => near(still.now[0]![i]!, [-y, x + 7], 1e-3, `joint ${i}`))
+  const pin = strip('headwear:pin', { attachment: { x: 50, y: 0 } as ChainLayer['attachment'], earwearPhysics: new EarwearPhysics(140, 300, 1, undefined, { x: 52, y: 60 }) })
+  assert.deepEqual(partChainsOf([pin], 'headwear:pin', frame)!.rest, [[[52, 60], [52, 200]]])
+})
+
 test('a pair in one layer gives both halves; a charm cut out of a layer, a still layer and an unknown name give none', () => {
   const whole = { name: 'earwear' } as Anime25DPlaybackLayer
   const half = (name: string, x: number) => {

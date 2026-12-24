@@ -786,8 +786,9 @@ works the chains out from what the part is (docs/format.md §5.10.1). What swing
 charm, what hangs from a head ornament) has one chain of two joints, where it hangs from and its foot. A pair drawn in
 one layer has each half's. It is null for a layer without a part of its own that moves; so too for one whose moving part
 is drawn together with other things (`separate: false`), a charm the player cuts out of it included, and for what moves
-with no joints: a figure's skirt not split into pieces, which trails as the body moves. (Earrings swing whatever
-`separate` says.) A hidden layer keeps the joints it had when it was last drawn.
+with no joints: the hair, and a figure's skirt not split into pieces, which trails as the body moves. (Earrings swing
+whatever `separate` says.) It is null as well while a package being swapped in has its arms made. A layer the preview
+hides has its joints going on with her.
 
 A preview is close to, not the same as, what saving makes:
 
