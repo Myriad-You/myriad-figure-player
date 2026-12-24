@@ -8,9 +8,11 @@ public struct RigHairMotion: Sendable {
     public private(set) var springs: [RigHairPhysics.Spring]?
     public private(set) var surface: RigHairSurface?
     public private(set) var positions: [SIMD2<Float>]
+    /// Its twin tails, if it is a pair of them: a turn of her head bends them besides.
+    var twinTails: RigTwinTails?
     public let rootSamples: [RigAttachmentMesh.Sample]
 
-    public init(mesh: RigLayerMesh, strands: [RigHairPhysics.Strand], physical: Bool, binding: RigLocalDeformation.Binding) throws {
+    public init(mesh: RigLayerMesh, strands: [RigHairPhysics.Strand], physical: Bool, binding: RigLocalDeformation.Binding, face: RigFacialAnchor? = nil) throws {
         guard mesh.rest.count == (mesh.alongStrand?.count ?? mesh.rest.count),
               mesh.frontHair == binding.secondary.input.frontHair,
               mesh.frontHairParallaxScale == binding.secondary.input.frontHairParallaxScale,
@@ -23,6 +25,7 @@ public struct RigHairMotion: Sendable {
         if physical, ["front-hair","back-hair"].contains(binding.source.role), springs != nil, let along = mesh.alongStrand {
             surface = try .init(mesh: mesh,along: along,pins: binding.secondary.input.hairlinePinWeights)
             self.binding.hairBetween = surface!.between?.isOne
+            if binding.source.role == "back-hair", let face { twinTails = RigTwinTails(rest: mesh.rest,strands: strands,face: face,between: surface!.between?.isOne) }
         }
         if !(springs ?? []).isEmpty {
             // Hair drawn in finer cells than it swings by has its roots with those it swings by.
@@ -71,6 +74,7 @@ public struct RigHairMotion: Sendable {
                              frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,elapsed: elapsed)
         }
         try binding.updateSprings(springs!.map(\.sample))
+        twinTails?.step(turn: frame.expression.angleX,elapsed: elapsed,swinging: true)
     }
     /// Returns whether the GPU's stored Float32 coordinates actually changed.
     @discardableResult public mutating func deform(frame: RigLocalDeformation.Frame, layerIndex: Int = 0, softBody: RigSoftBodyMotion? = nil) throws -> Bool {
@@ -79,6 +83,9 @@ public struct RigHairMotion: Sendable {
             return RigLocalDeformation.deform(rest: r,vertex: i,binding: binding,frame: frame)
         }
         var next = vertices.map(\.position)
+        if frame.secondary.expression.phys, let twinTails, surface != nil {
+            twinTails.bend(&next,rest: mesh.rest,base: vertices.map(\.hairSurfaceBase),amplitude: frame.secondary.expression.physAmp / 0.5)
+        }
         if surface != nil { next = try surface!.constrain(base: vertices.map(\.hairSurfaceBase),candidate: next) }
         let changed = next != positions; positions = next; return changed
     }

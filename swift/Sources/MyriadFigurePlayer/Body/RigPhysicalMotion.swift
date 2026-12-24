@@ -102,6 +102,9 @@ public struct RigPhysicalMotion: Sendable {
                 hair[i].updatePoseCorrections(driver: e.poseCorrectionInput)
                 try hair[i].step(frame: frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),wind: e.hairWind,time: input.time,elapsed: elapsed)
             }
+        } else {
+            // Without her physics her twin tails hang still, wherever her head turns.
+            for i in hair.indices { hair[i].twinTails?.step(turn: e.angleX,elapsed: elapsed,swinging: false) }
         }
         softBody.step(driver: e,frame: &frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),layers: layers,elapsed: elapsed,armIntent: .init(open: e.armY,sway: e.armPos,headTurn: e.angleX,dynamic: e.phys),directedAuthority: input.directedAuthority)
         // Then a floating figure's legs, the swaying parts, and her turn and lean coming after what was asked, after the

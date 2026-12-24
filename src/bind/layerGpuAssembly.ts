@@ -31,6 +31,7 @@ import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
 import { bindHairHang } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
 import { bindHairSurface, hairSwingCells } from '../hair/hairSurface'
+import { bindTwinTails } from '../hair/twinTails'
 import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting } from '../head/ownTurn'
 import { bindPoseCorrections } from '../head/poseCorrections'
 import {
@@ -333,6 +334,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     hairSurface: source.phys === 'hair' && ['front-hair', 'back-hair'].includes(source.role) && hair.springs && hair.alongStrand
       ? bindHairSurface(rest, swung?.indices ?? indices, hair.alongStrand, hairlinePinWeights, swung?.between)
       : undefined,
+    twinTails: source.phys === 'hair' && source.role === 'back-hair' && hair.springs ? bindTwinTails(rest, source.strands, playback.anchors.face, swung?.between) : null,
     atlasUvs,
     indices,
     ...(hostIndices && !surfaceMesh ? { hostIndices } : {}),

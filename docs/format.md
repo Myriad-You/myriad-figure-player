@@ -707,8 +707,10 @@ gap between strands sets that distance. Each strand's length relative to the fac
 rear hair shorter than 0.45 face heights is a stray end: how far down the hair a vertex beside it lies is measured as
 though the strand were longer, by three times what it is short of that length, 15 % of it above `rootY` and the rest
 below `tipY`, so its own end swings less than its length alone would have it. Where every strand of the layer is that
-short, each is measured as it is. An empty array means the layer has no strand dynamics. On a hair layer whose shell
-hairline pin uses `strand-roots` mode (§5.7.3), the strands' `rootY` also places the pinned hairline.
+short, each is measured as it is. Rear hair with a strand at least 0.45 face heights long rooted on each side of the
+face, both at about one height, is a pair of tails: a quick turn of the head also bends them back. An empty array means
+the layer has no strand dynamics. On a hair layer whose shell hairline pin uses `strand-roots` mode (§5.7.3), the
+strands' `rootY` also places the pinned hairline.
 
 #### 5.3.5 `armVariant`
 

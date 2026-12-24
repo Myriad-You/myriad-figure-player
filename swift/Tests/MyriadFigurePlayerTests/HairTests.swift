@@ -108,7 +108,7 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
     guard case .array(let shells) = oracle["shells"] else { Issue.record("no shells"); return }
-    #expect(shells.map { $0["layers"].array.count } == [13, 2])
+    #expect(shells.map { $0["layers"].array.count } == [14, 2])
     var unheld: [String] = []
     func bits(_ v: JSONValue) -> [UInt32]? {
         guard case .array(let a) = v else { return nil }

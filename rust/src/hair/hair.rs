@@ -13,6 +13,7 @@ use crate::hang::{Carry, Hang};
 use crate::mesh::Mesh;
 use crate::package::{Playback, ShellProfile, Strand};
 use crate::shell::{self, Mode, clamp};
+use crate::twin_tails::TwinTails;
 
 const LINKS: usize = 5;
 
@@ -253,6 +254,8 @@ struct Layer {
     mobility: Vec<f32>,
     /// What lies between the surface's vertices, where the hair is drawn in finer cells than it swings by.
     between: Option<Between>,
+    /// Its twin tails, if it is a pair of them: a turn of her head bends them besides.
+    tails: Option<TwinTails>,
 }
 
 /// Drawn vertices the swing is not worked out at, and the triangle of ones it is, that each lies in (`HairBetween`).
@@ -311,6 +314,8 @@ pub struct Hair {
 pub struct HairFrame<'a> {
     pub t: f64,
     pub elapsed: f64,
+    /// Her head's turn (`angleX`), which long twin tails trail (`TwinTails`).
+    pub turn: f64,
     pub face_scale: f64,
     /// Her head as it carries her hair, which hangs back from its tilt (`Hang`).
     pub carry: Carry<'a>,
@@ -414,6 +419,14 @@ impl Hair {
                 lock.chain.step(x, y, &t, wind_x, f.elapsed);
             }
         }
+        self.follow(f);
+    }
+
+    /// Has her twin tails follow her head's turn; without her physics they hang still, wherever it turns.
+    pub(crate) fn follow(&mut self, f: &HairFrame<'_>) {
+        for tails in self.layers.iter_mut().filter_map(|l| l.tails.as_mut()) {
+            tails.step(f.turn, f.elapsed, f.physics);
+        }
     }
 
     /// For a package taken in place of another: each lock's next two steps hang it still from where they find its root
@@ -476,6 +489,9 @@ impl Hair {
                     p[1] += o[1] * scale;
                 }
                 out[v] = [p[0] as f32, p[1] as f32];
+            }
+            if let Some(tails) = layer.tails.as_ref().filter(|_| f.physics) {
+                tails.bend(&rest[layer.range.clone()], &base[layer.range.clone()], &mut out[layer.range.clone()], f.amplitude[1]);
             }
             constrain(layer, &mut out[layer.range.clone()], &base[layer.range.clone()]);
             if let Some(between) = &layer.between {
@@ -623,7 +639,9 @@ fn hair_layer(
         }
     }
     let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom());
-    Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between: (cells > 1).then(|| Between::new([cols, rows], cells)) }
+    let between = (cells > 1).then(|| Between::new([cols, rows], cells));
+    let tails = if layer.role == "back-hair" { TwinTails::bind(rest, strands, face, between.as_ref().map(|b| b.is.as_slice())) } else { None };
+    Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between, tails }
 }
 
 /// A strand of rear hair shorter than this, in face heights, is a stray end (`STRAY_STRAND`). A vertex has one depth down

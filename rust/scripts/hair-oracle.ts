@@ -43,6 +43,8 @@ const layers = [
   layer('back-hair-4', 'back-hair', [60, 30, 120, 90], [[80.5, 40, 100], [150.2, 80, 110]]),
   layer('back-hair-5', 'back-hair', [60, 30, 120, 180], [[70.5, 40, 180], [130.2, 100, 165.8], [165.7, 60, 200]]),
   layer('back-hair-6', 'back-hair', [60, 30, 120, 180], [[70, 40, 180], [120, 100, 161.6], [170, 60, 200]]),
+  // Long twin tails, tied beside her face, which a turn of her head bends besides (twinTails.ts).
+  layer('back-hair-7', 'back-hair', [10, 60, 280, 260], [[45, 130, 290], [255, 135, 300]]),
 ]
 // The shell of the test manifests (`rust/src/tests/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
 const shellProfile = {

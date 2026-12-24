@@ -204,6 +204,8 @@ pub mod torso;
 #[doc(hidden)]
 #[path = "head/turn.rs"]
 pub mod turn;
+#[path = "hair/twin_tails.rs"]
+mod twin_tails;
 #[doc(hidden)]
 #[path = "body/volume.rs"]
 pub mod volume;

@@ -93,7 +93,7 @@ public struct RigSceneBindings: Sendable {
         var hair: RigHairMotion?
         if mesh.springs != nil {
             guard g.rest == mesh.rest, g.indices == mesh.indices else { throw FigureError.invalid(String(localized: "rigAsset.error.hairMeshRebind", defaultValue: "发束网格不能在绑定后替换")) }
-            hair = try .init(mesh: mesh,strands: s.strands,physical: s.phys == "hair",binding: local)
+            hair = try .init(mesh: mesh,strands: s.strands,physical: s.phys == "hair",binding: local,face: a.face)
         }
         var hostMesh: RigAttachmentMesh
         if let collar = geometry.collar, s.renderKind == .neck { hostMesh = try .init(rest: collar.mesh.rest,indices: collar.mesh.indices) }
