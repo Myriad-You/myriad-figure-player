@@ -2570,6 +2570,40 @@ fn a_raised_wrist_put_elsewhere_makes_the_forearm_that_long_and_leaves_what_is_d
     bones_agree(&chest);
 }
 
+/// Off its bone, a sleeve stays where it is drawn as the bone goes from under it, however far the forearm is turned
+/// toward the viewer.
+#[test]
+fn a_sleeve_off_its_bone_stays_where_it_is_drawn() {
+    // Where the sleeve's end lies in the picture (§5.3.6): off the bone as much less as the bone is seen short.
+    let end = |model: &Value| -> [f64; 2] {
+        let at = |joint: &str| -> Vec<f64> { model["raised"][joint].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+        let (e, w, cuff, shift) = (at("elbow"), at("wrist"), model["cuff"].as_f64().unwrap(), model["foreShift"][1].as_f64().unwrap());
+        let [dx, dy] = [w[0] - e[0], w[1] - e[1]];
+        let by = shift / (dx * dx + dy * dy + (w[2] - e[2]).powi(2)).sqrt();
+        [e[0] + dx * cuff - dy * by, e[1] + dy * cuff + dx * by]
+    };
+    for turned in [60.0, 95.0] {
+        let shifted = |manifest: &mut Value| {
+            arms(manifest);
+            let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+            (model["foreShift"], model["raised"]["wrist"][2]) = (json!([0, -7]), json!(turned));
+        };
+        let was = end(&run_on(shifted, json!([])).0["anime25dPlayback"]["layers"][6]["armVariant"]["model"]);
+        for step in [arm_step("raised", "wrist", 60.0, 330.0), arm_step("raised", "elbow", 104.0, 281.0)] {
+            let (manifest, _, outcomes) = run_on(shifted, json!([step]));
+            assert_eq!(outcomes[0], DONE);
+            let model = &manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+            assert_eq!(model["foreShift"][0], json!(0));
+            assert_ne!(model["foreShift"][1], json!(-7));
+            let is = end(model);
+            assert!((is[0] - was[0]).abs() < 1e-9 && (is[1] - was[1]).abs() < 1e-9, "{is:?} for {was:?}");
+        }
+    }
+    // Put where it hangs, the raised sleeve is as it was: hanging it is on its bone.
+    let hung = run_on(|manifest| { arms(manifest); manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["foreShift"] = json!([0, -7]); }, json!([arm_step("rest", "wrist", 130.0, 340.0)])).0;
+    assert_eq!(hung["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["foreShift"], json!([0, -7]));
+}
+
 #[test]
 fn an_elbow_put_elsewhere_is_as_deep_as_the_arm_is_long() {
     // Nearer in the picture, it comes further toward the viewer, the forearm with it.

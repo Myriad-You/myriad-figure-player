@@ -208,7 +208,7 @@ fn put(model: &mut Map<String, Value>, pose: ArmPose, joint: ArmJoint, at: P2) -
     hangs.write(&rest, model, "rest");
     lifts.write(&raised, model, "raised");
     // (Joints that each have a place can lie further apart than a length may be.)
-    ["upper", "fore", "restFore", "bareShift", "restReach"].iter().filter_map(|key| model.get(*key)).all(held)
+    ["upper", "fore", "restFore", "bareShift", "foreShift", "restReach"].iter().filter_map(|key| model.get(*key)).all(held)
 }
 
 /// Whether the format has room for every number of `value`.
@@ -225,11 +225,25 @@ fn measured_raised(model: &mut Map<String, Value>, was: &Joints, is: &Joints) {
     if (was.e, was.w) == (is.e, is.w) {
         return;
     }
-    let ends = to.place(from.at(cuff)).1.clamp(0.0, MOST_ALONG);
+    // Off the bone its sleeve is worn less as the forearm turns toward the viewer: `flat`, how much of its length the
+    // picture has.
+    let flat = |arm: &Joints| across(arm.e, arm.w) / length(arm.e, arm.w);
+    // Its end is the sleeve's own: beside the bone where the sleeve is.
+    let aside = model.get("foreShift").and_then(Value::as_array).and_then(|shifts| shifts.last()?.as_f64()).unwrap_or(0.0);
+    let ends = to.place(from.off(cuff, aside * flat(was))).1.clamp(0.0, MOST_ALONG);
     model.insert("cuff".into(), number(ends));
     if let (true, Some(shift)) = (model.contains_key("bare"), model.get("bareShift").and_then(Value::as_f64)) {
         let (off, _) = to.place(from.off((cuff + 1.0) / 2.0, shift));
         model.insert("bareShift".into(), number(off));
+    }
+    let Some(widths) = model.get("radius").and_then(Value::as_array).map(Vec::len) else { return };
+    let Some(shifts) = model.get_mut("foreShift").and_then(Value::as_array_mut) else { return };
+    // (The elbow's own, the first, is none.)
+    for (i, shift) in shifts.iter_mut().enumerate().skip(1) {
+        let Some(value) = shift.as_f64() else { continue };
+        let along = 2.0 * ((widths / 2 + i) as f64 / widths.saturating_sub(1).max(1) as f64) - 1.0;
+        let (off, _) = to.place(from.off(along * cuff, value * flat(was)));
+        *shift = number(off / flat(is));
     }
 }
 
