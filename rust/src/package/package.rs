@@ -695,10 +695,26 @@ pub struct Part {
     pub bone: Option<String>,
     pub stiffness: f32,
     pub weight: f32,
+    /// The chains of joints it swings by, in place of those the player works out (`given_chains`).
+    #[serde(default)]
+    pub chains: Option<Vec<PartChain>>,
+}
+
+/// A chain of joints, from its root to its tip, in canvas pixels.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PartChain {
+    pub joints: Vec<[f64; 2]>,
 }
 
 impl Part {
     pub(crate) fn valid(&self) -> bool {
+        use crate::given_chains::{FARTHEST_JOINT, MAX_CHAIN_JOINTS, MAX_PART_CHAINS};
+        let chained = self.chains.as_ref().is_none_or(|chains| {
+            (1..=MAX_PART_CHAINS).contains(&chains.len()) && chains.iter().all(|c| (2..=MAX_CHAIN_JOINTS).contains(&c.joints.len()) && c.joints.iter().flatten().all(|v| v.abs() <= FARTHEST_JOINT))
+        });
+        if !chained {
+            return false;
+        }
         self.bounds.len() == 4 && self.anchor.len() == 2 && self.bounds.iter().chain(&self.anchor).chain([&self.stiffness, &self.weight]).all(|v| v.is_finite())
     }
 }

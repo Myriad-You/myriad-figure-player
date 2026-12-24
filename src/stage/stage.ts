@@ -7,7 +7,8 @@ import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Steps } from '../bind/steps'
 import type { CollarClipMesh } from '../clothes/collarRuntime'
 import type { Anime25DPartChains } from '../clothes/partChains'
-import type { AddedLayers } from '../edit/editAddition'
+import type { AddedLayerContext, AddedLayers } from '../edit/editAddition'
+import type { ChainedLayers } from '../edit/editChains'
 import type { Anime25DEditAddition, Anime25DEditPreview } from '../edit/editPreview'
 import type { PoseCorrectionStageSource } from '../edit/poseCorrectionStage'
 import type { Anime25DClosedEyePresentation } from '../face/closedEyePresentation'
@@ -43,6 +44,7 @@ import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } f
 import { partChainsOf } from '../clothes/partChains'
 import { playPieces } from '../clothes/piecePlay'
 import { checkAdditions, holdsPieces, placeAddedLayers } from '../edit/editAddition'
+import { checkPreviewedChains, placeChains } from '../edit/editChains'
 import { checkMarks, EditMarks } from '../edit/editMarks'
 import { applyEditPreview, checkTints, packageLayerOf } from '../edit/editPreview'
 import { Anime25DFaceFrames } from '../face/faceFrames'
@@ -121,6 +123,8 @@ export class Anime25DStage<Measured = unknown> {
   private editPreview: Readonly<Anime25DEditPreview> | null = null
   /** The layers that preview adds, among `layers` (editAddition.ts). */
   private added: AddedLayers = { entries: [] }
+  /** The layers that preview gives chains, among `layers` (editChains.ts). */
+  private readonly chained: ChainedLayers = new Map()
   /** Whether resize has laid the canvas out: before, nothing is drawn where it is on the page. */
   private laidOut = false
   /** The live package's atlas, which an added layer's hosts' pixels are read from. */
@@ -428,9 +432,10 @@ export class Anime25DStage<Measured = unknown> {
     checkAdditions(preview?.added ?? [])
     checkTints(preview?.recolor ?? [])
     checkMarks(preview?.recolor ?? [])
+    checkPreviewedChains(preview?.chains ?? {})
     const drawn = this.drawn !== null
     // Placed first: one that cannot be made (a lost context) throws with the preview before still shown.
-    const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeAdditions(preview?.added ?? [])
+    const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeEdits(preview)
     this.editPreview = preview
     if (changed) {
       // Other layers are another figure: a pose of the one before is not of it, nor is its last frame.
@@ -485,7 +490,7 @@ export class Anime25DStage<Measured = unknown> {
   /** The preview taken on by an outfit being taken, which cannot fail: what of it cannot be made is left out. */
   private takeAdditions(): void {
     try {
-      this.placeAdditions(this.editPreview?.added ?? [])
+      this.placeEdits(this.editPreview)
     }
     catch {
       // Only a lost context fails here (previewEdits checked them), and nothing was changed.
@@ -498,6 +503,20 @@ export class Anime25DStage<Measured = unknown> {
     }
   }
 
+  /** The preview's additions, and the chains it gives the layers, theirs too; true when any layer is another or is meshed anew. */
+  private placeEdits(preview: Readonly<Anime25DEditPreview> | null): boolean {
+    const added = this.placeAdditions(preview?.added ?? [])
+    if (!placeChains(this.chained, this.layers, preview?.chains ?? {}, this.editContext())) return added
+    this.poses.leave(this.presented())
+    this.touchLayers = touchLayersFor(this.layers, this.collarClip)
+    return true
+  }
+
+  /** What is made for an editor's preview is made with. */
+  private editContext(): AddedLayerContext {
+    return { gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage, pieces: this.holdsPieces }
+  }
+
   /**
    * The live layers with the preview's additions among them (editAddition.ts), and what is picked among them; true
    * when they changed. A pose shown is taken away: its frame draws the layers before.
@@ -506,9 +525,7 @@ export class Anime25DStage<Measured = unknown> {
     const unchanged = additions.length === this.added.entries.length &&
       additions.every((addition, index) => this.added.entries[index].addition === addition)
     if (unchanged) return false
-    this.layers = placeAddedLayers(this.added, this.layers, additions, {
-      gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage, pieces: this.holdsPieces,
-    })
+    this.layers = placeAddedLayers(this.added, this.layers, additions, this.editContext())
     if (this.armsIn) this.armVariants.carry(carriedPieces(this.layers))
     this.poses.leave(this.presented())
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)

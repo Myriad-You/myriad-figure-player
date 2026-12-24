@@ -19,8 +19,8 @@ pub struct PoseFrame {
 /// A layer carried whole by a transform (`moves` false: `shaderGlobalTransform` without `localDynamic`), its vertices as
 /// they rest.
 #[derive(Debug, Clone)]
-pub(super) struct Whole {
-    pub(super) layer: usize,
+pub(crate) struct Whole {
+    pub(crate) layer: usize,
     /// Column-major 3 × 3 (`layerTransform`).
     transform: [f32; 9],
     /// Three of its vertices not on one line, which tell its transform.
@@ -29,7 +29,8 @@ pub(super) struct Whole {
 
 impl Whole {
     /// Every layer of hers carried whole. `modelled`: the gestures each side plays as a model; `attachments`: what is
-    /// held on something; `hanging`: how a layer hangs from where it is held; `cut`: whether one hangs where it was cut.
+    /// held on something; `hanging`: how a layer hangs from where it is held; `cut`: whether one hangs where it was cut;
+    /// `swings`: whether one swings over its carry by chains it is given.
     pub(super) fn of_all(
         playback: &Playback,
         mesh: &Mesh,
@@ -37,25 +38,33 @@ impl Whole {
         attachments: &[crate::attach::Attachment],
         hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>,
         cut: impl Fn(usize) -> bool,
+        swings: impl Fn(usize) -> bool,
     ) -> Vec<Whole> {
         (0..playback.layers.len())
             .filter(|&i| !mesh.clipped(i))
             .filter(|&i| {
                 let layer = &playback.layers[i];
                 let held = attachments.iter().find(|a| a.layer() == i);
-                let bends = held.is_some_and(|a| a.turned() || a.hosts()[1].is_some()) || hanging(i) == Some(crate::earwear::Hangs::Below) || cut(i);
+                let bends = held.is_some_and(|a| a.turned() || a.hosts()[1].is_some()) || hanging(i) == Some(crate::earwear::Hangs::Below) || cut(i) || swings(i);
                 let flat = crate::gesture::raised_flat(layer, modelled);
                 !bends && !flat && !local_dynamic(playback, layer)
             })
-            .filter_map(|layer| {
-                let rest = &mesh.rest[mesh.ranges[layer].clone()?];
-                let along = |of: fn([f32; 2]) -> f32| (0..rest.len()).max_by(|&a, &b| of(rest[a]).total_cmp(&of(rest[b])));
-                let corners = [along(|p| -p[0] - p[1])?, along(|p| p[0] - p[1])?, along(|p| p[1] - p[0])?];
-                let mut identity = [0.0; 9];
-                (identity[0], identity[4], identity[8]) = (1.0, 1.0, 1.0);
-                Some(Whole { layer, transform: identity, corners })
-            })
+            .filter_map(|layer| Whole::of(mesh, layer))
             .collect()
+    }
+
+    pub(crate) fn of(mesh: &Mesh, layer: usize) -> Option<Whole> {
+        let rest = &mesh.rest[mesh.ranges[layer].clone()?];
+        let along = |of: fn([f32; 2]) -> f32| (0..rest.len()).max_by(|&a, &b| of(rest[a]).total_cmp(&of(rest[b])));
+        let corners = [along(|p| -p[0] - p[1])?, along(|p| p[0] - p[1])?, along(|p| p[1] - p[0])?];
+        let mut identity = [0.0; 9];
+        (identity[0], identity[4], identity[8]) = (1.0, 1.0, 1.0);
+        Some(Whole { layer, transform: identity, corners })
+    }
+
+    /// Its transform, told from where its vertices `at` are.
+    pub(crate) fn told(&self, rest: &[[f32; 2]], at: &[[f32; 2]]) -> Option<[f32; 9]> {
+        told(self.corners.map(|v| rest[v]), self.corners.map(|v| at[v]))
     }
 
     /// Its transform this frame, `drawn` where what carries it wrote one, else told from where `positions` have it; and
@@ -63,7 +72,7 @@ impl Whole {
     pub(super) fn carry(&mut self, mesh: &Mesh, drawn: Option<[f32; 9]>, positions: &mut [[f32; 2]]) {
         let Some(range) = mesh.ranges[self.layer].clone() else { return };
         let (rest, at) = (&mesh.rest[range.clone()], &mut positions[range]);
-        let Some(transform) = drawn.or_else(|| told(self.corners.map(|v| rest[v]), self.corners.map(|v| at[v]))) else { return };
+        let Some(transform) = drawn.or_else(|| self.told(rest, at)) else { return };
         self.transform = transform;
         for (p, r) in at.iter_mut().zip(rest) {
             *p = placed(&transform, *r);
@@ -100,13 +109,13 @@ fn told(from: [[f32; 2]; 3], to: [[f32; 2]; 3]) -> Option<[f32; 9]> {
     Some(m)
 }
 
-fn placed(m: &[f32], [x, y]: [f32; 2]) -> [f32; 2] {
+pub(crate) fn placed(m: &[f32], [x, y]: [f32; 2]) -> [f32; 2] {
     [m[0] * x + m[3] * y + m[6], m[1] * x + m[4] * y + m[7]]
 }
 
 /// Whether the reference player works out `layer`'s vertices (`localDynamic`, `resolveAnime25DLayerDeformationPolicy`),
 /// not what it is held on.
-fn local_dynamic(playback: &Playback, layer: &Layer) -> bool {
+pub(crate) fn local_dynamic(playback: &Playback, layer: &Layer) -> bool {
     const LOCAL: [&str; 8] = ["eye-close", "eye-close2", "eye-dizzy", "eye-squeeze", "eye-cry", "eyebrow", "face", "nose"];
     !crate::piece_swing::carried_whole(playback, layer)
         || !crate::attach::rigid(layer)

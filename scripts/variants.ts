@@ -144,6 +144,30 @@ function wholeOnBody(p: Json): void {
   numbered(p)
 }
 
+/** Version 9's pieces given chains: two strands, a bend, one straight link, one joint on another; a pair's, and what stands with her leg. */
+function chained(p: Json): void {
+  VARIANTS.pieces!(p)
+  const part = (layer: string, name: string, chains: number[][][], rest: Json = {}) => {
+    const { x, y, w, h } = at(p, layer)
+    p.partProfile.parts = p.partProfile.parts.filter((own: Json) => own.layer !== layer || !own.separate)
+    p.partProfile.parts.push({ name, layer, separate: true, box: [x, y, x + w, y + h], anchor: chains[0]![0], bone: 'chest', motion: 'flutter', material: 'ribbon', stiffness: 0.3, weight: 0.3, chains: chains.map(joints => ({ joints })), ...rest })
+  }
+  p.layers.splice(p.layers.indexOf(at(p, 'footwear-R')) + 1, 0, { ...at(p, 'neckwear'), name: 'objects:lace', role: 'objects', piece: 'objects:lace', x: 100, y: 560, w: 30, h: 50 })
+  p.pieces.pieces.push({ id: 'objects:lace', label: 'lace', kind: 'accessory', source: 'ai-vision' })
+  // (What is worn on what swings goes as it has swung: a pin on the bow's tail, a charm on her skirt.)
+  p.layers.splice(p.layers.indexOf(at(p, 'headwear-bow')) + 1, 0, { ...at(p, 'headwear-bow'), name: 'pin-on-bow', piece: undefined, mount: 'headwear-bow', x: 210, y: 48, w: 10, h: 10 })
+  p.layers.splice(p.layers.indexOf(at(p, 'bottomwear')) + 1, 0, { ...at(p, 'neckwear'), name: 'charm-on-skirt', role: 'objects', piece: undefined, mount: 'bottomwear', x: 76, y: 430, w: 16, h: 20 })
+  numbered(p)
+  part('headwear', 'clips', [[[110, 45], [108, 60], [112, 78]], [[190, 45], [196, 62], [190, 78]]], { bone: 'head' })
+  part('headwear-bow', 'bow', [[[200, 34], [190, 44], [184, 58]], [[200, 34], [211, 42], [216, 58]], [[200, 36], [214, 36]]], { bone: 'head' })
+  part('earwear-L', 'drop', [[[78, 152], [78, 188]]], { bone: 'head', motion: 'dangle', material: 'metal' })
+  part('earwear-R', 'drop', [[[222, 152], [222, 165], [222, 165], [219, 188]]], { bone: 'head', motion: 'rigid', material: 'metal' })
+  part('neckwear', 'tassel', [[[150, 263], [152, 270], [146, 284]]], { bone: 'neck', motion: 'dangle', material: 'silk' })
+  part('topwear-2', 'ribbon', [[[90, 262], [80, 300], [70, 340], [76, 386]], [[210.5, 262.25], [220, 300], [232, 380]]], { material: 'satin' })
+  part('bottomwear', 'skirt', [[[90, 335], [78, 400], [66, 466]], [[150, 335], [150, 466]], [[210, 335], [222, 400], [234, 466]]], { bone: 'hips', motion: 'sway', material: 'cotton' })
+  part('objects:lace', 'lace', [[[115, 562], [108, 585], [104, 608]]], { bone: 'ankleL' })
+}
+
 export const VARIANTS: Record<string, (p: Json) => void> = {
   'as-dressed': () => {},
   'bust': bust,
@@ -303,6 +327,27 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
     const top = at(p, 'topwear')
     p.layers.splice(p.layers.indexOf(top) + 1, 0, { ...top, name: 'topwear-2', piece: 'topwear:shirt' })
     numbered(p)
+  },
+  // Chains of joints of the package's own (`partProfile.parts[].chains`): on what is worn and on garments' pieces.
+  'chains': chained,
+  'chains-bust': (p) => { chained(p); bust(p) },
+  // (Her skirt carried whole.)
+  'chains-bust-shell-off': (p) => { chained(p); bust(p); p.shellProfile.enabled = false; p.shellProfile.torso.enabled = false },
+  // (Both earrings in one layer, drawn as two.)
+  'chains-pair': (p) => {
+    chained(p)
+    const { atlas } = at(p, 'headwear')
+    without(p, l => l.name !== 'earwear-R')
+    Object.assign(at(p, 'earwear-L'), { name: 'earwear', side: null, piece: undefined, x: 70, y: 150, w: 160, h: 40, atlas })
+    p.partProfile.parts = p.partProfile.parts.filter((part: Json) => part.name !== 'drop')
+    p.partProfile.parts.push({ name: 'drops', layer: 'earwear', separate: true, box: [70, 150, 230, 190], anchor: [84, 152], bone: 'head', motion: 'dangle', material: 'silk', stiffness: 0.3, weight: 0.3, chains: [{ joints: [[84, 152], [80, 170], [86, 188]] }, { joints: [[216, 152], [220, 170], [214, 188]] }] })
+    numbered(p)
+  },
+  'chains-head-keys': (p) => {
+    chained(p)
+    headKeys(p)
+    p.turnKeyforms.headwear = keyed({ headwear: HEAD['back-hair'] }, 9, true).headwear
+    p.turnKeyforms.earwear = keyed({ earwear: HEAD['back-hair'] }, 7, true).earwear
   },
 }
 

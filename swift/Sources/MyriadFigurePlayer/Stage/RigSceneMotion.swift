@@ -340,13 +340,13 @@ public struct RigSceneMotion: Sendable {
         let chest = f.figure.map { (turn: $0.pose.chestAngle, near: $0.pitch.flatMap { $0.active ? $0.hung.scale : nil } ?? 1.0) }
         modelled.applyLift(positions: drawn,swing: swing,chest: chest,onBody: onBody)
         Self.hang(modelled.hangSleeves(positions: drawn,onBody: onBody), on: &frame, &drawn)
-        // What an arm shown wears goes with it, its vertices as they rest (arm3dArm.ts carryTo).
+        // What an arm shown wears goes with it, its vertices as they rest (arm3dArm.ts carryTo), or as its chains swing it.
         let carrying = modelled.carrying
         if !carrying.isEmpty {
             for (i, g) in bindings.geometry.layers.enumerated() {
                 guard let transform = carrying[g.id], frame.layers[i].id == g.id else { continue }
-                let l = frame.layers[i]
-                frame.layers[i] = .init(id: l.id,positions: g.rest,transform: transform,opacity: l.opacity,geometryChanged: l.geometryChanged || l.positions != g.rest,multiply: l.multiply,behindFace: l.behindFace)
+                let l = frame.layers[i], own = bindings.surfaces.attachments.entries[i].swing != nil ? l.positions : g.rest
+                frame.layers[i] = .init(id: l.id,positions: own,transform: transform,opacity: l.opacity,geometryChanged: l.geometryChanged || l.positions != own,multiply: l.multiply,behindFace: l.behindFace)
             }
         }
         frame.arms = modelled.draws(positions: drawn,onBody: onBody)
@@ -452,7 +452,7 @@ public struct RigSceneMotion: Sendable {
         let geometry = bindings.geometry, a = document.anchors, e = input.driver
         // Attachments settle in draw order with their pendulums (settleDependentLayers): a piece hung from another
         // attachment reads it as already swung this frame.
-        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,worked: worked,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys))
+        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,worked: worked,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys,wind: e.hairWind))
         let finalHosts = final.hosts, finalTransforms = final.transforms, finalDirty = final.dirtyGeometry
         for i in bindings.layers.indices { bindings.layers[i].earwear = bindings.surfaces.attachments.entries[i].earwear }
         bindings.hosts = finalHosts

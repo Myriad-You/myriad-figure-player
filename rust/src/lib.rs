@@ -148,6 +148,10 @@ pub mod package;
 #[doc(hidden)]
 #[path = "clothes/piece_swing.rs"]
 pub mod piece_swing;
+#[path = "clothes/given_chains.rs"]
+mod given_chains;
+#[path = "clothes/carried_swing.rs"]
+mod carried_swing;
 #[path = "clothes/rest_brake.rs"]
 mod rest_brake;
 #[doc(hidden)]

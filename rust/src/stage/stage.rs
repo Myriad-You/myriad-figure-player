@@ -5,7 +5,7 @@
 //! each frame; nothing here decides it. Pure values.
 
 #[path = "../pose/stage_pose.rs"]
-mod pose;
+pub(crate) mod pose;
 #[path = "stage_swap.rs"]
 mod swap;
 pub use pose::PoseFrame;
@@ -279,6 +279,8 @@ pub struct Stage {
     pieces: Pieces,
     /// A split garment's pieces that swing on their own as what they are, by layer (`piecePhysics`).
     swings: Vec<(usize, crate::piece_swing::PiecePhysics)>,
+    /// What swings over its carry by chains the package gives it.
+    carried_swings: Vec<crate::carried_swing::CarriedSwing>,
     /// Her mouth painted as it moves, if her rig's speaking mouths were made up.
     painted_mouth: Option<ContinuousMouth>,
     torso: Torso,
@@ -338,7 +340,8 @@ pub(crate) fn shows(layer: &Layer, opacity: f32) -> bool {
 }
 
 /// A split garment's pieces that swing on their own (`pieceSwing`): each with a moving part drawn alone in its layer,
-/// and deformed vertex by vertex (`crate::piece_swing::deformed_by_vertex`).
+/// and deformed vertex by vertex (`crate::piece_swing::deformed_by_vertex`), or given chains by its package, as what is
+/// worn may be.
 fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::PiecePhysics)> {
     let face = &playback.anchors.face;
     let label = |piece: Option<&str>| playback.pieces.as_ref()?.pieces.iter().find(|p| Some(p.id.as_str()) == piece)?.label.as_deref();
@@ -346,13 +349,12 @@ fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::P
         .layers
         .iter()
         .enumerate()
-        .filter(|(_, layer)| crate::piece_swing::deformed_by_vertex(playback, layer))
         .filter_map(|(index, layer)| {
             let range = mesh.ranges.get(index)?.clone()?;
             let span = mesh.spans.get(index)?;
             let indices: Vec<u32> = mesh.indices[span.start as usize..span.end as usize].iter().map(|&i| i - range.start as u32).collect();
             let swing = crate::piece_swing::for_layer(layer, playback.part_profile.as_ref(), label(layer.piece.as_deref()), &mesh.rest[range], &indices, [face.y0 as f64, face.y1 as f64])?;
-            Some((index, swing))
+            (swing.given || crate::piece_swing::deformed_by_vertex(playback, layer)).then_some((index, swing))
         })
         .collect()
 }
@@ -376,7 +378,8 @@ impl Stage {
         let earwear = Earwear::new(playback, mesh, atlas);
         let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         let mut pieces = Pieces::new(playback, mesh);
-        let whole = pose::Whole::of_all(playback, mesh, &modelled.gestures(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer));
+        let swings = swings(playback, mesh);
+        let whole = pose::Whole::of_all(playback, mesh, &modelled.gestures(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer), |layer| swings.iter().any(|(l, swing)| *l == layer && swing.given));
         // Standing, an anchor on none of its host's triangles is turned by its host's key and limb column as bound at it
         // (`bindAttachmentRide`).
         if let Some(body) = &body {
@@ -399,6 +402,9 @@ impl Stage {
             });
         }
         let carried: Vec<usize> = attachments.iter().map(|a| a.layer()).collect();
+        // What is held on something swings by the chains it is given over its carry, as does what is carried whole.
+        let (over, swings): (Vec<_>, Vec<_>) = swings.into_iter().partition(|(layer, swing)| swing.given && (carried.contains(layer) || !pose::local_dynamic(playback, &playback.layers[*layer])));
+        let carried_swings = over.into_iter().filter_map(|(layer, swing)| crate::carried_swing::CarriedSwing::new(layer, swing, &attachments, mesh)).collect();
         let gestures = crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, &modelled.gestures(), |layer| carried.contains(&layer));
         let arms = body.is_none().then(|| Arms::new(&playback.layers, &playback.anchors, &mesh.ranges, &mesh.rest, atlas, crate::arm::BUST));
         let linked = atlas.is_some_and(|atlas| crate::arm::linked(&playback.layers, atlas));
@@ -422,7 +428,8 @@ impl Stage {
             earwear,
             attachments,
             pieces,
-            swings: swings(playback, mesh),
+            swings,
+            carried_swings,
             painted_mouth: playback.continuous_mouth.clone().map(ContinuousMouth::new),
             torso: Torso::default(),
             chest: Chest::new(playback),
@@ -881,6 +888,7 @@ impl Stage {
             self.hair.hang_still();
             self.earwear.hang_still();
             self.pieces.hang_still();
+            self.carried_swings.iter_mut().for_each(|s| s.hang_still());
         }
         // Her body's roll about its pivot and her lift, as her drawing takes them
         // (`RigHairMotion.step`'s support). Without her physics her locks hold as they were
@@ -933,7 +941,20 @@ impl Stage {
         }
         // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
         // and her earrings swing from there.
-        let mut carried: Vec<_> = self.attachments.iter().filter_map(|attachment| attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())).collect();
+        // What swings by chains it is given goes over its carry, while it is worked out (`swingOver`), and what is worn on
+        // it, laid after it, as it has swung.
+        let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
+        let laid: Vec<bool> = self.carried_swings.iter().map(|s| if s.bridge() { shows(&playback.layers[s.layer], shown[s.layer][0]) } else { worked(s.layer) || self.riders(playback, s.layer).into_iter().any(worked) }).collect();
+        let mut swings = self.carried_swings.iter_mut().zip(laid).peekable();
+        let mut carried = Vec::with_capacity(self.attachments.len());
+        for attachment in self.attachments.iter().map(Some).chain([None]) {
+            while let Some((swing, laid)) = swings.next_if(|(swing, _)| attachment.is_none_or(|a| swing.layer < a.layer())) {
+                if laid {
+                    swing.apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
+                }
+            }
+            carried.extend(attachment.and_then(|a| a.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())));
+        }
         self.earwear.apply(&mut self.positions, rest, &mut carried, mesh, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
@@ -965,7 +986,10 @@ impl Stage {
         for (layer, transform) in self.modelled.carrying() {
             match self.whole.iter_mut().find(|whole| whole.layer == layer) {
                 Some(whole) => whole.carry(mesh, Some(transform), &mut self.positions),
-                None => pose::carry_whole(layer, &transform, mesh, &mut self.positions),
+                None => match self.carried_swings.iter().find(|s| s.layer == layer) {
+                    Some(swing) => swing.place(mesh, &transform, &mut self.positions),
+                    None => pose::carry_whole(layer, &transform, mesh, &mut self.positions),
+                },
             }
         }
         let arms = self.modelled.draws(&self.positions, mesh, &on_body);

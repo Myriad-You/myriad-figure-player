@@ -27,6 +27,8 @@ public struct RigPlaybackDocument: Sendable {
         public internal(set) var mount: RigLayerMount.Raw? = nil
         /// The package's layer this one is drawn for (packageLayerOf): a half of a pair's, a cut piece's host's; nil for itself.
         public internal(set) var drawnFor: String? = nil
+        /// For a half of a pair drawn in one layer: how wide the whole is.
+        public internal(set) var wholeWidth: Double? = nil
         /// From version 9: the piece it is of (`piece`, docs/format.md §5.14.2); nil, its role's class. Not read in versions 7
         /// and 8, which carry it apart; anything but a string is none.
         public internal(set) var piece: String? = nil
@@ -63,7 +65,7 @@ public struct RigPlaybackDocument: Sendable {
         func earwearPart(side: String, start: Double, end: Double, fallbackZ: Double?) -> Self {
             var part = Self(name: name + "-" + side,synthetic: synthetic,role: role,group: group,z: z ?? fallbackZ,depth: depth,phys: phys,fade: fade,side: side,x: x + w * start,y: y,w: w * (end - start),h: h,
                             atlas: .init(x: atlas.x + atlas.w * start,y: atlas.y,w: atlas.w * (end - start),h: atlas.h),strands: strands)
-            part.mount = mount; part.drawnFor = packageName; part.piece = piece; part.ownKey = ownKey; return part
+            part.mount = mount; part.drawnFor = packageName; part.wholeWidth = w; part.piece = piece; part.ownKey = ownKey; return part
         }
     }
     /// types.ts Anime25DPart (upstream 318ecb73b): a part that moves on its own, as a rigger would give it a bone and a
@@ -78,10 +80,23 @@ public struct RigPlaybackDocument: Sendable {
         public let bone: String, motion: Motion, material: String
         /// 0 limp … 1 stiff; 0 very light … 1 heavy.
         public let stiffness, weight: Double
-        public init(name: String, layer: String?, separate: Bool, box: [Double], anchor: [Double], bone: String, motion: Motion, material: String, stiffness: Double, weight: Double) {
-            self.name = name; self.layer = layer; self.separate = separate; self.box = box; self.anchor = anchor; self.bone = bone; self.motion = motion; self.material = material; self.stiffness = stiffness; self.weight = weight
+        /// The chains of joints it swings by, in place of those the player works out (docs/format.md §5.10, RigGivenChains).
+        public let chains: [Chain]?
+        /// Its joints from its root to its tip, each its x and y in canvas pixels.
+        public struct Chain: Codable, Sendable, Equatable {
+            public let joints: [[Double]]
+            public init(joints: [[Double]]) { self.joints = joints }
+            var valid: Bool {
+                (2...RigGivenChains.maxJoints).contains(joints.count) && joints.allSatisfy { $0.count == 2 && $0.allSatisfy { abs($0) <= RigGivenChains.farthest } }
+            }
         }
-        public var valid: Bool { box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite) }
+        public init(name: String, layer: String?, separate: Bool, box: [Double], anchor: [Double], bone: String, motion: Motion, material: String, stiffness: Double, weight: Double, chains: [Chain]? = nil) {
+            self.name = name; self.layer = layer; self.separate = separate; self.box = box; self.anchor = anchor; self.bone = bone; self.motion = motion; self.material = material; self.stiffness = stiffness; self.weight = weight; self.chains = chains
+        }
+        public var valid: Bool {
+            box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite)
+                && (chains.map { (1...RigGivenChains.maxChains).contains($0.count) && $0.allSatisfy(\.valid) } ?? true)
+        }
     }
     /// types.ts Anime25DPartProfile: the parts the import's vision inventory named; `source` "none" when it found none or did not run.
     public struct PartProfile: Codable, Sendable, Equatable {

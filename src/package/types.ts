@@ -530,6 +530,11 @@ export interface Anime25DPart {
   stiffness: number
   /** 0 very light … 1 heavy. */
   weight: number
+  /**
+   * The chains of joints it swings by, each from its root to its tip, canvas pixels, in place of those the player works
+   * out: for a part drawn alone in its layer, on a piece of a split garment or on what is worn (givenChains.ts).
+   */
+  chains?: Array<{ joints: Array<[number, number]> }>
 }
 
 export interface Anime25DPartProfile {

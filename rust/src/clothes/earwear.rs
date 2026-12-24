@@ -288,6 +288,10 @@ impl Earwear {
             if earwear && out.abs() >= 0.3 && !long_ear(out.signum(), playback) {
                 sides.push((index, out.signum()));
             }
+            // By chains it is given it bends instead (`carried_swing`).
+            if crate::given_chains::of(layer, playback.part_profile.as_ref()).is_some() {
+                continue;
+            }
             if layer.phys.is_some() || layer.fade.is_some() || face_height <= 0.0 {
                 continue;
             }
