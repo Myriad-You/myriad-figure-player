@@ -149,6 +149,9 @@ test('at a corner the parts her head is made of take their turn and nod added, a
     assert.ok(bend(role, side) > 0.5, `${role} ${bend(role, side)}`)
   }
   assert.ok(bend('nose', null, 'nose', { ...keyforms, nose: key }) > 0.5)
+  // A mouth keeps only its key's move and stretch: two that each narrow it.
+  const narrower = lattice(21, (x) => [(x - 50) * (1 / 0.88 - 1), 0])
+  assert.ok(bend('mouth-close', null, 'mouth-close', { mouth: { plus: narrower, minus: narrower, up: narrower, down: narrower } }) > 0.05)
 })
 
 test('a turn and a nod that each narrow a small part narrow it in turn, not twice over', () => {

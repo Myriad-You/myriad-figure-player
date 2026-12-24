@@ -1087,8 +1087,9 @@ row from the top, each row left to right. The point at rest is (X + dx, Y + dy).
 bilinear, and outside the box it is held at the edge. The player inverts the lattice to find, for each rest vertex,
 where it lies in the turned drawing.
 
-A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). Turned and nodded
-partly, the two ways' keys and the key at both (added or composed, above) mix bilinearly. For the head, the full turn is `headYaw = ±1`, which for keyed heads the player takes as 0.52
+A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). Partly
+turned and partly nodded, it is mixed bilinearly from rest, the turn, the nod, and the two at once (added or composed,
+above). For the head, the full turn is `headYaw = ±1`, which for keyed heads the player takes as 0.52
 radians (about 30°). For the body, the full turn is 20° of torso yaw.
 
 **Head families** (`turnKeyformFamily` in `src/head/turnKeyforms.ts`, applied to resolved layers):
