@@ -2,7 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::anchor::ANCHORS;
+use crate::chain::{MAX_CHAINS, MAX_JOINTS};
 use crate::hold::{MOST_OFF, MOST_SWIVEL};
+use crate::strands::MAX_STRANDS;
+use crate::turn::{LEAST_STRETCH, MOST_STRETCH};
 
 /// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
 /// kind of step, or a new field a step may leave out, does not raise it: a program that does not know it refuses the
@@ -58,6 +62,13 @@ pub enum Step {
         #[serde(deserialize_with = "Option::deserialize")]
         motion: Option<PartMotion>,
     },
+    /// Set the chains of joints the piece's own part swings by, each from its root to its tip; `null`, the player's own
+    /// again. As `motion`'s, the field must be written out (docs/edit-record.md §4.13).
+    Chain {
+        target: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        chains: Option<Vec<Vec<[f64; 2]>>>,
+    },
     /// Make a new piece, `target`, from an image (by content, `image`: the SHA-256 of its PNG bytes, supplied beside
     /// the record), placed 1:1 with its top-left at (`x`, `y`) on the canvas, following `mount`, and drawn directly
     /// over `above` or directly under `below`, as `order` places a piece (docs/edit-record.md §4.5).
@@ -112,6 +123,23 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "is_zero")]
         swivel: f64,
     },
+    /// Put the shoulder, elbow or wrist (`joint`) of the arm `side` at (`x`, `y`) on the canvas: as the gesture `target`
+    /// draws it raised, or as the portrait has it hanging (docs/edit-record.md §4.15).
+    Arm { target: String, side: Hand, pose: ArmPose, joint: ArmJoint, x: f64, y: f64 },
+    /// Put these strands in place of the ones the layer of hair named `target` swings by, left to right; none, and it
+    /// does not swing (docs/edit-record.md §4.14).
+    Strands { target: String, strands: Vec<Strand> },
+    /// Put a point she moves about (`neckPivot`, `irisL`, …) at (`x`, `y`) on the canvas; `x` is left out for the ones that
+    /// are a height alone (docs/edit-record.md §4.16).
+    Anchor {
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        y: f64,
+    },
+    /// Move the part of her head that turns by the key `target` by (`x`, `y`) canvas pixels, and stretch it `wide` and `high`
+    /// about its middle, as it lies at the full turn or nod `way` (docs/edit-record.md §4.17).
+    Turn { target: String, way: TurnWay, x: f64, y: f64, wide: f64, high: f64 },
     /// Put the skeleton's joint `target` (`elbowL`, …: docs/format.md §5.4) at (`x`, `y`) on the canvas.
     Joint { target: String, x: f64, y: f64 },
 }
@@ -123,12 +151,17 @@ impl Step {
             | Step::Recolor { target, .. }
             | Step::Order { target, .. }
             | Step::Motion { target, .. }
+            | Step::Chain { target, .. }
             | Step::Add { target, .. }
             | Step::Assign { target, .. }
             | Step::Region { target, .. }
             | Step::Replace { target, .. }
             | Step::Rename { target, .. }
             | Step::Hold { target, .. }
+            | Step::Arm { target, .. }
+            | Step::Strands { target, .. }
+            | Step::Anchor { target, .. }
+            | Step::Turn { target, .. }
             | Step::Joint { target, .. } => target,
         }
     }
@@ -178,6 +211,43 @@ impl Hand {
     }
 }
 
+/// Which of a gesture's two poses (docs/format.md §5.3.6): hanging, or as the gesture draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArmPose {
+    Rest,
+    Raised,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArmJoint {
+    Shoulder,
+    Elbow,
+    Wrist,
+}
+
+/// Which of a head key's four full turns (docs/format.md §5.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnWay {
+    Plus,
+    Minus,
+    Up,
+    Down,
+}
+
+impl TurnWay {
+    pub fn name(self) -> &'static str {
+        match self {
+            TurnWay::Plus => "plus",
+            TurnWay::Minus => "minus",
+            TurnWay::Up => "up",
+            TurnWay::Down => "down",
+        }
+    }
+}
+
 /// A colour the pixels are multiplied by, and how much of it: 0 leaves them, 100 is the whole of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -212,6 +282,15 @@ pub struct PartMotion {
     pub material: String,
     pub stiffness: f64,
     pub weight: f64,
+}
+
+/// A strand of hair (docs/format.md §5.3.4): how far across it hangs, and from where to where down.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Strand {
+    pub x: f64,
+    pub root_y: f64,
+    pub tip_y: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,7 +346,15 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
             }
             Step::Order { above, below, .. } => reference(above, below).map_err(at)?,
             Step::Motion { motion: Some(motion), .. } => check_motion(motion).map_err(at)?,
-            Step::Motion { motion: None, .. } => {}
+            Step::Motion { motion: None, .. } | Step::Chain { chains: None, .. } => {}
+            Step::Chain { chains: Some(chains), .. } => {
+                if !(1..=MAX_CHAINS).contains(&chains.len()) || !chains.iter().all(|joints| (2..=MAX_JOINTS).contains(&joints.len())) {
+                    return Err(at(format!("chains must be 1 to {MAX_CHAINS}, each of 2 to {MAX_JOINTS} joints")));
+                }
+                if !chains.iter().flatten().flatten().all(|value| is_coordinate(*value)) {
+                    return Err(at("a joint must be two coordinates".into()));
+                }
+            }
             Step::Add { target, label, image, x, y, mount, above, below, motion } => {
                 let class = piece_class(target).filter(|class| ADDED_ROLES.contains(class) && target.contains(':'));
                 let Some(class) = class else {
@@ -339,6 +426,37 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                     return Err(at(format!("out, up and forward must be within ±{MOST_OFF}, swivel within ±{MOST_SWIVEL}")));
                 }
             }
+            Step::Arm { target, x, y, .. } => {
+                text(target, "target", 64).map_err(at)?;
+                point(*x, *y).map_err(at)?;
+            }
+            Step::Strands { strands, .. } => {
+                if strands.len() > MAX_STRANDS {
+                    return Err(at(format!("strands must be at most {MAX_STRANDS}")));
+                }
+                if !strands.iter().all(|strand| [strand.x, strand.root_y, strand.tip_y].into_iter().all(is_coordinate)) {
+                    return Err(at("a strand's x, rootY and tipY must be coordinates".into()));
+                }
+                if !strands.is_sorted_by(|left, right| left.x < right.x) || !strands.iter().all(|strand| strand.root_y < strand.tip_y) {
+                    return Err(at("strands must go left to right, no two at one x, each tipY below its rootY".into()));
+                }
+            }
+            Step::Anchor { target, x, y } => {
+                let Some((_, across)) = ANCHORS.iter().find(|(name, _)| name == target) else {
+                    return Err(at(format!("{target:?} is not an anchor")));
+                };
+                if x.is_some() != *across {
+                    return Err(at(format!("{target} {} an x", if *across { "needs" } else { "takes no" })));
+                }
+                point(x.unwrap_or(0.0), *y).map_err(at)?;
+            }
+            Step::Turn { target, x, y, wide, high, .. } => {
+                text(target, "target", 64).map_err(at)?;
+                point(*x, *y).map_err(at)?;
+                if ![wide, high].iter().all(|stretch| (LEAST_STRETCH..=MOST_STRETCH).contains(*stretch)) {
+                    return Err(at(format!("wide and high must be within {LEAST_STRETCH}…{MOST_STRETCH}")));
+                }
+            }
             Step::Joint { target, x, y } => {
                 if !is_joint(target) {
                     return Err(at("target must be a joint name (docs/format.md §5.4)".into()));
@@ -372,9 +490,12 @@ fn reference(above: &Option<String>, below: &Option<String>) -> Result<(), Strin
     }
 }
 
+/// The furthest coordinate, and the longest length, the format has room for (docs/format.md §2.4).
+pub(crate) const FURTHEST: f64 = 16384.0;
+
 /// docs/format.md §2.4 coordinate.
-fn is_coordinate(value: f64) -> bool {
-    value.is_finite() && value.abs() <= 16384.0
+pub(crate) fn is_coordinate(value: f64) -> bool {
+    value.is_finite() && value.abs() <= FURTHEST
 }
 
 fn point(x: f64, y: f64) -> Result<(), String> {

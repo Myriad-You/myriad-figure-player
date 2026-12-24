@@ -216,7 +216,7 @@ requestAnimationFrame(function frame(now) {
 
 ## 改包程序
 
-[`edit/`](https://github.com/Myriad-You/myriad-figure-player/tree/main/edit)：Rust crate `myriad-figure-edit`，把「编辑记录」（删掉一件、换色、调前后、改动法、从图片加一件、把画错层的像素划给另一件、挪关节点、换掉一层的图、标出手臂图里哪些像素是衣服的、挪手势停住的位置、改件名）应用到一个形象包上，得出新包。加件、划归属、换图和标袖子用到的图片不放进记录，按内容哈希（PNG 字节的 SHA-256）引用，应用时由宿主一并交给它。各端保存编辑都调这一份，同一张记录在哪里做出来的包都一样；记录的格式与每一步的规则见 [docs/edit-record.md](docs/edit-record.md)，`edit/fixtures/cases.json` 钉住它写出的字节。它只改播放内容和图集像素，不挪图集里已有各层的像素（图集放不下新图时向下加高，各层的比例坐标随之改写）；包的命名（id）由宿主算。
+[`edit/`](https://github.com/Myriad-You/myriad-figure-player/tree/main/edit)：Rust crate `myriad-figure-edit`，把「编辑记录」（删掉一件、换色、调前后、改动法、从图片加一件、把画错层的像素划给另一件、挪关节点、换掉一层的图、标出手臂图里哪些像素是衣服的、挪手势停住的位置、给件摆动用的骨头、改头发一缕缕垂在哪、挪抬起或垂下的手臂的肩肘腕、挪头身脸转动依据的定位点、把头上一块在转满时的样子挪位和放缩、改件名）应用到一个形象包上，得出新包。加件、划归属、换图和标袖子用到的图片不放进记录，按内容哈希（PNG 字节的 SHA-256）引用，应用时由宿主一并交给它。各端保存编辑都调这一份，同一张记录在哪里做出来的包都一样；记录的格式与每一步的规则见 [docs/edit-record.md](docs/edit-record.md)，`edit/fixtures/cases.json` 钉住它写出的字节。它只改播放内容和图集像素，不挪图集里已有各层的像素（图集放不下新图时向下加高，各层的比例坐标随之改写）；包的命名（id）由宿主算。
 
 ## 游戏引擎导出
 

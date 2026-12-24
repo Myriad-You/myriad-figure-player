@@ -86,7 +86,7 @@ is not applied in part.
 Every text field of a record (`sourceMasterAssetId`, `target`, `above`, `below`, `bone`, `material`, `label`, `from`,
 `layer`)
 is text(n) as docs/format.md §2.4 counts it: UTF-16 code units, not blank once trimmed. A `motion` step must write its
-`motion` out; a missing one is not taken for `null`. A coordinate (`x`, `y`, `anchor`) is docs/format.md §2.4's: a
+`motion` out, a `chain` step its `chains`; a missing one is not taken for `null`. A coordinate (`x`, `y`, `anchor`) is docs/format.md §2.4's: a
 number within ±16384, in canvas pixels.
 
 **Basis.** A record applies only to a package whose manifest has the same `sourceMasterAssetId`. A package of another
@@ -98,7 +98,7 @@ refuses a version it does not know. A new kind of step, or a new field a step ma
 program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
 record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
 1, `recolor`'s `tint` (§4.2) after those, `replace` (§4.9) and `rename` (§4.10) after that, `region` (§4.11) after those,
-and `hold` (§4.12) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
+`hold` (§4.12), then `chain`, `strands` and `arm` (§4.13, §4.14, §4.15), and `anchor` and `turn` (§4.16, §4.17) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
 program from before that makes another package of such a record, and refuses nothing. So every host that
 applies records takes a program that knows a step or field before any editor writes it: on a host that does not, one
 tinted piece keeps the whole record from being applied, not that step alone. A host keeps a record its program cannot
@@ -142,10 +142,10 @@ section says (`add` §4.5, `assign` §4.6). The slug is `[a-z0-9]+(-[a-z0-9]+)*`
 `top`, `bottom`, `lining` or `copy` (suffixes the player's role resolution strips). A second piece of one kind takes
 `-b`, `-c`, not `-2`. An id spelt otherwise is an error for the record.
 
-`replace` names one layer instead (§4.9), and `rename` a piece of the table (§4.10). `region` names a layer beside its
-target (§4.11). `hold`'s target is a gesture, of the arm its `side` says (§4.12).
+`replace` and `strands` name one layer instead (§4.9, §4.14), and `rename` a piece of the table (§4.10). `region` names a layer beside its
+target (§4.11). The target of `hold` and `arm` is a gesture, of the arm its `side` says (§4.12, §4.15), of `joint` and `anchor` a point's name (§4.7, §4.16), and of `turn` a turn key's family (§4.17).
 
-`remove`, `recolor`, `order` and `motion` change only what is worn or held. Every layer of the target must have one of
+`remove`, `recolor`, `order`, `motion` and `chain` change only what is worn or held. Every layer of the target must have one of
 the roles `headwear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `legwear`, `footwear`, `objects`; otherwise the
 step is skipped (`not-editable`). `handwear` is the arm and hand. A layer of a piece whose table entry has `kind: "body"` (skin
 left inside a garment's coarse layer) is not editable either.
@@ -156,14 +156,14 @@ Each step ends `done` or `skipped` with a reason:
 
 | Reason | When |
 |---|---|
-| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none; for `hold`, no layer is the gesture of that arm. |
-| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
+| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `chain` and `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none; for `hold` and `arm`, no layer is the gesture of that arm; for `anchor`, the package has no such point; for `turn`, no such key, or not that way. |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); no layer of `chain`'s target swings by chains (§4.13); `strands`' layer is not hair (§4.14); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
 | `holds-others` | Another layer is drawn only inside of it (`remove`; version 10 on, a clip's `inside`, docs/format.md §5.15.2): with it gone that layer would show nowhere. Remove that one first. |
-| `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
-| `too-many-parts` | A new moving part would make more than 64 (`motion`, `add`; docs/format.md §5.10). |
+| `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`); a joint would, in its layer's own pixels, or would leave a bone shorter than a pixel (`arm`); the mouth's bounds (`anchor`), or a lattice's box or offsets (`turn`), would. |
+| `too-many-parts` | A new moving part would make more than 64 (`motion`, `chain`, `add`; docs/format.md §5.10). |
 | `exists` | The piece a step would make is there already (`add`, `assign` with a `label`), or the piece joined has every name `assign` gives a layer of it. |
 | `mount-missing` | Nothing in the package is what the new piece is mounted on (`add`, `assign`). |
 | `atlas-full` | The atlas has no room for the new pixels and cannot grow to hold them within 8192 a side, or the cuts would cover it more than four times over (`add`, `assign`, `region`; docs/format.md §5.12). |
@@ -174,7 +174,7 @@ Each step ends `done` or `skipped` with a reason:
 | `picture-size` | The new picture is not the size of the layer's cut (`replace`). |
 | `holds-pieces` | The layer holds regions of other pieces (`replace`; version 9, `pieceRegions`). |
 | `old-version` | The playback is of version 7 or 8, which has no `pieceRegions` (`region`, §4.11). |
-| `no-model` | The gesture is drawn flat, without a model of the arm to hold elsewhere (`hold`, §4.12). |
+| `no-model` | The gesture is drawn flat, without a model of the arm to hold elsewhere (`hold`, §4.12) or to put a joint of (`arm`, §4.15). |
 
 A skipped step stays in the record; the host shows the reason beside it and lets the user clear it. A record that is
 not well formed (bad version, unknown op or field, a value out of bounds) is an error for the whole record.
@@ -444,7 +444,7 @@ coordinates. `target` is one of the 23 joint names: `nose`, and `eye`, `ear`, `s
 joint the skeleton does not list is listed, with `score` 1; a package without a skeleton gets one,
 `{ "model": "edit-record", "joints": { … } }`. The atlas is not changed. Skipped (`target-missing`) when the playback
 has no `anchors` record, or its `skeleton`, its `joints` or the joint is there but not a record. Other points the format keeps are not joints
-of this step: the anchors (`neckPivot`, `bodyPivot`, …) and a gesture arm's own model (`armVariant.model.rest`).
+of this step: the anchors (`neckPivot`, `bodyPivot`, …: `anchor`, §4.16) and a gesture arm's own model (`arm`, §4.15).
 
 ### 4.8 Taking a piece out of a package
 
@@ -637,6 +637,155 @@ with all four 0 the field is taken off, and the gesture is held as drawn. No pix
 that does not know the field holds the gesture as drawn.
 
 Skipped: `target-missing` (no layer is this gesture of this arm), `no-model` (one is, drawn flat).
+
+### 4.13 `chain`
+
+```json
+{ "op": "chain", "target": "neckwear:ribbon", "chains": [[[212, 301], [205, 330], [198, 362]], [[212, 301], [226, 360]]] }
+```
+
+`chains` is a list of 1 to 8 chains, each the 2 to 16 joints `[x, y]` (canvas coordinates) it has from its root to its
+tip, or `null`. The target's own part swings by them (docs/format.md §5.10.2), as the live preview shows (§7); with
+`null` by the ones the player works out, again.
+
+One layer takes them, of those of the target that swing by chains (pieces split out of a garment, what is worn or held:
+docs/format.md §5.10.2): the one named the target; else the first drawn that has a part alone in it (`separate`); else the first. To give each of
+several layers its own, a step names each by its name. The layer's part takes `chains`: the one that has some already,
+else the first that is not `"rigid"`, else the first. Its other fields stay: how fast and how far it swings is still
+set by `motion` (§4.4), which leaves `chains` be, but with `null` takes the part away, and them with it.
+
+A layer with no part alone in it is not skipped: a part is added, unless the profile already holds 64
+(`too-many-parts`), and a package without `partProfile` gets one with `source: "none"`:
+
+| Field | Value |
+|---|---|
+| `name` | the layer's name, what is after its `:` (all of it where nothing is) |
+| `layer`, `separate`, `box` | the layer, `true`, its rectangle |
+| `anchor` | the first chain's root |
+| `bone` | `head` for a layer the player puts on the head (docs/format.md §5.3.1), else `chest` |
+| `motion`, `material` | `flutter`, `ribbon`; an earring's `dangle`, `metal` |
+| `stiffness`, `weight` | 0.3 |
+
+From version 9 the piece table's entry for the layer's piece takes the added part's motion (the six fields of §4.4), if
+it had none.
+
+`null` takes `chains` off the parts of every such layer of the target, and leaves the parts; where there are none it does nothing, and is `done`.
+
+### 4.14 `strands`
+
+```json
+{ "op": "strands", "target": "front-hair-2", "strands": [{ "x": 512, "rootY": 300, "tipY": 610 }] }
+```
+
+| Field | Rule |
+|---|---|
+| `target` | text(512): the layer, by `name` (the first so named). Its role is `front-hair` or `back-hair`; any other is skipped (`not-editable`). |
+| `strands` | 0 to 32 strands, `x`, `rootY` and `tipY` coordinates, `x` strictly increasing, each `tipY` greater than its `rootY` |
+
+The layer's `strands` (docs/format.md §5.3.4) are these, in place of the ones it had: where its locks hang and how
+long they are, by which it swings. With none it does not swing. The bangs of one head are often drawn in several layers;
+each has its own strands and takes a step of its own. No pixel changes.
+
+No other step reads or writes a layer's strands, or changes the name of a layer of hair, so it makes no difference where among them this one
+goes; of two for one layer the later holds. An editor shows a change before it is saved by giving the live stage the playback with the new strands in
+it (`replaceLivePackage`).
+
+### 4.15 `arm`
+
+```json
+{ "op": "arm", "target": "chest", "side": "R", "pose": "raised", "joint": "elbow", "x": 868.5, "y": 1431 }
+```
+
+A joint of a gesture's arm model (docs/format.md §5.3.6) put where the drawing has it, when the import found it beside.
+
+| Field | Rule |
+|---|---|
+| `target` | text(64): the gesture, as `hold`'s (§4.12) |
+| `side` | `"L"` or `"R"`: the arm, by the layer's `side` |
+| `pose` | `"raised"`, the arm as the gesture draws it, or `"rest"`, as the portrait has it hanging |
+| `joint` | `"shoulder"`, `"elbow"` or `"wrist"` |
+| `x`, `y` | coordinates, on the canvas |
+
+With `raised`, every layer that is this gesture of this arm changes. With `rest`, every gesture of this arm does: the arm
+that hangs is one, whichever gesture it is raised to. The arm turns about the shoulder of `rest`; the one of `raised` says
+where the gesture's picture has it.
+
+Moving a point alone would pull the arm out of shape, so the step works out again what the bones say:
+
+- **How long they are.** `upper` is the longer of the upper arm's two lengths in the picture, hanging and raised (or
+  what it was, where it is known to be longer than both). In each pose the elbow is as deep as that length needs, on the
+  side of the shoulder it was on, and the wrist is moved in depth with it. `fore` is the raised forearm's length,
+  the wrist as much nearer or further than the elbow as it was. A bust's forearm hangs out of the picture: `rest`'s wrist
+  gives only which way it goes, and is put `fore` from the elbow that way. Of a standing figure (`restFore`) it stays where it is put,
+  and `restFore` is the length.
+- **What was measured from them.** What the drawing has beside a bone stays where it is drawn, as the bone goes from under
+  it: where the sleeve ends (`cuff`; hanging `restCuff` and `cuffFrom`), the middle of the bare forearm (`bareShift`, where
+  there is `bare`), and how far the hanging arm reaches either side (`restReach`).
+
+The rest stays as it is: `radius` and the other widths, which are the sleeve's own; the places told as shares of the arm
+(`shortSleeve`, `restEnd`, `restBand`), which go with the bones; the hand, whose points are where they are drawn; the outlines
+(`armOutline`, `handOutline`, `ground`), which are cuts of the picture. The player lays the picture on the arm anew from
+the joints, so the pose as drawn looks as it did, and the way there and back turns about the new ones. No pixel
+changes. `held` (§4.12), in arm lengths from the place drawn, is kept.
+
+Steps apply in order: of an elbow and a wrist both to be moved, in either order, each finds the other where it is then. An editor
+shows a change before it is saved by giving the live stage the playback with the new model in it (`replaceLivePackage`).
+
+Skipped: `target-missing` (no layer is this gesture of this arm), `no-model` (one is, drawn flat), `out-of-range` (the
+joint, or something measured from the bones, would lie past ±16384 from its layer, or a bone would be longer than 16384 or
+shorter than a pixel).
+
+### 4.16 `anchor`
+
+```json
+{ "op": "anchor", "target": "neckPivot", "x": 612, "y": 803.5 }
+```
+
+A point she moves about (`anchors`, docs/format.md §5.4), put where the drawing has it.
+
+| `target` | What it sets | `x` |
+|---|---|---|
+| `neckPivot`, `bodyPivot` | the point's `x`, `y` | needed |
+| `neckTop`, `neckBottom` | the height | none |
+| `irisL`, `irisR` | that eye's `icx`, `icy` | needed |
+| `lidL`, `lidR` | that eye's `closeY` | none |
+| `mouth` | `cx`, `cy`; `x0`, `x1`, `y0` and `y1` move with them | needed |
+
+`x` and `y` are coordinates on the canvas; an `x` missing, or given where there is none, is an error for the record. The
+sides are the picture's. Nothing else changes: no pixel, no layer's place, the other points, or the eye's own box, which
+the step does not hold the iris or the lid's line inside of. An editor does that.
+
+Skipped: `target-missing` (the package has no such point: an eye it lists none of), `out-of-range` (the mouth's bounds
+would pass ±16384).
+
+### 4.17 `turn`
+
+```json
+{ "op": "turn", "target": "front-hair:2", "way": "plus", "x": 6, "y": -2, "wide": 0.94, "high": 1 }
+```
+
+How a part of her head lies at a full turn or nod, put right by eye: moved, and made wider or narrower, as one.
+
+| Field | Rule |
+|---|---|
+| `target` | text(64): a key of `turnKeyforms` as the package spells it (`face`, `eye:L`, `front-hair:2`, a piece's own; docs/format.md §5.8) |
+| `way` | `"plus"`, `"minus"`, `"up"` or `"down"`: which of the key's lattices |
+| `x`, `y` | canvas pixels, within ±16384: how far to move the part there |
+| `wide`, `high` | 0.25…4: how many times as wide and high, about the middle of the lattice's box |
+
+The lattice's box is moved and stretched, and each point's offset worked out again so that it leads back to the same place
+at rest: `box` and `back` change, `grid` and `multiply` do not. In between, and at a turn and nod at once, the part goes
+as the player mixes the keys. Every layer that turns by the key changes; what has no key of its own and takes the
+face's does with `face`. To change a mouth, nose or brow that has none alone is not this step's.
+
+Done, a step may still show little: a player stretches a mouth by a quarter at the most, goes by a nod only of a key that
+has both `up` and `down`, and passes over a key of `earwear` or `headwear` whose boxes of `plus` and `minus` hold less
+than half of the piece at rest (docs/format.md §5.8), which a small piece's box moved far leaves. An editor shows it.
+
+The numbers are from where the lattice is when the step comes, so two steps of one part and way add up: an editor that
+shows the sum keeps one step and rewrites it.
+
+Skipped: `target-missing` (no such key, or not that way), `out-of-range` (the box or an offset would pass ±16384).
 
 ## 5. What the result is
 
