@@ -784,6 +784,14 @@ fn each_case_makes_the_bytes_it_made_before() {
         } else {
             manifest.clone()
         };
+        // (`head`: with the points she moves about and her face's turn keys, `with_head`.)
+        let manifest = if case.get("head").is_some() {
+            let mut value = serde_json::from_slice(&manifest).unwrap();
+            with_head(&mut value);
+            serde_json::to_vec(&value).unwrap()
+        } else {
+            manifest
+        };
         let edited = apply_with_images(&manifest, &atlas, &record, BASE, &images()).unwrap();
         let made = json!({
             "outcomes": edited.outcomes,
@@ -2644,4 +2652,73 @@ fn a_standing_figure_s_hanging_forearm_is_as_long_as_it_is_put() {
     let raised = model(json!([arm_step("raised", "wrist", 50.0, 290.0)]));
     near(&raised["rest"]["wrist"], &[10.0, 160.0, 0.0]);
     near(&raised["restFore"], &[50.0]);
+}
+
+fn with_head(manifest: &mut Value) {
+    let eye = |x: i32| json!({ "x0": x, "y0": 180, "x1": x + 30, "y1": 200, "icx": x + 15, "icy": 190, "closeY": 196 });
+    manifest["anime25dPlayback"]["anchors"] = json!({
+        "neckPivot": { "x": 200, "y": 260 }, "bodyPivot": { "x": 200, "y": 390 }, "neckTop": 250, "neckBottom": 280,
+        "mouth": { "cx": 200, "cy": 230, "x0": 190, "y0": 226, "x1": 212, "y1": 234 }, "eyeL": eye(150),
+    });
+    let lattice = json!({ "box": [100, 120, 300, 260], "grid": 3, "back": (0..18).map(|n| n % 5 - 2).collect::<Vec<i32>>(), "multiply": [1, 0.9, 0.9] });
+    manifest["anime25dPlayback"]["turnKeyforms"]["face"] = json!({ "plus": lattice, "minus": lattice });
+}
+
+#[test]
+fn an_anchor_is_put_where_it_is_given_and_a_mouth_takes_its_bounds_along() {
+    let steps = json!([
+        { "op": "anchor", "target": "neckPivot", "x": 204.5, "y": 262 },
+        { "op": "anchor", "target": "neckBottom", "y": 284 },
+        { "op": "anchor", "target": "irisL", "x": 163, "y": 191.5 },
+        { "op": "anchor", "target": "lidL", "y": 198 },
+        { "op": "anchor", "target": "mouth", "x": 203, "y": 226 },
+        { "op": "anchor", "target": "irisR", "x": 230, "y": 190 },
+        { "op": "anchor", "target": "mouth", "x": 16380, "y": 226 },
+    ]);
+    let (manifest, _, outcomes) = run_on(with_head, steps);
+    assert!(outcomes[..5].iter().all(|outcome| *outcome == DONE), "{outcomes:?}");
+    assert_eq!(outcomes[5..], [skipped(Skip::TargetMissing), skipped(Skip::OutOfRange)]);
+    assert_eq!(
+        manifest["anime25dPlayback"]["anchors"],
+        json!({
+            "neckPivot": { "x": 204.5, "y": 262.0 }, "bodyPivot": { "x": 200, "y": 390 }, "neckTop": 250, "neckBottom": 284.0,
+            "mouth": { "cx": 203.0, "cy": 226.0, "x0": 193.0, "y0": 222.0, "x1": 215.0, "y1": 230.0 },
+            "eyeL": { "x0": 150, "y0": 180, "x1": 180, "y1": 200, "icx": 163.0, "icy": 191.5, "closeY": 198.0 },
+        })
+    );
+    // An anchor there is none of; a height with an x, and a point without one.
+    for step in [json!({ "op": "anchor", "target": "chin", "x": 1, "y": 2 }), json!({ "op": "anchor", "target": "neckTop", "x": 1, "y": 2 }), json!({ "op": "anchor", "target": "mouth", "y": 2 })] {
+        assert!(refused(step.clone()), "{step}");
+    }
+}
+
+#[test]
+fn a_part_is_moved_and_stretched_at_one_full_turn_and_its_points_still_lead_back_to_rest() {
+    let turn = |family: &str, way: &str, x: f64, wide: f64| json!({ "op": "turn", "target": family, "way": way, "x": x, "y": -4, "wide": wide, "high": 1.5 });
+    let (manifest, _, outcomes) = run_on(with_head, json!([turn("face", "plus", 6.0, 0.5), turn("face", "up", 6.0, 0.5), turn("nose", "plus", 6.0, 0.5), turn("face", "minus", 16300.0, 1.0)]));
+    assert_eq!(outcomes, [DONE, skipped(Skip::TargetMissing), skipped(Skip::TargetMissing), skipped(Skip::OutOfRange)]);
+    let mut before = json!({ "anime25dPlayback": { "turnKeyforms": {} } });
+    with_head(&mut before);
+    let face = |manifest: &Value, way: &str| manifest["anime25dPlayback"]["turnKeyforms"]["face"][way].clone();
+    let (was, is) = (face(&before, "plus"), face(&manifest, "plus"));
+    near(&is["box"], &[156.0, 81.0, 256.0, 291.0]);
+    assert_eq!((&is["grid"], &is["multiply"]), (&was["grid"], &was["multiply"]));
+    let rest = |lattice: &Value| -> Vec<f64> {
+        let (bounds, back) = (&lattice["box"], lattice["back"].as_array().unwrap());
+        let side = |k: usize| bounds[k].as_f64().unwrap();
+        (0..18).map(|n| {
+            let (axis, step) = (n % 2, if n % 2 == 0 { n / 2 % 3 } else { n / 6 });
+            side(axis) + (side(axis + 2) - side(axis)) * step as f64 / 2.0 + back[n].as_f64().unwrap()
+        }).collect()
+    };
+    near(&json!(rest(&is)), &rest(&was));
+    assert_eq!(face(&manifest, "minus"), face(&before, "minus"));
+    assert!(refused(turn("face", "plus", 0.0, 0.2)) && refused(turn("face", "left", 0.0, 1.0)));
+}
+
+/// Whether a record of this step alone is refused.
+fn refused(step: Value) -> bool {
+    let (manifest, atlas) = package();
+    let record = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] });
+    serde_json::from_value::<EditRecord>(record).map_or(true, |record| apply_with_images(&manifest, &atlas, &record, BASE, &images()).is_err())
 }

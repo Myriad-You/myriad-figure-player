@@ -2,9 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::anchor::ANCHORS;
 use crate::chain::{MAX_CHAINS, MAX_JOINTS};
 use crate::hold::{MOST_OFF, MOST_SWIVEL};
 use crate::strands::MAX_STRANDS;
+use crate::turn::{LEAST_STRETCH, MOST_STRETCH};
 
 /// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
 /// kind of step, or a new field a step may leave out, does not raise it: a program that does not know it refuses the
@@ -127,6 +129,17 @@ pub enum Step {
     /// Put these strands in place of the ones the layer of hair named `target` swings by, left to right; none, and it
     /// does not swing (docs/edit-record.md §4.14).
     Strands { target: String, strands: Vec<Strand> },
+    /// Put a point she moves about (`neckPivot`, `irisL`, …) at (`x`, `y`) on the canvas; `x` is left out for the ones that
+    /// are a height alone (docs/edit-record.md §4.16).
+    Anchor {
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        y: f64,
+    },
+    /// Move the part of her head that turns by the key `target` by (`x`, `y`) canvas pixels, and stretch it `wide` and `high`
+    /// about its middle, as it lies at the full turn or nod `way` (docs/edit-record.md §4.17).
+    Turn { target: String, way: TurnWay, x: f64, y: f64, wide: f64, high: f64 },
     /// Put the skeleton's joint `target` (`elbowL`, …: docs/format.md §5.4) at (`x`, `y`) on the canvas.
     Joint { target: String, x: f64, y: f64 },
 }
@@ -147,6 +160,8 @@ impl Step {
             | Step::Hold { target, .. }
             | Step::Arm { target, .. }
             | Step::Strands { target, .. }
+            | Step::Anchor { target, .. }
+            | Step::Turn { target, .. }
             | Step::Joint { target, .. } => target,
         }
     }
@@ -210,6 +225,27 @@ pub enum ArmJoint {
     Shoulder,
     Elbow,
     Wrist,
+}
+
+/// Which of a head key's four full turns (docs/format.md §5.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnWay {
+    Plus,
+    Minus,
+    Up,
+    Down,
+}
+
+impl TurnWay {
+    pub fn name(self) -> &'static str {
+        match self {
+            TurnWay::Plus => "plus",
+            TurnWay::Minus => "minus",
+            TurnWay::Up => "up",
+            TurnWay::Down => "down",
+        }
+    }
 }
 
 /// A colour the pixels are multiplied by, and how much of it: 0 leaves them, 100 is the whole of it.
@@ -403,6 +439,22 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                 }
                 if !strands.is_sorted_by(|left, right| left.x < right.x) || !strands.iter().all(|strand| strand.root_y < strand.tip_y) {
                     return Err(at("strands must go left to right, no two at one x, each tipY below its rootY".into()));
+                }
+            }
+            Step::Anchor { target, x, y } => {
+                let Some((_, across)) = ANCHORS.iter().find(|(name, _)| name == target) else {
+                    return Err(at(format!("{target:?} is not an anchor")));
+                };
+                if x.is_some() != *across {
+                    return Err(at(format!("{target} {} an x", if *across { "needs" } else { "takes no" })));
+                }
+                point(x.unwrap_or(0.0), *y).map_err(at)?;
+            }
+            Step::Turn { target, x, y, wide, high, .. } => {
+                text(target, "target", 64).map_err(at)?;
+                point(*x, *y).map_err(at)?;
+                if ![wide, high].iter().all(|stretch| (LEAST_STRETCH..=MOST_STRETCH).contains(*stretch)) {
+                    return Err(at(format!("wide and high must be within {LEAST_STRETCH}…{MOST_STRETCH}")));
                 }
             }
             Step::Joint { target, x, y } => {

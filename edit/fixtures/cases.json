@@ -820,6 +820,71 @@
           }
         ]
       }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "654226e6f8851008fe4fec34d8682fd3ee60a13ff98cdbf28788c0a9a4a69bdb",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "head": true,
+      "name": "put her neck's pivot, an iris and her mouth elsewhere, and her face at a full turn",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "anchor",
+            "target": "neckPivot",
+            "x": 204.5,
+            "y": 262
+          },
+          {
+            "op": "anchor",
+            "target": "irisL",
+            "x": 163.25,
+            "y": 191
+          },
+          {
+            "op": "anchor",
+            "target": "mouth",
+            "x": 203,
+            "y": 226.5
+          },
+          {
+            "op": "anchor",
+            "target": "lidL",
+            "y": 198
+          },
+          {
+            "high": 1.07,
+            "op": "turn",
+            "target": "face",
+            "way": "plus",
+            "wide": 0.93,
+            "x": 6.5,
+            "y": -4
+          }
+        ]
+      }
     }
   ]
 }
