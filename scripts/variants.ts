@@ -309,6 +309,25 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
     at(p, 'headwear-bow').mount = 'back-hair'
     numbered(p)
   },
+  // (Bumps along her jaw from one point of the face's key to the next, evened where the key is bound; the mouth, with no
+  // key, takes the face's, and the nose, keyed across alone, its nod.)
+  'head-keys-bumped-jaw': (p) => {
+    headKeys(p)
+    const grid = 17
+    for (const lattice of Object.values<Json>(p.turnKeyforms.face)) {
+      const coarse: number[] = lattice.back
+      lattice.back = Array.from({ length: grid * grid }, (_, n) => {
+        const [i, j] = [n % grid, Math.floor(n / grid)]
+        const near = (Math.round((j / (grid - 1)) * 2) * 3 + Math.round((i / (grid - 1)) * 2)) * 2
+        const bump = j > grid / 2 ? (((i * 5 + j * 3) % 7) - 3) * 0.8 : 0
+        return [coarse[near]! * 0.2 + bump * 0.5, coarse[near + 1]! * 0.2 + bump]
+      }).flat()
+      lattice.grid = grid
+    }
+    delete p.turnKeyforms.mouth
+    delete p.turnKeyforms.nose.up
+    delete p.turnKeyforms.nose.down
+  },
   // Version 9 and its pieces.
   'pieces': (p) => {
     for (const key of ['engine', 'engineUrl', 'license', 'copyright']) delete p[key]

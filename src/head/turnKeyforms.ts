@@ -7,6 +7,7 @@ import { ownPieceKey } from '../clothes/piecePlay'
 import { turnOf } from '../mesh/attachmentMesh'
 import { everyItem } from '../package/manifest/lists'
 import { indexBoxes } from './boxIndex'
+import { evenedFace } from './evenedKey'
 
 /**
  * A head turn drawn, not computed: as a 2D rigger keys a lattice at the full
@@ -77,8 +78,8 @@ function turnKeyFor(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer:
   const family = turnKeyformFamily(layer)
   const key = measuredKey(keyforms, layer)
   if (!family || !keyforms || layerMount(layer) || !ON_THE_FACE.test(family)) return key
-  if (!key) return keyforms.face
-  const face = keyforms.face
+  const face = evenedFace(keyforms)
+  if (!key) return face
   if ((key.up && key.down) || !face?.up || !face.down) return key
   return { ...key, up: { ...face.up, multiply: undefined }, down: { ...face.down, multiply: undefined } }
 }
@@ -92,7 +93,7 @@ function measuredKey(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer
   const iris = family.startsWith('eye:') && /iris|irides|lovestruck-heart/.test(layer.role) ? `iris:${layer.side}` : null
   // A lock, an iris, or a piece that follows its own key (format §5.14.5) has a key of its own; else its family's.
   const own = (lock ? `front-hair:${lock[1]}` : iris) ?? ownPieceKey(layer)
-  return (own ? keyforms[own] : undefined) ?? keyforms[family]
+  return (own ? keyforms[own] : undefined) ?? (family === 'face' ? evenedFace(keyforms) : keyforms[family])
 }
 
 /**

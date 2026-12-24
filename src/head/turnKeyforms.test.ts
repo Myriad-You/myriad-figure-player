@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { evenedLattice } from './evenedKey'
 import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset, turnsAndNodsByKey } from './turnKeyforms'
 
 function lattice(grid: number, back: (x: number, y: number) => [number, number]) {
@@ -310,4 +311,32 @@ test('a piece that follows what it is worn on takes no key of its role', () => {
   assert.equal(bindAttachmentTurn(keyforms, added, rest, undefined, { x: 50, y: 50 }), null)
   // A mount the player does not read leaves the layer as its role says.
   assert.ok(bindTurnKeyform(keyforms, { ...added, mount: 'hat' }, rest))
+})
+
+test('the face\'s key is evened: a bump of the fit goes, a move and a stretch stay, and a mouth without a key goes with the skin', () => {
+  const grid = 17
+  const lattice = (dy: (i: number, j: number) => number) => ({
+    box: [0, 0, 160, 160] as [number, number, number, number],
+    grid,
+    back: Array.from({ length: grid * grid }, (_, n) => [0.25 * (n % grid) - 3, dy(n % grid, Math.floor(n / grid))]).flat(),
+  })
+  const plain = lattice((i, j) => 5 - 0.5 * j + 0.125 * i)
+  evenedLattice(plain).back.forEach((v, n) => assert.ok(Math.abs(v - plain.back[n]) < 1e-9))
+  const flat = lattice(() => 5)
+  const bumped = lattice((i, j) => (i === 6 && j === grid - 1 ? 11 : 5))
+  const keys = { face: { plus: bumped, minus: flat, up: bumped, down: flat }, ears: { plus: bumped, minus: flat } }
+  const at = Float32Array.of(58.5, 190)
+  const bound = (role: string) => bindTurnKeyform(keys, { group: 'head', role, side: null }, at)!
+  assert.ok(Math.abs(bound('face').plus[1] + 5) < 2, `${bound('face').plus[1]}`)
+  assert.ok(Math.abs(bound('ears').plus[1] + 11) < 0.1, 'only the face is evened')
+  assert.deepEqual(bound('nose').up, bound('face').up)
+  assert.equal(bumped.back[((grid - 1) * grid + 6) * 2 + 1], 11, 'the package is left as it was')
+  // A row of bumps goes only by the average down her face; above her jaw nothing is touched.
+  const rows = lattice((i, j) => (j === 14 || j === 6 ? 11 : i % 3))
+  const evened = evenedLattice(rows).back
+  for (let n = 0; n < grid * grid; n += 1) {
+    const [i, j] = [n % grid, Math.floor(n / grid)]
+    if (j <= 8) assert.equal(evened[n * 2 + 1], rows.back[n * 2 + 1], `${i},${j}`)
+    if (j === 14) assert.ok(evened[n * 2 + 1] < 6, `${i},${j}: ${evened[n * 2 + 1]}`)
+  }
 })
