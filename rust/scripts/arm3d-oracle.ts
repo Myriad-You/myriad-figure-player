@@ -288,7 +288,8 @@ for (const still of [false, true]) {
   out[still ? 'upperStill' : 'upper'] = { over: hex(u.over), beside: hex(u.beside), fore: u.fore ? hex(u.fore) : null, foreFront: u.foreFront ? hex(u.foreFront) : null }
 }
 // The sleeve drawn off its bone; and the layer split so, its sleeve on its bone and off it.
-const off = { ...small, foreShift: SHIFT.map(s => s / 6) }
+// (Its forearm toward the viewer, seen at two thirds of its length: its sleeve is drawn off by as much less.)
+const off = { ...small, raised: { ...small.raised, wrist: [35, 70, 48] }, foreShift: SHIFT.map(s => s / 6) }
 for (const still of [false, true]) {
   const u = arm3DUpperArmAlone(gesture, portraitPx, front, aw, ah, off, 1.3, portraitArm, still)
   out[still ? 'upperAsideStill' : 'upperAside'] = { over: hex(u.over), beside: hex(u.beside), fore: u.fore ? hex(u.fore) : null, foreFront: u.foreFront ? hex(u.foreFront) : null }

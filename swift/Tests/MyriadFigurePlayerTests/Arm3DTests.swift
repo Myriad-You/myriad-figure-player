@@ -795,6 +795,13 @@ private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -
     #expect(reads(list(sleeveShift)))
     let bad: [JSONValue] = [.null, .array([]), list(Array(sleeveShift.dropLast())), list(sleeveShift.map { $0 + 1 }), .array(sleeveShift.map { .string("\($0)") }), .number(3)]
     for shift in bad { #expect(!reads(shift), "\(shift)") }
+    // Of no widths, or one, half as many are none.
+    for widths in [[], [20.0]] {
+        var fields = oracle["meshModels"]["shifted"].object
+        fields["radius"] = list(widths)
+        fields["foreShift"] = list([])
+        #expect(Arm3D.ArmModel.read(.object(fields)) == nil)
+    }
 }
 
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
@@ -923,6 +930,7 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
     small.raised = Arm3D.Joints(shoulder: V3(30, 10, 0), elbow: V3(20, 40, 10), wrist: V3(35, 70, 20))
     small.radius = small.radius.map { $0 / 6 }
     var off = small
+    off.raised.wrist.z = 48
     off.foreShift = sleeveShift.map { $0 / 6 }
     for (name, still, small) in [("upper", false, small), ("upperStill", true, small), ("upperAside", false, off), ("upperAsideStill", true, off)] {
         let u = Arm3D.upperArmAlone(gesture, portrait, front, aw, ah, small, 1.3, arm, still: still)

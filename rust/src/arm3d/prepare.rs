@@ -7,7 +7,7 @@
 //! anti-aliasing by some levels of 255 along their edges, and blurred as Skia blurs.
 
 use super::canvas;
-use super::math::smoothstep;
+use super::math::{len, smoothstep, sub};
 use super::mesh::Mesh;
 use super::model::{ArmModel, Shape};
 
@@ -972,12 +972,14 @@ pub(crate) struct UpperArm {
     pub(crate) fore_front: Option<Vec<u8>>,
 }
 
-/// `asideAt`: how far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius`.
+/// `asideAt`: how far off its bone the raised forearm's sleeve is drawn, `k` the place among all of `radius`: as
+/// `sleeve_aside` has it there.
 fn aside_at(model: &ArmModel, k: f64) -> f64 {
     let Some(s) = &model.fore_shift else { return 0.0 };
     let x = (k - (model.radius.len() - s.len()) as f64).max(0.0);
     let i = (s.len() - 2).min(x.floor() as usize);
-    s[i] + (s[i + 1] - s[i]) * (x - i as f64)
+    let fore = sub(model.raised.wrist, model.raised.elbow);
+    (s[i] + (s[i + 1] - s[i]) * (x - i as f64)) * (fore[0].hypot(fore[1]) / len(fore).max(1e-6))
 }
 
 /// How far down the bone `a`–`b` (0 to 1) `x`, `y` is, and how far off it, or off `sleeve`'s forearm sleeve as raised there.

@@ -880,12 +880,15 @@ extension Arm3D {
     /// portrait draws in front of it.
     struct UpperArm: Sendable { var over: [UInt8], beside: [UInt8], fore: [UInt8]?, foreFront: [UInt8]? }
 
-    /// `asideAt`: how far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius`.
+    /// `asideAt`: how far off its bone the raised forearm's sleeve is drawn, `k` the place among all of `radius`: as
+    /// `sleeveAside` has it there.
     private static func asideAt(_ model: ArmModel, _ k: Double) -> Double {
         guard let s = model.foreShift else { return 0 }
         let x = fmax(k - Double(model.radius.count - s.count), 0)
         let i = Swift.min(s.count - 2, Int(x.rounded(.down)))
-        return s[i] + (s[i + 1] - s[i]) * (x - Double(i))
+        let fore = sub(model.raised.wrist, model.raised.elbow)
+        let drawn = s[i] + (s[i + 1] - s[i]) * (x - Double(i))
+        return drawn * (hypot(fore.x, fore.y) / fmax(len(fore), 1e-6))
     }
 
     /// `arm3DUpperArmAlone`: the gesture as drawn about its upper arm and elbow alone.

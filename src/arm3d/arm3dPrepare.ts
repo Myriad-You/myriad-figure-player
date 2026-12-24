@@ -4,7 +4,7 @@ import type { AtlasSource } from '../render/webglRuntime'
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DShape } from './arm3dMotion'
 import { runSteps } from '../bind/steps'
-import { smoothstep } from './arm3dMath'
+import { len, smoothstep, sub } from './arm3dMath'
 
 /** A picture cut out of the playback canvas: its pixels (straight RGBA) and where it lies. */
 export interface Arm3DPicture {
@@ -491,13 +491,14 @@ export function arm3DForeAside(model: Anime25DArmModel): ((t: number) => number)
   return model.foreShift && ((t) => asideAt(model, (0.5 + 0.5 * Math.min(1, t / Math.max(1e-6, model.cuff))) * (model.radius.length - 1)))
 }
 
-/** How far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius` (`Anime25DArmModel.foreShift`). */
+/** How far off its bone the raised forearm's sleeve is drawn, `k` the place among all of `radius`: as `sleeveAside` has it there. */
 function asideAt(model: Anime25DArmModel, k: number): number {
   const S = model.foreShift
   if (!S) return 0
   const x = Math.max(0, k - (model.radius.length - S.length))
   const i = Math.min(S.length - 2, Math.floor(x))
-  return S[i] + (S[i + 1] - S[i]) * (x - i)
+  const fore = sub(model.raised.wrist, model.raised.elbow)
+  return (S[i] + (S[i + 1] - S[i]) * (x - i)) * (Math.hypot(fore[0], fore[1]) / Math.max(1e-6, len(fore)))
 }
 
 /** `splitArm3DLayer` a band of rows at a time: it yields after each. */

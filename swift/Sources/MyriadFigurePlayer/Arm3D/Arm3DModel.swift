@@ -46,8 +46,9 @@ extension Arm3D {
             guard let model = try? ArmModel(reading: value) else { return nil }
             let whole = model.hand.count == 21 && (model.restHand.map { $0.count == 21 } ?? true) && model.radius.count >= 4
                 && model.radius.count % 2 == 0 && model.restReach.count == model.radius.count && model.upper > 0 && model.fore > 0
+            guard whole else { return nil }
             let aside = model.foreShift.map { $0.count == model.radius.count / 2 && $0[0] == 0 } ?? true
-            return whole && aside ? model : nil
+            return aside ? model : nil
         }
 
         /// Every field as the reference writes it: one missing that must be there, or any of the wrong kind, reads as

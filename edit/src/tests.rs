@@ -2599,6 +2599,50 @@ fn a_sleeve_off_its_bone_stays_where_it_is_drawn() {
             assert!((is[0] - was[0]).abs() < 1e-9 && (is[1] - was[1]).abs() < 1e-9, "{is:?} for {was:?}");
         }
     }
+    // All the way down, its middle lies where it was drawn, however it bends: its elbow moved, its wrist, and both.
+    let bent = |manifest: &mut Value| {
+        arms(manifest);
+        let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+        model["radius"] = json!([20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20]);
+        model["restReach"] = json!([null, null, null, null, null, null, null, null, null, null, null, null]);
+        (model["foreShift"], model["raised"]["wrist"][2]) = (json!([0, -9, -14, -12, -5, -7]), json!(70));
+    };
+    // Its middle's places in the picture, the first at the elbow's end.
+    let middle = |model: &Value| -> Vec<[f64; 2]> {
+        let at = |joint: &str| -> Vec<f64> { model["raised"][joint].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+        let (e, w, cuff) = (at("elbow"), at("wrist"), model["cuff"].as_f64().unwrap());
+        let [dx, dy] = [w[0] - e[0], w[1] - e[1]];
+        let long = (dx * dx + dy * dy + (w[2] - e[2]).powi(2)).sqrt();
+        model["foreShift"].as_array().unwrap().iter().enumerate().map(|(i, shift)| {
+            let (share, by) = ((2.0 * (6 + i) as f64 / 11.0 - 1.0) * cuff, shift.as_f64().unwrap() / long);
+            [e[0] + dx * share - dy * by, e[1] + dy * share + dx * by]
+        }).collect()
+    };
+    let was = middle(&run_on(bent, json!([])).0["anime25dPlayback"]["layers"][6]["armVariant"]["model"]);
+    let (wrist, elbow) = (arm_step("raised", "wrist", 62.0, 326.0), arm_step("raised", "elbow", 106.0, 284.0));
+    for steps in [json!([wrist]), json!([elbow]), json!([wrist, elbow])] {
+        let (manifest, _, outcomes) = run_on(bent, steps.clone());
+        assert!(outcomes.iter().all(|o| *o == DONE), "{steps}");
+        for [x, y] in middle(&manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]).into_iter().skip(2) {
+            // From the line through where it was drawn.
+            let away = was.windows(2).map(|p| {
+                let [dx, dy] = [p[1][0] - p[0][0], p[1][1] - p[0][1]];
+                let t = (((x - p[0][0]) * dx + (y - p[0][1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                ((x - p[0][0] - dx * t).powi(2) + (y - p[0][1] - dy * t).powi(2)).sqrt()
+            }).fold(f64::INFINITY, f64::min);
+            // (A second step goes by the line the first left, a bend between two of its places cut a little short.)
+            assert!(away < if steps.as_array().unwrap().len() == 1 { 1e-9 } else { 0.5 }, "{steps}: {away}");
+        }
+    }
+    // Seen all but end on, across the way it was drawn, the sleeve would have to be further off than the format has room for.
+    let deep = |shift: Value| move |manifest: &mut Value| {
+        arms(manifest);
+        let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+        (model["foreShift"], model["raised"]["wrist"][2]) = (shift.clone(), json!(1560));
+    };
+    assert_eq!(run_on(deep(json!([0, -400])), json!([arm_step("raised", "wrist", 60.0, 291.0)])).2[0], DONE);
+    assert_eq!(run_on(deep(json!([0, -400])), json!([arm_step("raised", "wrist", 110.0, 291.0)])).2[0], skipped(Skip::OutOfRange));
+    assert_eq!(run_on(deep(Value::Null), json!([arm_step("raised", "wrist", 110.0, 291.0)])).2[0], DONE);
     // Put where it hangs, the raised sleeve is as it was: hanging it is on its bone.
     let hung = run_on(|manifest| { arms(manifest); manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["foreShift"] = json!([0, -7]); }, json!([arm_step("rest", "wrist", 130.0, 340.0)])).0;
     assert_eq!(hung["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["foreShift"], json!([0, -7]));

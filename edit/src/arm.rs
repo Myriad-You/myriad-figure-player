@@ -238,13 +238,28 @@ fn measured_raised(model: &mut Map<String, Value>, was: &Joints, is: &Joints) {
     }
     let Some(widths) = model.get("radius").and_then(Value::as_array).map(Vec::len) else { return };
     let Some(shifts) = model.get_mut("foreShift").and_then(Value::as_array_mut) else { return };
+    // Its middle as drawn, from the elbow on: how far along the bone as it is now, and how far off it.
+    let along = |i: usize| 2.0 * ((widths / 2 + i) as f64 / widths.saturating_sub(1).max(1) as f64) - 1.0;
+    let drawn: Vec<(f64, f64)> = std::iter::once((0.0, 0.0))
+        .chain(shifts.iter().enumerate().map(|(i, shift)| (along(i) * cuff, shift.as_f64().unwrap_or(0.0) * flat(was))))
+        .map(|(share, off)| to.place(from.off(share, off)))
+        .map(|(off, share)| (share, off))
+        .collect();
     // (The elbow's own, the first, is none.)
     for (i, shift) in shifts.iter_mut().enumerate().skip(1) {
-        let Some(value) = shift.as_f64() else { continue };
-        let along = 2.0 * ((widths / 2 + i) as f64 / widths.saturating_sub(1).max(1) as f64) - 1.0;
-        let (off, _) = to.place(from.off(along * cuff, value * flat(was)));
-        *shift = number(off / flat(is));
+        *shift = number(off_at(&drawn, along(i) * ends) / flat(is));
     }
+}
+
+/// How far off `share` of the way is on the line through `points` (how far along, how far off), past its ends as at them.
+fn off_at(points: &[(f64, f64)], share: f64) -> f64 {
+    for pair in points.windows(2) {
+        let [(a, from), (b, to)] = [pair[0], pair[1]];
+        if share < b {
+            return if share <= a { from } else { from + (to - from) * ((share - a) / (b - a)) };
+        }
+    }
+    points.last().map_or(0.0, |&(_, off)| off)
 }
 
 /// The same of the hanging arm: a standing figure's cuff, and how far the drawn arm reaches either side of its bones.

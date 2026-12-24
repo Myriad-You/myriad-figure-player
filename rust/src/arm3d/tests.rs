@@ -853,6 +853,7 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     small.raised = super::model::Joints { shoulder: [30.0, 10.0, 0.0], elbow: [20.0, 40.0, 10.0], wrist: [35.0, 70.0, 20.0] };
     small.radius = small.radius.iter().map(|r| r / 6.0).collect();
     let mut off = small.clone();
+    off.raised.wrist[2] = 48.0;
     off.fore_shift = Some(SHIFT.iter().map(|s| s / 6.0).collect());
     for (name, still, small) in [("upper", false, &small), ("upperStill", true, &small), ("upperAside", false, &off), ("upperAsideStill", true, &off)] {
         let u = upper_arm_alone(&gesture, &portrait, &front, aw, ah, small, 1.3, &arm, still);
