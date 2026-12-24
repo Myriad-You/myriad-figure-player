@@ -755,6 +755,7 @@ Below, `w` and `h` are the owning layer's `w` and `h`, and `n` is the length of 
 | `cuff` | number | yes | along | Where the drawn sleeve ends on the raised forearm. Bare skin lies past it. |
 | `bare` | number | no | bone | Half the drawn bare forearm's width past the cuff. Absent when none shows. |
 | `bareShift` | number | yes | coordinate | How far the bare forearm's middle lies off the elbow–wrist line, across it on screen |
+| `foreShift` | number[] | no | exactly `n / 2` coordinates, the first 0 | How far the forearm's sleeve lies off the elbow–wrist line at each of `radius`'s places from the elbow to the cuff, across it on screen as `bareShift` is: the positive side is along (−dy, dx) of the elbow-to-wrist direction. It is worn so only raised, not hanging, and less as the forearm turns toward the viewer. Between two gestures it turns from one's to the other's, as `radius` does. Absent, the sleeve lies on that line. |
 | `restEnd` | number | yes | share | When raised, how far down the upper arm (shoulder 0, elbow 0.5) the portrait's own sleeve is worn |
 | `restBand` | [number, number] | no | 2 shares | A band of the portrait's sleeve (shoulder 0, elbow 0.5) that every gesture draws at the wrist instead. It is worn only while the arm hangs. |
 | `restReach` | array | yes | exactly `n` entries, each `null` or [length, length] | Hanging, how far the drawn arm reaches either side of the bone at the radius's places. The positive side is along (−dy, dx) of the bone direction. `null` where off the arm. |
@@ -1879,13 +1880,17 @@ player of 0.5.1 or before refuses a bust's pose that has them).
 (`{pos: f32, near, exact: number, toDrawn: number[6] or null}` or `null`), `rest` (`{corners: number[8], alpha}` or
 `null`), `also` (`null` or exactly 2 `{gesture, weight}`), and optionally `switching` (number: how far the arm still has
 to go from one gesture to the next, or on from an aim let go, 1 to 0; otherwise 0, also while it is raised from hanging
-or let down from a gesture it had come to, and while `aimArm` holds it).
+or let down from a gesture it had come to, and while `aimArm` holds it)
+and `foreShift` (number[], half as many as `radius`: how far off its bone the sleeve is worn, §5.3.6).
 
 **Optional fields.** `browOverHair` and `switching` are in every pose written since 0.5.0 and in none before it; both
 are version 2. Without `browOverHair` a pose is drawn with the brows showing as the live figure's do at that moment;
 without `switching` an arm is drawn as one that is there. When present each must be a finite number, or the pose is
 refused. A reader from before 0.5.0 ignores both. `switched` is in a pose of a package with switches alone, which no
 earlier reader draws; without it no layer is moved. When present it must have one finite number for each switch.
+`foreShift` is in a drawn arm of a package whose gestures have it alone; without it the sleeve is drawn on its bone.
+When present it must have one finite number for each of the sleeve's places from the elbow on. A reader from before it
+ignores it.
 
 The layers, `order`, collar and arms are those of the player's prepared figure. That is not the package's `layers`
 array one for one, because the player may split, drop or cut out layers. Their counts and lengths must match the

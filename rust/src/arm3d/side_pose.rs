@@ -83,8 +83,13 @@ impl Side {
         let (twist, ink) = (or_null("twist")?, or_null("ink")?);
         // (A bust's arm between gestures wears the sleeve of another of them.)
         let radius = self.gestures.iter().find_map(|g| list("radius", g.own.radius.len()))?;
+        let fore_shift = match it.get("foreShift") {
+            None => None,
+            Some(off) => Some(numbers(off, radius.len() / 2)?),
+        };
         let mut bound = (*g.bound).clone();
         (bound.shape.cuff, bound.shape.radius, bound.shape.rest_end, bound.ink) = (n("cuff")?, radius, n("restEnd")?, ink);
+        bound.shape.fore_shift = fore_shift;
         // (Its elbow's turn of its own: drawing the pose leaves hers where it was.)
         bound.elbow_twist = Arc::default();
         let point = |at: &Data| -> Option<V3> { numbers(at, 3)?.try_into().ok() };
@@ -159,7 +164,7 @@ fn taken(draw: &Draw) -> Data {
     let (bound, frame) = (&draw.bound, &draw.frame);
     let point = |p: &V3| Data::numbers(*p);
     let n = Data::Number;
-    Data::record([
+    let mut taken = Data::record([
         ("gesture", Data::Text(bound.gesture.clone())),
         ("twist", Data::or_null(draw.twist.map(n))),
         ("cuff", n(bound.shape.cuff)),
@@ -189,5 +194,10 @@ fn taken(draw: &Draw) -> Data {
             Data::or_null(frame.also.as_ref().map(|also| Data::List(also.iter().map(|(bound, weight)| Data::record([("gesture", Data::Text(bound.gesture.clone())), ("weight", n(*weight))])).collect()))),
         ),
         ("switching", n(frame.switching)),
-    ])
+    ]);
+    // (Only of a sleeve off its bone: any other's pose reads as it did.)
+    if let (Data::Record(taken), Some(shift)) = (&mut taken, &bound.shape.fore_shift) {
+        taken.insert("foreShift".to_owned(), Data::numbers(shift.iter().copied()));
+    }
+    taken
 }

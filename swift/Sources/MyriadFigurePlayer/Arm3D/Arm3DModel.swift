@@ -22,6 +22,7 @@ extension Arm3D {
         var cuff: Double
         var bare: Double?
         var bareShift: Double
+        var foreShift: [Double]?
         var restEnd: Double
         var restBand: P2?
         var restReach: [P2?]
@@ -45,7 +46,8 @@ extension Arm3D {
             guard let model = try? ArmModel(reading: value) else { return nil }
             let whole = model.hand.count == 21 && (model.restHand.map { $0.count == 21 } ?? true) && model.radius.count >= 4
                 && model.radius.count % 2 == 0 && model.restReach.count == model.radius.count && model.upper > 0 && model.fore > 0
-            return whole ? model : nil
+            let aside = model.foreShift.map { $0.count == model.radius.count / 2 && $0[0] == 0 } ?? true
+            return whole && aside ? model : nil
         }
 
         /// Every field as the reference writes it: one missing that must be there, or any of the wrong kind, reads as
@@ -66,6 +68,7 @@ extension Arm3D {
             cuff = try r.required("cuff", Reader.number)
             bare = try r.optional("bare", Reader.number)
             bareShift = try r.required("bareShift", Reader.number)
+            foreShift = try r.given("foreShift") { try Reader.list($0, Reader.number) }
             restEnd = try r.required("restEnd", Reader.number)
             restBand = try r.optional("restBand", Reader.pair)
             restReach = try r.required("restReach") { try Reader.list($0) { $0 == .null ? nil : try Reader.pair($0) } }
@@ -100,6 +103,8 @@ extension Arm3D {
             guard let v = fields[key], v != .null else { return nil }
             return try read(v)
         }
+        /// One that may be left out, but where the key is given is what it is: null is refused (format §2.6).
+        func given<T>(_ key: String, _ read: (JSONValue) throws -> T) throws -> T? { try fields[key].map(read) }
         static func number(_ v: JSONValue) throws -> Double {
             guard let n = v.finiteNumber else { throw Unread() }
             return n
@@ -146,6 +151,9 @@ extension Arm3D {
         var cuff: Double
         var bare: Double?
         var bareShift: Double
+        /// How far the forearm's sleeve lies off its bone at each of `radius`'s places from the elbow to the cuff, across
+        /// it on screen as `bareShift` is; none lies on it.
+        var foreShift: [Double]?
         var restEnd: Double
         var restBand: P2?
         var restReach: [P2?]
@@ -181,7 +189,7 @@ extension Arm3D {
             func place(_ h: [P2]) -> [P2] { h.map { P2($0.x + x, $0.y + y) } }
             return Shape(trialPixel: m.trialPixel, drawnRadius: m.drawnRadius, shortSleeve: m.shortSleeve, restFore: m.restFore, restCuff: m.restCuff,
                          cuffFrom: m.cuffFrom, upper: m.upper, fore: m.fore, radius: m.radius, cuff: m.cuff, bare: m.bare, bareShift: m.bareShift,
-                         restEnd: m.restEnd, restBand: m.restBand, restReach: m.restReach, fingers: m.fingers, fingerProfile: m.fingerProfile,
+                         foreShift: m.foreShift, restEnd: m.restEnd, restBand: m.restBand, restReach: m.restReach, fingers: m.fingers, fingerProfile: m.fingerProfile,
                          keyProfile: m.keyProfile.map { Optional($0) }, palmOutline: m.palmOutline, hiddenFingers: m.hiddenFingers, skin: m.skin,
                          shade: m.shade, line: m.line, rest: joints(m.rest), raised: joints(m.raised), hand: place(m.hand),
                          restHand: m.restHand.map(place))

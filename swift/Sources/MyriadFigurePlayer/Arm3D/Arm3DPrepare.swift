@@ -481,7 +481,8 @@ extension Arm3D {
             let k = (0.5 + 0.5 * t) * Double(r.count - 1)
             let j = Swift.min(r.count - 2, asIndex(k.rounded(.down)))
             let rr = 0.8 * (r[j] + (r[j + 1] - r[j]) * (k - Double(j)))
-            let d = hypot(x - ex - vx * t, y - ey - vy * t)
+            let aside = asideAt(model, k)
+            let d = hypot(x - ex - vx * t + fy / fl * aside, y - ey - vy * t - fx / fl * aside)
             return clamp((rr - d) * scale + 0.5, 0, 1) * 255
         }
         let bare = model.bare != nil
@@ -869,6 +870,14 @@ extension Arm3D {
     /// portrait draws in front of it.
     struct UpperArm: Sendable { var over: [UInt8], beside: [UInt8], fore: [UInt8]?, foreFront: [UInt8]? }
 
+    /// `asideAt`: how far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius`.
+    private static func asideAt(_ model: ArmModel, _ k: Double) -> Double {
+        guard let s = model.foreShift else { return 0 }
+        let x = fmax(k - Double(model.radius.count - s.count), 0)
+        let i = Swift.min(s.count - 2, Int(x.rounded(.down)))
+        return s[i] + (s[i + 1] - s[i]) * (x - Double(i))
+    }
+
     /// `arm3DUpperArmAlone`: the gesture as drawn about its upper arm and elbow alone.
     static func upperArmAlone(_ gesture: [UInt8], _ portrait: [UInt8], _ front: [UInt8], _ w: Int, _ h: Int, _ model: ArmModel,
                               _ scale: Double, _ portraitArm: [Double], still: Bool) -> UpperArm {
@@ -879,6 +888,7 @@ extension Arm3D {
         let s = P2(model.raised.shoulder.x, model.raised.shoulder.y)
         let e = P2(model.raised.elbow.x, model.raised.elbow.y)
         let wr = P2(model.raised.wrist.x, model.raised.wrist.y)
+        let fx = wr.x - e.x, fy = wr.y - e.y
         let r = model.radius
         let half = r.count >> 1
         let upperR = 1.25 * r[...half].reduce(-Double.infinity, fmax)
@@ -887,7 +897,12 @@ extension Arm3D {
         for p in 0..<(w * h) {
             let x = Double(p % w) / scale, y = Double(p / w) / scale
             let (_, upD) = along(x, y, s, e)
-            let (foreT, foreD) = along(x, y, e, wr)
+            var (foreT, foreD) = along(x, y, e, wr)
+            if model.foreShift != nil {
+                let place = (0.5 + 0.5 * fmin(foreT / fmax(model.cuff, 1e-6), 1)) * Double(r.count - 1)
+                let k = asideAt(model, place) / fmax(hypot(fx, fy), 1e-6)
+                foreD = hypot(x - e.x - fx * foreT + fy * k, y - e.y - fy * foreT - fx * k)
+            }
             let pastElbow = smoothstep(0.12, 0.25, foreT)
             let notFore = 1 - pastElbow * (1 - smoothstep(foreR * 0.9, foreR * 1.1, foreD))
             let keep = (1 - smoothstep(upperR * 0.9, upperR * 1.1, upD)) * notFore

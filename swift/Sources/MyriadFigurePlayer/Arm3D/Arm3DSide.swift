@@ -633,7 +633,7 @@ extension Arm3D {
                 let handTex = Tex(pixels: ownHand, width: pw, height: ph, mip: true)
                 let drawnTex = Tex(pixels: pixels, width: pw, height: ph, mip: true)
                 let drawnHand = raised.hand, drawnFore = (e: raised.e, w: raised.w)
-                let ownWear = Wear(radius: shape.radius, restEnd: shape.restEnd, ink: inkOf)
+                let ownWear = Wear(radius: shape.radius, foreShift: shape.foreShift, restEnd: shape.restEnd, ink: inkOf)
                 let cuff = shape.cuff
                 let shapeForBound = shape
                 let drawnPic = SIMD4(dx + src.x, dy + src.y, 1 / src.w, 1 / src.h)
@@ -1177,6 +1177,7 @@ extension Arm3D {
                 var parts = gestures[gi].bound.parts
                 if let c = cuff { parts.shape.cuff = c }
                 parts.shape.radius = wear.radius
+                parts.shape.foreShift = wear.foreShift
                 parts.shape.restEnd = wear.restEnd
                 parts.ink = wear.ink
                 gestures[gi].bound = Bound(parts)

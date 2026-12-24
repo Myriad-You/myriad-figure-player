@@ -148,6 +148,22 @@ fn radius_of(r: &[f64], d: &Shape, v: f64) -> f64 {
     (r[i] + (r[i + 1] - r[i]) * (x - i as f64)) * gathered
 }
 
+/// `sleeveAside`: how far the forearm's sleeve stands off its bone at `v` (elbow 0.5, cuff 1), across it on screen;
+/// hanging not at all, nor, as the forearm comes to point at the viewer, with no way across it to go by.
+pub(crate) fn sleeve_aside(d: &Shape, e: V3, w: V3, v: f64, rest: f64) -> V3 {
+    let Some(s) = d.fore_shift.as_ref().filter(|_| v > 0.5) else { return [0.0; 3] };
+    let fore = sub(w, e);
+    let seen = fore[0].hypot(fore[1]);
+    if seen < 1e-6 {
+        return [0.0; 3];
+    }
+    // (`radius`'s own places, the elbow half way between the last of the upper arm's and the first of the forearm's.)
+    let x = (v.clamp(0.0, 1.0) * (d.radius.len() - 1) as f64 - (d.radius.len() - s.len()) as f64).max(0.0);
+    let i = (s.len() - 2).min(x.floor() as usize);
+    let by = (s[i] + (s[i + 1] - s[i]) * (x - i as f64)) * (1.0 - rest) * (seen / len(fore).max(1e-6));
+    [-fore[1] / seen * by, fore[0] / seen * by, 0.0]
+}
+
 /// `sleeveEnd`: where the sleeve ends along the forearm (elbow 0, wrist 1).
 pub(crate) fn sleeve_end(d: &Shape, rest: f64) -> f64 {
     match d.rest_cuff {
@@ -367,7 +383,7 @@ pub(crate) fn sleeve_mesh(d: &Shape, p: &Pose, rest: f64, px: f64, near: Option<
         for i in 0..=half {
             let s = i as f64 / half as f64;
             let v = v0 + if v0 > 0.0 { forearm_row(d, s, sleeved) } else { s } * 0.5;
-            pts.push(lerp(a, b, s));
+            pts.push(if d.fore_shift.is_some() && v0 > 0.0 { add(lerp(a, b, s), sleeve_aside(d, p.e, p.w, v, rest)) } else { lerp(a, b, s) });
             let flare = match (&d.drawn_radius, d.short_sleeve) {
                 (Some(drawn), Some(_)) if v0 == 0.0 && !d.worn => SHORT_SLEEVE_FLARE * (1.0 - rest) * (1.0 - smoothstep(0.42, 0.5, v)) * (radius_of(drawn, d, v) - sleeve_radius(d, v)).max(0.0),
                 _ => 0.0,
@@ -594,13 +610,15 @@ fn wrist_fit(d: &Shape, p: &Pose, rest: f64) -> WristFit {
 
 /// `cuffFace`: the cuff's end, from its rim in to just round the wrist; its v past the sleeve's 1.
 fn cuff_face(d: &Shape, m: &mut Mesh, p: &Pose, rest: f64, rim: f64, outline: f64) {
-    let WristFit { h, size, cuff_at, cuff, bare, arm, fore, off, .. } = wrist_fit(d, p, rest);
-    let dir = norm(sub(cuff_at, p.e));
+    let WristFit { h, size, cuff_at: on_bone, cuff, bare, arm, fore, off, .. } = wrist_fit(d, p, rest);
+    let dir = norm(sub(on_bone, p.e));
+    // The end goes with the sleeve, the hole in it stays round the wrist.
+    let cuff_at = if d.fore_shift.is_some() { add(on_bone, sleeve_aside(d, p.e, p.w, 1.0, rest)) } else { on_bone };
     let r = if bare { arm } else { (size * WRIST * 1.15).min(cuff) };
     let thin = if bare { arm * 0.85 } else { r };
     let dh = norm(sub(h[9], h[0]));
     let across = norm(cross(norm(cross(sub(h[5], h[0]), sub(h[17], h[0]))), dh));
-    let c = if bare { add(cuff_at, off) } else { add(h[0], mul(fore, dot(sub(cuff_at, h[0]), fore))) };
+    let c = if bare { add(on_bone, off) } else { add(h[0], mul(fore, dot(sub(on_bone, h[0]), fore))) };
     let c = sub(c, mul(dir, dot(sub(c, cuff_at), dir)));
     let hole_a = (rim * 0.97).min(r * 0.9);
     let hole_b = (rim * 0.97).min(thin * 0.9);
@@ -667,10 +685,12 @@ pub(crate) fn wrist_mesh_as(d: &Shape, p: &Pose, rest: f64, bare: bool) -> Mesh 
     let across = norm(cross(n, dh));
     let palm = size * 0.075;
     let aside = if d.rest_fore.is_none() { [0.0; 3] } else { sub(sub(h[0], p.e), mul(fore, dot(sub(h[0], p.e), fore))) };
+    // What of it is inside a sleeve standing off its bone goes with the sleeve, else it would come out through its side.
+    let held = sleeve_aside(d, p.e, p.w, 1.0, rest);
     let skin_to = d.rest_fore.is_some() && d.rest_cuff.is_none();
     let pts: Vec<V3> = if bare {
         vec![
-            add(if bare_from_elbow(d) { p.e } else { sub(cuff_at, mul(fore, size * 0.5)) }, off),
+            if bare_from_elbow(d) { add(p.e, off) } else { add(sub(cuff_at, mul(fore, size * 0.5)), if d.fore_shift.is_some() { held } else { off }) },
             add(cuff_at, off),
             add(lerp(cuff_at, h[0], 0.5), mul(off, 0.6)),
             h[0],
@@ -679,8 +699,8 @@ pub(crate) fn wrist_mesh_as(d: &Shape, p: &Pose, rest: f64, bare: bool) -> Mesh 
         ]
     } else {
         vec![
-            sub(sub(h[0], mul(fore, size * if skin_to { 0.15 } else { 0.9 })), aside),
-            sub(sub(h[0], mul(fore, size * if skin_to { 0.06 } else { 0.3 })), mul(aside, 0.7)),
+            add(sub(sub(h[0], mul(fore, size * if skin_to { 0.15 } else { 0.9 })), aside), held),
+            add(sub(sub(h[0], mul(fore, size * if skin_to { 0.06 } else { 0.3 })), mul(aside, 0.7)), mul(held, 0.7)),
             h[0],
             add(h[0], mul(dh, size * 0.12)),
             add(h[0], mul(dh, size * 0.2)),

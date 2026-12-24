@@ -480,6 +480,15 @@ function around(p: number, r: number, w: number, h: number, take: (q: number) =>
   }
 }
 
+/** How far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius` (`Anime25DArmModel.foreShift`). */
+function asideAt(model: Anime25DArmModel, k: number): number {
+  const S = model.foreShift
+  if (!S) return 0
+  const x = Math.max(0, k - (model.radius.length - S.length))
+  const i = Math.min(S.length - 2, Math.floor(x))
+  return S[i] + (S[i + 1] - S[i]) * (x - i)
+}
+
 /** `splitArm3DLayer` a band of rows at a time: it yields after each. */
 export function* splitArm3DLayerSteps(
   layer: { pixels: Uint8ClampedArray; width: number; height: number },
@@ -517,11 +526,12 @@ export function* splitArm3DLayerSteps(
     const k = (0.5 + 0.5 * t) * (R.length - 1)
     const j = Math.min(R.length - 2, Math.floor(k))
     const r = 0.8 * (R[j] + (R[j + 1] - R[j]) * (k - j))
-    const d = Math.hypot(x - ex - vx * t, y - ey - vy * t)
+    const aside = asideAt(model, k)
+    const d = Math.hypot(x - ex - vx * t + fy / fl * aside, y - ey - vy * t - fx / fl * aside)
     return Math.max(0, Math.min(1, (r - d) * scale + 0.5)) * 255
   }
   // Past this far from the core's bone (its widest, and the half pixel its edge is softened by) there is none of it.
-  const coreOut = 0.8 * Math.max(...R.map(Math.abs)) + 1 / scale
+  const coreOut = 0.8 * Math.max(...R.map(Math.abs)) + 1 / scale + Math.max(0, ...(model.foreShift ?? []).map(Math.abs))
   const coreX0 = Math.min(ex, cuffX) - coreOut
   const coreX1 = Math.max(ex, cuffX) + coreOut
   const coreY0 = Math.min(ey, cuffY) - coreOut
@@ -974,17 +984,19 @@ export function arm3DUpperArmAlone(gesture: Uint8ClampedArray, portrait: Uint8Cl
   const foreR = 1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half)
   // Out to its widest (a sleeve's mouth), not only its mean: the modelled one is as wide there.
   const foreWide = Math.max(foreR, 1.1 * Math.max(...R.slice(half)))
-  const along = (x: number, y: number, a: readonly number[], b: readonly number[]) => {
+  const along = (x: number, y: number, a: readonly number[], b: readonly number[], off?: (t: number) => number) => {
     const dx = b[0] - a[0]
     const dy = b[1] - a[1]
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-6, dx * dx + dy * dy)))
-    return { t, d: Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) }
+    const k = off ? off(t) / Math.max(1e-6, Math.hypot(dx, dy)) : 0
+    return { t, d: Math.hypot(x - a[0] - dx * t + dy * k, y - a[1] - dy * t - dx * k) }
   }
+  const aside = model.foreShift ? (t: number) => asideAt(model, (0.5 + 0.5 * Math.min(1, t / Math.max(1e-6, model.cuff))) * (R.length - 1)) : undefined
   for (let p = 0; p < w * h; p += 1) {
     const x = (p % w) / scale
     const y = Math.floor(p / w) / scale
     const up = along(x, y, s, e)
-    const forearm = along(x, y, e, wr)
+    const forearm = along(x, y, e, wr, aside)
     const pastElbow = smoothstep(0.12, 0.25, forearm.t)
     const notFore = 1 - pastElbow * (1 - smoothstep(foreR * 0.9, foreR * 1.1, forearm.d))
     const keep = (1 - smoothstep(upperR * 0.9, upperR * 1.1, up.d)) * notFore

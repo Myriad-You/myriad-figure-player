@@ -101,6 +101,23 @@ test('how the brows show and how far an arm has to go are taken as they are draw
   for (const other of [Number.NaN, null, 'x']) assert.equal(poseFits(raised, '1-key', said(other)), false)
 })
 
+test('a sleeve off its bone is taken and drawn so, and a pose that does not say has it on its bone', () => {
+  const shape = { cuff: 1, radius: [4, 3, 2, 1], foreShift: [0, -5], restEnd: 1, hand: [] }
+  const wave = { gesture: 'wave', layer: {}, own: { radius: shape.radius }, bound: { shape } }
+  const arm = { gestures: [wave], cloths: [], carried: { upper: [], lower: [] }, front: [] }
+  const raised = { ...figure, armVariants: { modelledArms: () => [{ side: 'L', arm, canvas: { width: 10, height: 10 } }] } } as unknown as PoseFigure
+  const frame = { pose: { s: [0, 0, 0], e: [0, 0, 0], w: [0, 0, 0], hand: [] }, presence: 1, handRest: 0, hanging: 0, restNear: 0, unlined: 0, foot: [], sides: [0, 0] }
+  const taken = capturePose(raised, { layers: [], renderFrame: pose(POSE_VERSION).frame, sticker: null, arms: [{ side: 'L', now: { bound: wave.bound, frame }, leaving: null, cloths: [] }] } as never, { key: '0-key', time: 0, driver: IDENTITY_DRIVER, mouth: null })
+  const said = (foreShift: unknown) => ({ ...taken, arms: [{ ...taken.arms[0]!, now: { ...taken.arms[0]!.now!, foreShift } }] }) as unknown as Anime25DPose
+  const drawn = (it: Anime25DPose) => poseFrame(raised, it).arms[0]!.now!.bound.shape.foreShift
+  assert.deepEqual(taken.arms[0]!.now!.foreShift, [0, -5])
+  // As it was taken, whatever the live arm wears since.
+  shape.foreShift = [0, 9]
+  assert.deepEqual([poseFits(raised, '0-key', taken), drawn(taken)], [true, [0, -5]])
+  assert.deepEqual([poseFits(raised, '0-key', said(undefined)), drawn(said(undefined))], [true, undefined])
+  for (const other of [null, [0], [0, Number.NaN], [0, 1, 2], 'x']) assert.equal(poseFits(raised, '0-key', said(other)), false)
+})
+
 test('a pose keeps how far the figure\'s switches had moved, and none for a figure without', () => {
   const drawing = { version: 1 as const, switches: [{ layers: ['bow'], axis: 'headYaw' as const, past: 0.4, back: 0.3, under: 'hair' }] }
   const layer = (name: string) => ({ source: { name, role: name }, layerTransform: new Float32Array(9), frameOpacity: 1, deformed: null, rest: null, vertexBuffer: null })

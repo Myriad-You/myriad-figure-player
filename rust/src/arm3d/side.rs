@@ -694,7 +694,7 @@ impl Side {
             let drawn_tex = Tex::new(pixels.clone(), pw, ph, true);
             let drawn_hand = raised.hand.clone();
             let drawn_fore = [raised.e, raised.w];
-            let own_wear = Wear { radius: shape.radius.clone(), rest_end: shape.rest_end, ink: ink_of };
+            let own_wear = Wear { radius: shape.radius.clone(), fore_shift: shape.fore_shift.clone(), rest_end: shape.rest_end, ink: ink_of };
             let cuff = shape.cuff;
             let shape_for_bound = shape.clone();
             let made = move |sleeve: Tex, lifted: Option<Tex>, wrist_tone: [f64; 3], elbow: Option<Tex>| -> (Bound, Gesture) {
@@ -1365,6 +1365,7 @@ impl Side {
                 bound.shape.cuff = c;
             }
             bound.shape.radius = wear.radius;
+            bound.shape.fore_shift = wear.fore_shift;
             bound.shape.rest_end = wear.rest_end;
             bound.ink = Some(wear.ink);
             self.gestures[gi].bound = Arc::new(bound);

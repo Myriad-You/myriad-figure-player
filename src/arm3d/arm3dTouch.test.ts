@@ -21,6 +21,17 @@ test('a raised arm is touched along its bones, as thick as it is there', () => {
   assert.equal(at(40, 215), 'fore')
 })
 
+test('a forearm whose sleeve lies off its bone is touched where the sleeve is, less as it hangs', () => {
+  // The forearm goes up to the right: its positive side is down and to the right of it.
+  const off = (x: number, y: number, rest?: number) => arm3DTouched({ ...shape, foreShift: [0, 30] }, pose, x, y, rest)
+  assert.equal(at(100, 150), null)
+  assert.equal(off(100, 150), 'fore')
+  assert.equal(at(64, 150), 'fore')
+  assert.equal(off(64, 150), null)
+  assert.equal(off(100, 150, 1), null)
+  assert.equal(off(64, 150, 1), 'fore')
+})
+
 test('a raised hand is touched on its palm and its fingers, not between them', () => {
   assert.equal(at(100, 80), 'fore')
   assert.equal(at(88, 25), 'fore')

@@ -690,7 +690,7 @@ export class Arm3DSide {
       }
       kept.hand = kept.drawn = kept.full = undefined
       // The body the portrait's arm leaves bare: drawn in the arm's place.
-      this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, held: this.heldOff(layer, shape, motion), own: { radius: [...shape.radius], restEnd: shape.restEnd, ink } })
+      this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, held: this.heldOff(layer, shape, motion), own: { radius: [...shape.radius], ...(shape.foreShift ? { foreShift: [...shape.foreShift] } : {}), restEnd: shape.restEnd, ink } })
       }
       if (standing) {
         waiting.push({ lead: layer === lead, shape, px, tone, passes, made, drop })
@@ -1217,7 +1217,7 @@ export class Arm3DSide {
     if (!g || !now) return null
     const { pose, foot, sides, hanging } = now.frame
     if (hanging > 0.5) return { hanging: true, on: null, upper: false, crossed: false }
-    const part = arm3DInPicture(foot, sides, x, y) ? arm3DTouched(g.bound.shape, pose, x, y) : null
+    const part = arm3DInPicture(foot, sides, x, y) ? arm3DTouched(g.bound.shape, pose, x, y, hanging) : null
     return { hanging: false, on: part && g.layer, upper: part === 'upper', crossed: part === 'fore' && arm3DFolded(pose) }
   }
 
@@ -1244,7 +1244,7 @@ export class Arm3DSide {
       const wears = this.gestures.map((it) => it.own)
       const shown = Math.max(0, this.gestures.indexOf(this.shown ?? g))
       const wear = arm3DMixedWear(wears, this.wear, shown, lead, hung)
-      Object.assign(g.bound.shape, { radius: wear.radius, restEnd: wear.restEnd })
+      Object.assign(g.bound.shape, { radius: wear.radius, foreShift: wear.foreShift, restEnd: wear.restEnd })
       g.bound.ink = wear.ink
       const drawn = arm3DWearDrawn(this.wear, this.gestures.indexOf(g), lead, hung)
       also = [{ bound: (drawn.other ? this.gestures[drawn.other[0]] : g).bound, weight: drawn.other ? drawn.other[1] : 0 }, { bound: (this.rests ?? g).bound, weight: drawn.lead }]

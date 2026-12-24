@@ -31,6 +31,7 @@ extension Arm3D {
         var restCuff: (cuff: Double, from: Double)?
         var bare: Double?
         var bareShift: Double
+        var foreShift: [Double]?
         var restEnd: Double
         var restBand: P2?
         var restReach: [P2?]
@@ -45,7 +46,7 @@ extension Arm3D {
         static func == (a: Look, b: Look) -> Bool {
             a.radius == b.radius && a.drawnRadius == b.drawnRadius && a.shortSleeve == b.shortSleeve && a.cuff == b.cuff
                 && a.restCuff?.cuff == b.restCuff?.cuff && a.restCuff?.from == b.restCuff?.from && a.bare == b.bare
-                && a.bareShift == b.bareShift && a.restEnd == b.restEnd && a.restBand == b.restBand && a.restReach == b.restReach
+                && a.bareShift == b.bareShift && a.foreShift == b.foreShift && a.restEnd == b.restEnd && a.restBand == b.restBand && a.restReach == b.restReach
                 && a.fingers == b.fingers && a.fingerProfile == b.fingerProfile && a.keyProfile == b.keyProfile
                 && a.palmOutline == b.palmOutline && a.hiddenFingers == b.hiddenFingers && a.skin == b.skin && a.shade == b.shade && a.line == b.line
         }
@@ -84,7 +85,7 @@ extension Arm3D {
         }
         let look = Look(radius: first.radius, drawnRadius: first.drawnRadius, shortSleeve: first.shortSleeve, cuff: first.cuff,
                         restCuff: first.restCuff.flatMap { c in first.cuffFrom.map { (c, $0) } }, bare: first.bare, bareShift: first.bareShift,
-                        restEnd: first.restEnd, restBand: first.restBand, restReach: first.restReach, fingers: fingers, fingerProfile: fingerProfile,
+                        foreShift: first.foreShift, restEnd: first.restEnd, restBand: first.restBand, restReach: first.restReach, fingers: fingers, fingerProfile: fingerProfile,
                         keyProfile: keyProfile, palmOutline: first.palmOutline, hiddenFingers: hiddenFingers, skin: first.skin, shade: first.shade,
                         line: first.line)
         return (lead, look, bust)
@@ -101,14 +102,14 @@ extension Arm3D {
         var s = shape
         s.radius = look.radius; s.drawnRadius = look.drawnRadius; s.shortSleeve = look.shortSleeve; s.cuff = look.cuff
         s.restCuff = look.restCuff?.cuff; s.cuffFrom = look.restCuff?.from
-        s.bare = look.bare; s.bareShift = look.bareShift; s.restEnd = look.restEnd; s.restBand = look.restBand; s.restReach = look.restReach
+        s.bare = look.bare; s.bareShift = look.bareShift; s.foreShift = look.foreShift; s.restEnd = look.restEnd; s.restBand = look.restBand; s.restReach = look.restReach
         s.fingers = look.fingers; s.fingerProfile = look.fingerProfile; s.keyProfile = look.keyProfile; s.palmOutline = look.palmOutline
         s.hiddenFingers = look.hiddenFingers; s.skin = look.skin; s.shade = look.shade; s.line = look.line
         return s
     }
 
     /// `Arm3DWear`: what of a bust's sleeve turns from one gesture's into another's on the way.
-    struct Wear: Equatable, Sendable { var radius: [Double], restEnd: Double, ink: Double }
+    struct Wear: Equatable, Sendable { var radius: [Double], foreShift: [Double]?, restEnd: Double, ink: Double }
 
     /// `arm3DTurnWear`: shares a step on toward being all `to`'s, the others giving way in the shares they had.
     static func turnWear(_ shares: [Double], to: Int, step: Double) -> [Double] {
@@ -124,20 +125,28 @@ extension Arm3D {
         let main = wears[of]
         func fits(_ w: Wear?) -> Bool { w.map { $0.radius.count == main.radius.count } ?? false }
         var sum = 0.0
-        var mixed = Wear(radius: Array(repeating: 0, count: main.radius.count), restEnd: 0, ink: 0)
+        // (None of them off its bone, none given: the sleeve stands as it always did.)
+        let off = wears.contains { fits($0) && $0.foreShift != nil }
+        var aside = [Double](repeating: 0, count: main.radius.count / 2)
+        var mixed = Wear(radius: Array(repeating: 0, count: main.radius.count), foreShift: nil, restEnd: 0, ink: 0)
         for (i, w) in wears.enumerated() {
             let share = fits(w) ? Swift.max(i < shares.count ? shares[i] : 0, 0) : 0
             if share <= 0 { continue }
             sum += share
             for (k, r) in w.radius.enumerated() { mixed.radius[k] += r * share }
+            if let shift = w.foreShift { for (k, s) in shift.enumerated() { aside[k] += s * share } }
             mixed.restEnd += w.restEnd * share
             mixed.ink += w.ink * share
         }
-        let own = sum > 0 ? Wear(radius: mixed.radius.map { $0 / sum }, restEnd: mixed.restEnd / sum, ink: mixed.ink / sum) : main
+        let own = sum > 0 ? Wear(radius: mixed.radius.map { $0 / sum }, foreShift: off ? aside.map { $0 / sum } : nil, restEnd: mixed.restEnd / sum, ink: mixed.ink / sum) : main
         let h = fits(lead < wears.count ? wears[lead] : nil) ? clamp(hung, 0, 1) : 0
         if h <= 0 { return own }
         let to = wears[lead]
-        return Wear(radius: zip(own.radius, to.radius).map { r, t in r + (t - r) * h }, restEnd: own.restEnd + (to.restEnd - own.restEnd) * h,
+        let shift: [Double]? = !off ? nil : aside.indices.map { k in
+            let from = own.foreShift?[k] ?? 0, until = to.foreShift?[k] ?? 0
+            return from + (until - from) * h
+        }
+        return Wear(radius: zip(own.radius, to.radius).map { r, t in r + (t - r) * h }, foreShift: shift, restEnd: own.restEnd + (to.restEnd - own.restEnd) * h,
                     ink: own.ink + (to.ink - own.ink) * h)
     }
 

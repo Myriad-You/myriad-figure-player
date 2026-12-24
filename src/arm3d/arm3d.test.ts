@@ -1155,6 +1155,17 @@ test('a bust\'s sleeve is its gestures\' by their shares, the leading one\'s han
   assert.deepEqual(arm3DMixedWear([chin, { radius: [1, 2], restEnd: 0, ink: 0 }], [0.5, 0.5], 0, 1, 1), chin)
 })
 
+test('a bust\'s sleeve off its bone turns onto another gesture\'s as its widths do, one that has none lying on it', () => {
+  const chest = { radius: [20, 20, 10, 10], foreShift: [0, -8], restEnd: 0.6, ink: 0.8 }
+  const wave = { radius: [40, 40, 40, 40], restEnd: 1, ink: 0.6 }
+  assert.deepEqual(arm3DMixedWear([chest, wave], [1, 0], 0, 1, 0).foreShift, [0, -8])
+  assert.deepEqual(arm3DMixedWear([chest, wave], [0.25, 0.75], 1, 1, 0).foreShift, [0, -2])
+  assert.deepEqual(arm3DMixedWear([chest, wave], [1, 0], 0, 1, 0.5).foreShift, [0, -4])
+  assert.deepEqual(arm3DMixedWear([chest, wave], [0, 1], 1, 0, 1).foreShift, [0, -8])
+  // None of them off its bone, nothing is said of it.
+  assert.ok(!('foreShift' in arm3DMixedWear([wave, { ...wave, ink: 0 }], [0.5, 0.5], 0, 1, 0.5)))
+})
+
 test('a bust\'s sleeve turns to another gesture\'s step by step, with no jump when turned again on the way', () => {
   let shares = [1, 0, 0]
   shares = arm3DTurnWear(shares, 1, 0.25)

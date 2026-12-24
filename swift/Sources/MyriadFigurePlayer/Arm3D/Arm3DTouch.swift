@@ -33,7 +33,7 @@ extension Arm3D {
                 for id in touch.portrait { opacity[id] = 1 }
                 continue
             }
-            let part = inPicture(foot: draw.frame.foot, sides: draw.frame.sides, p) ? touched(draw.bound.shape, draw.frame.pose, at: p) : nil
+            let part = inPicture(foot: draw.frame.foot, sides: draw.frame.sides, p) ? touched(draw.bound.shape, draw.frame.pose, at: p, rest: draw.frame.hanging) : nil
             up.append((part.map { _ in touch.on }, [part == .upper ? draw.front : [], draw.carried.lower, part == .fore && folded(draw.frame.pose) ? [] : draw.carried.upper]))
         }
         return (opacity, up)
@@ -46,8 +46,8 @@ extension Arm3D {
         return (hypot(p.x - a.x - ux * along, p.y - a.y - uy * along), along)
     }
 
-    /// `arm3DTouched`: what of the arm of `shape` at `pose` is at `p` of the canvas; none for none.
-    static func touched(_ shape: Shape, _ pose: Pose, at p: P2) -> Part? {
+    /// `arm3DTouched`: what of the arm of `shape` at `pose` (`rest`, how much of it hangs) is at `p` of the canvas; none for none.
+    static func touched(_ shape: Shape, _ pose: Pose, at p: P2, rest: Double) -> Part? {
         let radius = shape.radius, last = radius.count - 1, hand = pose.hand
         // The sleeve's radius at `v` (the shoulder 0, the elbow 0.5, its end 1).
         func sleeve(_ v: Double) -> Double {
@@ -55,8 +55,13 @@ extension Arm3D {
             return radius[i] + (radius[i + 1] - radius[i]) * (at - Double(i))
         }
         let palm = hypot(hypot(hand[9].x - hand[0].x, hand[9].y - hand[0].y), hand[9].z - hand[0].z)
-        let fore = toLine(p, pose.e, pose.w)
-        if fore.far <= (fore.along <= shape.cuff ? sleeve(0.5 + 0.5 * fore.along / Swift.max(1e-6, shape.cuff)) : Swift.min(palm * wristWidth, radius[last])) { return .fore }
+        var fore = toLine(p, pose.e, pose.w)
+        let down = 0.5 + 0.5 * fore.along / Swift.max(1e-6, shape.cuff)
+        if shape.foreShift != nil && fore.along <= shape.cuff {
+            let aside = sleeveAside(shape, pose.e, pose.w, down, rest)
+            fore.far = toLine(P2(p.x - aside.x, p.y - aside.y), pose.e, pose.w).far
+        }
+        if fore.far <= (fore.along <= shape.cuff ? sleeve(down) : Swift.min(palm * wristWidth, radius[last])) { return .fore }
         if fingers.contains(where: { chain in zip(chain, chain.dropFirst()).contains { toLine(p, hand[$0], hand[$1]).far <= palm * fingerWidth } }) { return .fore }
         var inside = false
         for i in palmRing.indices {

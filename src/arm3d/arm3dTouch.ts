@@ -3,6 +3,7 @@
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import { ARM3D_WRIST } from './arm3dHandMesh'
+import { sleeveAside } from './arm3dMesh'
 
 /** The hand's bones by its points: the thumb from the wrist, the fingers from their roots. */
 const FINGERS = [[0, 1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]] as const
@@ -20,8 +21,8 @@ function toLine(x: number, y: number, a: V3, b: V3): [distance: number, along: n
   return [Math.hypot(x - a[0] - ux * along, y - a[1] - uy * along), along]
 }
 
-/** What of the arm of `shape` at `pose` is at (`x`, `y`) of the canvas: its forearm or hand, or its upper arm alone; null for none. */
-export function arm3DTouched(shape: Pick<Arm3DShape, 'radius' | 'cuff'>, { s, e, w, hand }: Arm3DPose, x: number, y: number): 'fore' | 'upper' | null {
+/** What of the arm of `shape` at `pose` (`rest`, how much of it hangs) is at (`x`, `y`) of the canvas: its forearm or hand, or its upper arm alone; null for none. */
+export function arm3DTouched(shape: Pick<Arm3DShape, 'radius' | 'cuff' | 'foreShift'>, { s, e, w, hand }: Arm3DPose, x: number, y: number, rest = 0): 'fore' | 'upper' | null {
   const { radius, cuff } = shape
   const last = radius.length - 1
   // The sleeve's radius at `v` (the shoulder 0, the elbow 0.5, its end 1).
@@ -31,8 +32,14 @@ export function arm3DTouched(shape: Pick<Arm3DShape, 'radius' | 'cuff'>, { s, e,
     return radius[i] + (radius[i + 1] - radius[i]) * (at - i)
   }
   const palm = Math.hypot(hand[9][0] - hand[0][0], hand[9][1] - hand[0][1], hand[9][2] - hand[0][2])
-  const [fromFore, on] = toLine(x, y, e, w)
-  if (fromFore <= (on <= cuff ? sleeve(0.5 + 0.5 * on / Math.max(1e-6, cuff)) : Math.min(palm * ARM3D_WRIST, radius[last]))) return 'fore'
+  const [fromBone, on] = toLine(x, y, e, w)
+  const down = 0.5 + 0.5 * on / Math.max(1e-6, cuff)
+  let fromFore = fromBone
+  if (shape.foreShift && on <= cuff) {
+    const [ax, ay] = sleeveAside(shape, { e, w }, down, rest)
+    fromFore = toLine(x - ax, y - ay, e, w)[0]
+  }
+  if (fromFore <= (on <= cuff ? sleeve(down) : Math.min(palm * ARM3D_WRIST, radius[last]))) return 'fore'
   if (FINGERS.some(chain => chain.slice(1).some((k, i) => toLine(x, y, hand[chain[i]], hand[k])[0] <= palm * FINGER))) return 'fore'
   let inside = false
   for (let i = 0, j = PALM.length - 1; i < PALM.length; j = i++) {
@@ -42,8 +49,8 @@ export function arm3DTouched(shape: Pick<Arm3DShape, 'radius' | 'cuff'>, { s, e,
     if (a[1] > y !== b[1] > y && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside
   }
   if (inside) return 'fore'
-  const [fromUpper, down] = toLine(x, y, s, e)
-  return fromUpper <= sleeve(down * 0.5) ? 'upper' : null
+  const [fromUpper, along] = toLine(x, y, s, e)
+  return fromUpper <= sleeve(along * 0.5) ? 'upper' : null
 }
 
 /** Whether (`x`, `y`) is within the picture an arm is cut by: above its foot (left to right), between its sides (`Arm3DFrame`). */

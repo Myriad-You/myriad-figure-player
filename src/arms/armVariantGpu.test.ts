@@ -1393,6 +1393,48 @@ test('a wrist\'s place in its gesture\'s picture found anew is where it was boun
   }
 })
 
+test('a bust\'s sleeve off its bone goes over into the next gesture\'s smoothly, and hangs as the leading one has it', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    const shifts: Record<string, number[]> = { wave: Array.from({ length: 12 }, (_, i) => i * 0.2), point: Array.from({ length: 12 }, (_, i) => 0 - i) }
+    const { binding } = outfit({ L: ['wave', 'point'], R: ['wave'] }, (layers) => {
+      for (const { source } of layers) {
+        const model = source.side === 'L' ? source.armVariant?.model : undefined
+        if (model) model.foreShift = shifts[source.armVariant!.gesture]
+      }
+    })
+    presenter.adopt(binding)
+    let t = 0
+    const worn = (side: 'L' | 'R') => presenter.drawnArms().find(it => it.side === side)!.now!.bound.shape.foreShift
+    const run = (frames: number, each: () => void = () => {}) => {
+      for (let i = 0; i < frames; i++) {
+        frame(t += 1 / 60)
+        each()
+      }
+    }
+    presenter.request('L', 'point')
+    presenter.request('R', 'wave')
+    run(150)
+    assert.deepEqual(worn('L'), shifts.point)
+    // A model that says nothing of it, on the other side, is given nothing.
+    assert.equal(worn('R'), undefined)
+    let was = worn('L')![11]
+    const seen: number[] = []
+    presenter.request('L', 'wave')
+    run(150, () => {
+      const now = worn('L')![11]
+      assert.ok(now >= was - 1e-9 && now - was < 1, `${was} to ${now} in a frame`)
+      if (now !== was) seen.push(now)
+      was = now
+    })
+    assert.ok(seen.length > 10, `it turned over ${seen.length} frames`)
+    assert.ok(Math.abs(was - shifts.wave[11]) < 1e-9)
+  }
+  finally {
+    done()
+  }
+})
+
 test('a modelled arm is touched where it is: hanging as the portrait\'s own arm, up on its bones, under what lies on it', () => {
   const { presenter, outfit, frame, done } = setUp()
   try {

@@ -544,7 +544,8 @@ pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: 
         let k = (0.5 + 0.5 * t) * (r.len() - 1) as f64;
         let j = (r.len() - 2).min(k.floor() as usize);
         let rr = 0.8 * (r[j] + (r[j + 1] - r[j]) * (k - j as f64));
-        let d = (x - ex - vx * t).hypot(y - ey - vy * t);
+        let aside = aside_at(model, k);
+        let d = (x - ex - vx * t + fy / fl * aside).hypot(y - ey - vy * t - fx / fl * aside);
         ((rr - d) * scale + 0.5).clamp(0.0, 1.0) * 255.0
     };
     let bare = model.bare.is_some();
@@ -976,6 +977,14 @@ pub(crate) struct UpperArm {
     pub(crate) fore_front: Option<Vec<u8>>,
 }
 
+/// `asideAt`: how far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius`.
+fn aside_at(model: &ArmModel, k: f64) -> f64 {
+    let Some(s) = &model.fore_shift else { return 0.0 };
+    let x = (k - (model.radius.len() - s.len()) as f64).max(0.0);
+    let i = (s.len() - 2).min(x.floor() as usize);
+    s[i] + (s[i + 1] - s[i]) * (x - i as f64)
+}
+
 /// `arm3DUpperArmAlone`: the gesture as drawn about its upper arm and elbow alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn upper_arm_alone(gesture: &[u8], portrait: &[u8], front: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait_arm: &[f64], still: bool) -> UpperArm {
@@ -989,15 +998,16 @@ pub(crate) fn upper_arm_alone(gesture: &[u8], portrait: &[u8], front: &[u8], w: 
     let upper_r = 1.25 * r[..=half].iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let fore_r = 1.1 * r[half..].iter().sum::<f64>() / (r.len() - half) as f64;
     let fore_wide = fore_r.max(1.1 * r[half..].iter().copied().fold(f64::NEG_INFINITY, f64::max));
-    let along = |x: f64, y: f64, a: [f64; 3], b: [f64; 3]| {
+    let along = |x: f64, y: f64, a: [f64; 3], b: [f64; 3], off: bool| {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
-        (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t))
+        let k = if off { aside_at(model, (0.5 + 0.5 * (t / model.cuff.max(1e-6)).min(1.0)) * (r.len() - 1) as f64) / dx.hypot(dy).max(1e-6) } else { 0.0 };
+        (t, (x - a[0] - dx * t + dy * k).hypot(y - a[1] - dy * t - dx * k))
     };
     for p in 0..w * h {
         let (x, y) = ((p % w) as f64 / scale, (p / w) as f64 / scale);
-        let (_, up_d) = along(x, y, s, e);
-        let (fore_t, fore_d) = along(x, y, e, wr);
+        let (_, up_d) = along(x, y, s, e, false);
+        let (fore_t, fore_d) = along(x, y, e, wr, true);
         let past_elbow = smoothstep(0.12, 0.25, fore_t);
         let not_fore = 1.0 - past_elbow * (1.0 - smoothstep(fore_r * 0.9, fore_r * 1.1, fore_d));
         let keep = (1.0 - smoothstep(upper_r * 0.9, upper_r * 1.1, up_d)) * not_fore;

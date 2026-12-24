@@ -40,6 +40,23 @@ function sleeveRadius(d: Arm3DShape, v: number): number {
   return (R[i] + (R[i + 1] - R[i]) * (x - i)) * (d.restCuff === undefined && d.restFore === undefined ? 1 - 0.32 * Math.max(0, (v - 0.94) / 0.06) : 1)
 }
 
+/**
+ * How far the forearm's sleeve stands off its bone at v (elbow 0.5, cuff 1), across it on screen; hanging not at
+ * all (`reachOut` has it there), nor, as the forearm comes to point at the viewer, with no way across it to go by.
+ */
+export function sleeveAside(d: Pick<Arm3DShape, 'radius' | 'foreShift'>, p: Pick<Arm3DPose, 'e' | 'w'>, v: number, rest: number): V3 {
+  const S = d.foreShift
+  if (!S || v <= 0.5) return [0, 0, 0]
+  const fore = sub(p.w, p.e)
+  const seen = Math.hypot(fore[0], fore[1])
+  if (seen < 1e-6) return [0, 0, 0]
+  // (`radius`'s own places, the elbow half way between the last of the upper arm's and the first of the forearm's.)
+  const x = Math.max(0, Math.min(1, v) * (d.radius.length - 1) - (d.radius.length - S.length))
+  const i = Math.min(S.length - 2, Math.floor(x))
+  const by = (S[i] + (S[i + 1] - S[i]) * (x - i)) * (1 - rest) * (seen / Math.max(1e-6, len(fore)))
+  return [-fore[1] / seen * by, fore[0] / seen * by, 0]
+}
+
 /** Where the sleeve ends along the forearm (elbow 0, wrist 1): hanging (`rest` 1), where the portrait draws it end. */
 function sleeveEnd(d: Arm3DShape, rest: number): number {
   // A standing figure's forearm drawn bare is its own skin to the wrist, and what it wears round the wrist with it
@@ -258,7 +275,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     const tuck = v0 > 0 && arm3DBareFromElbow(d)
     for (let i = 0; i <= half; i += 1) {
       const v = v0 + (v0 > 0 ? forearmRow(d, i / half, sleeved) : i / half) * 0.5
-      pts.push(lerp(a, b, i / half))
+      pts.push(d.foreShift && v0 > 0 ? add(lerp(a, b, i / half), sleeveAside(d, p, v, rest)) : lerp(a, b, i / half))
       // A short sleeve drawn wider than the arm in it is that wide round the raised upper arm (as narrow as the
       // arm, what is drawn on it would stand squeezed along a thin tube); it closes on the arm at the elbow, where the arm's own surface goes on.
       const flare = v0 === 0 && d.shortSleeve !== undefined && d.drawnRadius && !d.worn
@@ -557,14 +574,16 @@ function wristFit(d: Arm3DShape, p: Arm3DPose, rest: number) {
  * hole) for the shading to tell it.
  */
 function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number, rim: number, outline: number): void {
-  const { h, size, cuffAt, cuff, bare, arm, fore, off } = wristFit(d, p, rest)
-  const dir = norm(sub(cuffAt, p.e))
+  const { h, size, cuffAt: onBone, cuff, bare, arm, fore, off } = wristFit(d, p, rest)
+  const dir = norm(sub(onBone, p.e))
+  // The end goes with the sleeve, the hole in it stays round the wrist.
+  const cuffAt = d.foreShift ? add(onBone, sleeveAside(d, p, 1, rest)) : onBone
   const r = bare ? arm : Math.min(size * WRIST * 1.15, cuff)
   // Flat as the wrist there is: a round opening would gape above and below the flattened wrist.
   const thin = bare ? arm * 0.85 : r
   const dh = norm(sub(h[9], h[0]))
   const across = norm(cross(norm(cross(sub(h[5], h[0]), sub(h[17], h[0]))), dh))
-  let c = bare ? add(cuffAt, off) : add(h[0], mul(fore, dot(sub(cuffAt, h[0]), fore)))
+  let c = bare ? add(onBone, off) : add(h[0], mul(fore, dot(sub(onBone, h[0]), fore)))
   c = sub(c, mul(dir, dot(sub(c, cuffAt), dir)))
   // A little inside the wrist, so the wrist comes out through it with no gap.
   const holeA = Math.min(rim * 0.97, r * 0.9)
@@ -626,12 +645,14 @@ export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0, told?: boo
   // A standing figure's hand is not always on its forearm's line (one hand for every gesture, set as each was
   // drawn): the wrist goes back into the sleeve along the sleeve, else it would come out through the cloth's side.
   const aside: V3 = d.restFore === undefined ? [0, 0, 0] : sub(sub(h[0], p.e), mul(fore, dot(sub(h[0], p.e), fore)))
+  // What of it is inside a sleeve standing off its bone goes with the sleeve, else it would come out through its side.
+  const held = sleeveAside(d, p, 1, rest)
   // A standing figure's forearm drawn bare to the wrist wears its own skin all the way, and what is drawn round
   // the wrist: the wrist goes only just into it, and in no cuff's shadow (else it would stand over a wristband as a block).
   const skinTo = d.restFore !== undefined && d.restCuff === undefined
   const pts = bare
-    ? [add(arm3DBareFromElbow(d) ? p.e : sub(cuffAt, mul(fore, size * 0.5)), off), add(cuffAt, off), add(lerp(cuffAt, h[0], 0.5), mul(off, 0.6)), h[0], add(h[0], mul(dh, size * 0.12)), add(h[0], mul(dh, size * 0.2))]
-    : [sub(sub(h[0], mul(fore, size * (skinTo ? 0.15 : 0.9))), aside), sub(sub(h[0], mul(fore, size * (skinTo ? 0.06 : 0.3))), mul(aside, 0.7)), h[0], add(h[0], mul(dh, size * 0.12)), add(h[0], mul(dh, size * 0.2))]
+    ? [arm3DBareFromElbow(d) ? add(p.e, off) : add(sub(cuffAt, mul(fore, size * 0.5)), d.foreShift ? held : off), add(cuffAt, off), add(lerp(cuffAt, h[0], 0.5), mul(off, 0.6)), h[0], add(h[0], mul(dh, size * 0.12)), add(h[0], mul(dh, size * 0.2))]
+    : [add(sub(sub(h[0], mul(fore, size * (skinTo ? 0.15 : 0.9))), aside), held), add(sub(sub(h[0], mul(fore, size * (skinTo ? 0.06 : 0.3))), mul(aside, 0.7)), mul(held, 0.7)), h[0], add(h[0], mul(dh, size * 0.12)), add(h[0], mul(dh, size * 0.2))]
   // Halfway to the hand a long bare forearm is still its full width; a short one narrows to the wrist there.
   const k = 0.5 + 0.5 * smoothstep(0.25, 0.7, len(sub(h[0], cuffAt)) / 2 / size)
   const wide = bare ? [arm, arm, rw + (full - rw) * k, rw, rw * 0.95, rw * 0.7] : [rin, rw * 1.04, rw, rw * 0.95, rw * 0.7]
