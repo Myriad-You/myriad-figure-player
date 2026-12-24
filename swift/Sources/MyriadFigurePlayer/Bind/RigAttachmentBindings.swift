@@ -84,7 +84,7 @@ public struct RigAttachmentBindings: Sendable {
     /// `chained`: the layers given chains, by id.
     public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil, splitTop: [Int]? = nil, limbs: Limbs, chained: [Int:Chained] = [:]) throws {
         guard Set(hosts.map { $0.source.id }).count == hosts.count else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerDuplicate", defaultValue: "场景图层身份重复")) }
-        var entries = [Entry](), dependents = [Int:[Int]]()
+        var entries = [Entry]()
         let sources = Dictionary(uniqueKeysWithValues: hosts.map { ($0.source.id,$0.source) })
         let split = splitTop ?? [], hidden = Set(split.dropFirst())
         var candidates = hosts.filter { !hidden.contains($0.source.id) }
@@ -93,15 +93,20 @@ public struct RigAttachmentBindings: Sendable {
         for host in hosts { entries.append(try Self.bind(host,rest: rest,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,turnKeyforms: turnKeyforms,bodyTurnKeyforms: bodyTurnKeyforms,standingLeg: standingLeg,hanging: hanging,split: split,limbs: limbs,sources: sources,aliases: aliases,chained: chained[host.source.id]?.swing,candidates: &candidates)) }
         Self.shareEarringHosts(&entries,sources: sources,hanging: hanging,turnKeyforms: turnKeyforms,readPixels: readPixels)
         Self.shareHatAnchor(&entries,sources: sources,turnKeyforms: turnKeyforms)
-        // Worn on nothing and deformed by its own vertices, it swings over those (RigSceneMotion presentLayer).
-        for i in entries.indices where entries[i].attachment == nil && entries[i].bridge == nil && chained[entries[i].source.id]?.whole != true { entries[i].swing = [] }
-        var held = [[Int]]()
-        for entry in entries {
-            let parents = Set([entry.attachment?.hostID,entry.bridge?.upper.hostID,entry.bridge?.lower.hostID].compactMap { $0 })
-            held.append(hosts.indices.filter { parents.contains(hosts[$0].source.id) })
-            for parent in held[held.count - 1] { dependents[hosts[parent].source.id,default: []].append(entry.source.id) }
-        }
+        for i in entries.indices { Self.swingOwn(&entries[i],chained) }
+        let ids = hosts.map(\.source.id), held = entries.map { Self.held($0,ids) }
+        var dependents = [Int:[Int]]()
+        for (i, on) in held.enumerated() { for parent in on { dependents[ids[parent],default: []].append(ids[i]) } }
         self.entries = entries; self.dependents = dependents; order = Self.hostsFirst(held)
+    }
+    /// Worn on nothing and deformed by its own vertices, it swings over those (RigSceneMotion presentLayer).
+    private static func swingOwn(_ entry: inout Entry, _ chained: [Int:Chained]) {
+        if entry.attachment == nil && entry.bridge == nil && chained[entry.source.id]?.whole != true { entry.swing = [] }
+    }
+    /// Which of the layers `ids` `entry` is held on.
+    private static func held(_ entry: Entry, _ ids: [Int]) -> [Int] {
+        let parents = Set([entry.attachment?.hostID,entry.bridge?.upper.hostID,entry.bridge?.lower.hostID].compactMap { $0 })
+        return ids.indices.filter { parents.contains(ids[$0]) }
     }
     /// `held`: what each entry is held on.
     private static func hostsFirst(_ held: [[Int]]) -> [Int] {
@@ -187,41 +192,40 @@ public struct RigAttachmentBindings: Sendable {
     /// shareEarringHosts: one earring drawn as several touching layers hangs from one ear. Every piece
     /// rides the piece hung on the ear (else the largest), so a turning head never pulls them apart.
     private static func shareEarringHosts(_ entries: inout [Entry], sources: [Int:RigLayerAttachment.Source], hanging: Hanging?, turnKeyforms: RigTurnKeyforms.Keyforms?, readPixels: @escaping RigLayerAttachment.ReadPixels) {
-        // One that follows what it is worn on rides that itself (RigLayerMount).
-        // (A loop: an entry read in a filter's closure is a copy of it on the stack.)
-        var earrings = [Int]()
-        for index in entries.indices {
-            let source = entries[index].source
-            if source.role == "earwear", source.mount == nil, entries[index].attachment != nil { earrings.append(index) }
-        }
+        // (What reads or writes an entry is a function of its own, as for hats below: this is where making her goes deepest.)
+        let earrings = entries.indices.filter { earring(entries[$0]) }, of = entries.map(\.source)
         func touches(_ a: RigLayerAttachment.Source, _ b: RigLayerAttachment.Source) -> Bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
         var placed = Set<Int>()
         for earring in earrings where !placed.contains(earring) {
             var group = [earring], i = 0
             while i < group.count {
-                for other in earrings where !group.contains(other) && touches(entries[group[i]].source,entries[other].source) { group.append(other) }
+                for other in earrings where !group.contains(other) && touches(of[group[i]],of[other]) { group.append(other) }
                 i += 1
             }
             placed.formUnion(group)
             guard group.count >= 2 else { continue }
             // toSorted by area is stable: the first of the largest.
-            var lead = group.first { sources[entries[$0].attachment!.hostID]?.role == "ears" }
-            if lead == nil {
-                lead = group[0]
-                for member in group.dropFirst() where entries[member].source.w * entries[member].source.h > entries[lead!].source.w * entries[lead!].source.h { lead = member }
+            var lead = group[0]
+            if let onEar = group.first(where: { sources[carry(entries[$0]).on.hostID]?.role == "ears" }) { lead = onEar } else {
+                for member in group.dropFirst() where of[member].w * of[member].h > of[lead].w * of[lead].h { lead = member }
             }
-            for member in group where member != lead! {
-                entries[member].attachment = entries[lead!].attachment
-                entries[member].earSide = entries[lead!].earSide
-                // By its own chains it is turned by its keys still, from where it hangs now.
-                if !entries[member].swing.isEmpty { turn(&entries[member],sources: sources,turnKeyforms: turnKeyforms); continue }
-                // Re-hung from the lead's ear: its own swing again, and no key once it swings (d620481b8).
-                guard let hanging else { continue }
-                let s = entries[member].source
-                entries[member].earwear = .bind(role: s.role,phys: s.phys,fade: s.fade,side: s.side,y: s.y,w: s.w,h: s.h,attachmentY: entries[member].attachment?.y,image: RigLayerAttachment.image(s,readPixels),faceHeight: hanging.face.y1 - hanging.face.y0)
-                if entries[member].earwear != nil { entries[member].turn = nil; entries[member].keyed = nil }
-            }
+            let carry = carry(entries[lead])
+            for member in group where member != lead { hang(&entries[member],carry,sources: sources,hanging: hanging,turnKeyforms: turnKeyforms,readPixels: readPixels) }
         }
+    }
+    /// One that follows what it is worn on rides that itself (RigLayerMount).
+    private static func earring(_ entry: Entry) -> Bool { entry.source.role == "earwear" && entry.source.mount == nil && entry.attachment != nil }
+    private static func carry(_ entry: Entry) -> (on: RigLayerAttachment, side: Double) { (entry.attachment!,entry.earSide) }
+    /// An earring re-hung from the ear of the one it is of a pair with.
+    private static func hang(_ entry: inout Entry, _ carry: (on: RigLayerAttachment, side: Double), sources: [Int:RigLayerAttachment.Source], hanging: Hanging?, turnKeyforms: RigTurnKeyforms.Keyforms?, readPixels: @escaping RigLayerAttachment.ReadPixels) {
+        entry.attachment = carry.on; entry.earSide = carry.side
+        // By its own chains it is turned by its keys still, from where it hangs now.
+        if !entry.swing.isEmpty { turn(&entry,sources: sources,turnKeyforms: turnKeyforms); return }
+        // Re-hung from the lead's ear: its own swing again, and no key once it swings (d620481b8).
+        guard let hanging else { return }
+        let s = entry.source
+        entry.earwear = .bind(role: s.role,phys: s.phys,fade: s.fade,side: s.side,y: s.y,w: s.w,h: s.h,attachmentY: carry.on.y,image: RigLayerAttachment.image(s,readPixels),faceHeight: hanging.face.y1 - hanging.face.y0)
+        if entry.earwear != nil { entry.turn = nil; entry.keyed = nil }
     }
     /// shareHatAnchor (layerGpuAssembly.ts:694): a hat drawn in more than one layer (its crown, its brim's front, its
     /// band) is one rigid thing. Each piece anchored at its own point on the hair under it would go as the hair bends
