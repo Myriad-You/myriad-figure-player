@@ -26,7 +26,7 @@ import { shouldDeformLayer } from '../face/mouthRuntime'
 import { ownEyeShutting } from '../face/ownEye'
 import { deformOwnFacePoint, ownFaceMoves } from '../face/ownFace'
 import { carryHairBetween, constrainHairSurface } from '../hair/hairSurface'
-import { bendTwinTails } from '../hair/twinTails'
+import { bendHairTails } from '../hair/hairTails'
 import { ownMouthStretch } from '../head/ownTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
@@ -298,7 +298,7 @@ export function deformLayerVertices(
     }
   }
   if (layer.hairSurface) {
-    if (layer.twinTails && e.physics) bendTwinTails(layer.twinTails, rest, layer.hairSurface.base, deformed, e.rearHairSway / DEFAULT_REAR_HAIR_SWAY)
+    if (layer.hairTails && e.physics) bendHairTails(layer.hairTails, rest, layer.hairSurface.base, deformed, e.rearHairSway / DEFAULT_REAR_HAIR_SWAY)
     constrainHairSurface(layer.hairSurface)
     carryHairBetween(layer.hairSurface)
     geometryChanged = false

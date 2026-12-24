@@ -112,6 +112,8 @@ pub mod glint;
 #[doc(hidden)]
 #[path = "hair/hair.rs"]
 pub mod hair;
+#[path = "hair/hair_tails.rs"]
+mod hair_tails;
 #[doc(hidden)]
 #[path = "hair/hang.rs"]
 pub mod hang;
@@ -204,8 +206,6 @@ pub mod torso;
 #[doc(hidden)]
 #[path = "head/turn.rs"]
 pub mod turn;
-#[path = "hair/twin_tails.rs"]
-mod twin_tails;
 #[doc(hidden)]
 #[path = "body/volume.rs"]
 pub mod volume;

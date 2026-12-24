@@ -204,6 +204,9 @@ pub struct Layer {
     /// Her hair's locks, each hanging from its root.
     #[serde(default)]
     pub strands: Vec<Strand>,
+    /// The tails a layer of rear hair is tied in, which a turn of her head bends besides (`hair_tails`).
+    #[serde(default, deserialize_with = "given")]
+    pub tails: Option<Vec<Tail>>,
     /// A hanging piece cut out at load from the layer it was drawn into; never read from a package.
     #[serde(skip)]
     pub cut: Option<Cut>,
@@ -275,6 +278,24 @@ pub struct Strand {
     pub x: f64,
     pub root_y: f64,
     pub tip_y: f64,
+}
+
+/// Hair tied in a tail, in canvas pixels: where it is tied, where the middle of its end hangs, and how wide it is at its
+/// widest (docs/format.md §5.3.8).
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+pub struct Tail {
+    pub tie: [f64; 2],
+    pub tip: [f64; 2],
+    pub width: f64,
+}
+
+impl Tail {
+    /// The most tails a layer has.
+    const MOST: usize = 8;
+
+    fn valid(&self) -> bool {
+        self.tie.iter().chain(&self.tip).chain([&self.width]).all(|v| v.abs() <= 16384.0) && self.tie != self.tip && self.width > 0.0
+    }
 }
 
 /// What a layer is to the eye mask: an eye white or an iris (`renderKind`) with a side (`eyeMaskChannel`).
@@ -1414,6 +1435,9 @@ impl Playback {
             let strands = layer.strands.iter().all(|s| [s.x, s.root_y, s.tip_y].iter().all(|v| v.is_finite() && v.abs() <= reach as f64));
             if layer.strands.len() > 256 || !strands {
                 return Err(RigError("rig hair strands invalid"));
+            }
+            if layer.tails.as_ref().is_some_and(|tails| !(1..=Tail::MOST).contains(&tails.len()) || !tails.iter().all(Tail::valid)) {
+                return Err(RigError("rig hair tails invalid"));
             }
         }
         // Her profiles are within her canvas.

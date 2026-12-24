@@ -3641,7 +3641,7 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, turn: 0.0, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     for _ in 0..3 {
         locks.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
     }
@@ -3705,7 +3705,7 @@ fn her_long_hair_hangs_back_from_a_tilt_all_across_and_her_bangs_go_round_with_h
     let a = &playback.anchors;
     let moved = |roll: f64| {
         let mut hair = crate::hair::Hair::new(&playback, &mesh);
-        let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, turn: 0.0, face_scale: 1.0, carry: crate::hang::Carry { roll, body_tilt: 0.0, standing: false, anchors: a }, roll: 0.0, activation: 0.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+        let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, carry: crate::hang::Carry { roll, body_tilt: 0.0, standing: false, anchors: a }, roll: 0.0, activation: 0.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
         hair.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
         let mut out = mesh.rest.clone();
         let exact: Vec<[f64; 2]> = mesh.rest.iter().map(|p| p.map(f64::from)).collect();
@@ -3738,7 +3738,7 @@ fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, turn: 0.0, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     // Her first frame, with no time in it, hangs it; her first with time, already 8 px on (as the
     // Mac's first frame finds her), hangs it again there rather than swinging it.
     locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p, _| p);
@@ -4355,6 +4355,38 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
     assert!(ride(4, 2), "laces on her shoe");
 }
 
+/// The tails a layer of rear hair is tied in (docs/format.md §5.3.8) are read within their limits only, wherever they lie;
+/// on a layer they do nothing for, all the same.
+#[test]
+fn a_layers_tails_are_read_within_their_limits_only() {
+    let one = json!({"tie": [50, 140], "tip": [50, 240], "width": 60});
+    let with = |key: &str, value: serde_json::Value| {
+        let mut tail = one.clone();
+        tail[key] = value;
+        json!([tail])
+    };
+    let read = |role: &str, tails: &serde_json::Value| {
+        let mut hair = layer("hair", role, None, None, [10.0, 60.0, 280.0, 260.0]);
+        hair["tails"] = tails.clone();
+        Playback::read(&manifest(vec![hair]))
+    };
+    let count = |n: usize| serde_json::Value::Array(vec![one.clone(); n]);
+    let bad = [
+        json!(null), json!({}), json!([]), count(9), json!([null]), json!([[]]), json!([{}]),
+        with("tie", json!([16_385, 140])), with("tip", json!([50, -16_385])), with("width", json!(16_385)),
+        with("tie", json!([null, 140])), with("tie", json!([50])), with("tie", json!([50, 140, 0])), with("tip", json!({"x": 50, "y": 240})),
+        with("tip", json!([50, 140])), with("width", json!(0)), with("width", json!(-60)), with("width", json!("60")), with("width", json!(null)),
+    ];
+    for role in ["back-hair", "face"] {
+        for tails in [count(1), count(8), with("tie", json!([-16_384, 16_384])), with("name", json!("left"))] {
+            assert!(read(role, &tails).is_ok(), "{role}: {tails}");
+        }
+        for tails in &bad {
+            assert!(read(role, tails).is_err(), "{role}: {tails}");
+        }
+    }
+}
+
 /// Twin tails swing looser than hair from the crown: the figure's own cases
 /// (`hairPhysics.test.ts`, myriad-figure dde13fa).
 #[test]
@@ -4705,7 +4737,7 @@ fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer(
 fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/hair-oracle.json")).unwrap();
     let shells = oracle["shells"].as_array().unwrap();
-    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [14, 2]);
+    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [13, 2]);
     let bits = |v: &serde_json::Value| -> Vec<u32> { v.as_array().unwrap().iter().map(|x| (x.as_f64().unwrap() as f32).to_bits()).collect() };
     let own = |v: &[f32]| v.iter().map(|w| w.to_bits()).collect::<Vec<_>>();
     let mut unheld = Vec::new();

@@ -54,6 +54,13 @@ export interface Anime25DStrand {
   tipY: number
 }
 
+/** Hair tied in a tail, canvas pixels: where it is tied, where the middle of its end hangs, and how wide it is at its widest. */
+export interface Anime25DTail {
+  tie: [number, number]
+  tip: [number, number]
+  width: number
+}
+
 export interface Anime25DPlaybackLayer {
   name: string
   role: string
@@ -69,6 +76,8 @@ export interface Anime25DPlaybackLayer {
   h: number
   atlas: { x: number; y: number; w: number; h: number }
   strands: Anime25DStrand[]
+  /** The tails a layer of rear hair is tied in, which a turn of the head bends besides (docs/format.md §5.3.8; hairTails.ts). */
+  tails?: Anime25DTail[]
   /** Drawn by the import tool rather than the artist; the runtime may redraw it. */
   synthetic?: true
   /** An arm-variant layer: the gesture it draws and how it rises in. */

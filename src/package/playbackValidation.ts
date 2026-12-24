@@ -1,6 +1,7 @@
 import type { Anime25DArmModel, Anime25DArmVariant, Anime25DCredit, Anime25DEnhancement, Anime25DFade, Anime25DJointName, Anime25DPart, Anime25DPartProfile, Anime25DPlayback, Anime25DPlaybackAnchors, Anime25DPlaybackLayer, Anime25DShellProfile, Anime25DSkeleton } from './types'
 import { areChains, chainedCells, MAX_PART_CHAINS } from '../clothes/givenChains'
 import { largestPieces } from '../clothes/partSplit'
+import { areTails } from '../hair/hairTails'
 import { layerMeshVertexBound } from '../mesh/layerGrid'
 import { resolveAnime25DLayerSemantics } from './anime25dLayerSemantics'
 import { MAX_RIG_PARTS } from './manifest/contract'
@@ -120,6 +121,7 @@ function isPlaybackLayer(value: unknown): value is Anime25DPlaybackLayer {
     isBetween(value.h, MIN_LAYER_EDGE, MAX_PLAYBACK_EDGE) &&
     isAtlasRect(value.atlas) &&
     isStrands(value.strands) &&
+    (value.tails === undefined || areTails(value.tails)) &&
     (value.synthetic === undefined || typeof value.synthetic === 'boolean') &&
     (value.armVariant === undefined || isArmVariant(value.armVariant, value.w, value.h))
 }

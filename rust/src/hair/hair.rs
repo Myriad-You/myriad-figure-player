@@ -13,7 +13,7 @@ use crate::hang::{Carry, Hang};
 use crate::mesh::Mesh;
 use crate::package::{Playback, ShellProfile, Strand};
 use crate::shell::{self, Mode, clamp};
-use crate::twin_tails::TwinTails;
+use crate::hair_tails::HairTails;
 
 const LINKS: usize = 5;
 
@@ -254,8 +254,8 @@ struct Layer {
     mobility: Vec<f32>,
     /// What lies between the surface's vertices, where the hair is drawn in finer cells than it swings by.
     between: Option<Between>,
-    /// Its twin tails, if it is a pair of them: a turn of her head bends them besides.
-    tails: Option<TwinTails>,
+    /// The tails the package says it is tied in: a turn of her head bends them besides.
+    tails: Option<HairTails>,
 }
 
 /// Drawn vertices the swing is not worked out at, and the triangle of ones it is, that each lies in (`HairBetween`).
@@ -314,7 +314,7 @@ pub struct Hair {
 pub struct HairFrame<'a> {
     pub t: f64,
     pub elapsed: f64,
-    /// Her head's turn (`angleX`), which long twin tails trail (`TwinTails`).
+    /// Her head's turn (`angleX`), which tied tails trail (`HairTails`).
     pub turn: f64,
     pub face_scale: f64,
     /// Her head as it carries her hair, which hangs back from its tilt (`Hang`).
@@ -422,7 +422,7 @@ impl Hair {
         self.follow(f);
     }
 
-    /// Has her twin tails follow her head's turn; without her physics they hang still, wherever it turns.
+    /// Has her hair's tails follow her head's turn; without her physics they hang still, wherever it turns.
     pub(crate) fn follow(&mut self, f: &HairFrame<'_>) {
         for tails in self.layers.iter_mut().filter_map(|l| l.tails.as_mut()) {
             tails.step(f.turn, f.elapsed, f.physics);
@@ -640,7 +640,7 @@ fn hair_layer(
     }
     let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom());
     let between = (cells > 1).then(|| Between::new([cols, rows], cells));
-    let tails = if layer.role == "back-hair" { TwinTails::bind(rest, strands, face, between.as_ref().map(|b| b.is.as_slice())) } else { None };
+    let tails = layer.tails.as_ref().filter(|_| layer.role == "back-hair").and_then(|tails| HairTails::bind(rest, tails, between.as_ref().map(|b| b.is.as_slice())));
     Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between, tails }
 }
 

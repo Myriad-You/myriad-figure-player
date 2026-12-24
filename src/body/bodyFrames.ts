@@ -34,7 +34,7 @@ import {
 import { writeHairHang } from '../hair/hairHang'
 import { stepAnime25DHairLayerSprings } from '../hair/hairPhysics'
 import { writeHairRootMotion } from '../hair/hairRootMotion'
-import { stepTwinTails } from '../hair/twinTails'
+import { stepHairTails } from '../hair/hairTails'
 import { createHeadTurn, updateHeadTurn } from '../head/headTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { BODY_ROLL_RADIANS, headRollRadians } from '../head/poseScale'
@@ -377,7 +377,7 @@ export class Anime25DBodyFrames {
     hairSpringFrame.time = time
     stepAnime25DHairLayerSprings(layers, hairSpringFrame, dt)
     for (const layer of layers) {
-      if (layer.twinTails) stepTwinTails(layer.twinTails, e.headYaw, dt, e.physics)
+      if (layer.hairTails) stepHairTails(layer.hairTails, e.headYaw, dt, e.physics)
     }
     this.stepArms(dt, layers, time)
     this.figure?.stepParts(dt, e.bodyLean, e.physics)

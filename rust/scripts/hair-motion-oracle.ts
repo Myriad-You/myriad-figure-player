@@ -20,6 +20,12 @@
 // drawn in finer cells than it swings by, and by the computed head, which is not.
 //
 //   pnpm exec tsx rust/scripts/hair-motion-oracle.ts standing > rust/fixtures/hair-standing-oracle.json
+//
+// With `tails`, layers of back hair the package says are tied in tails (`tails`, docs/format.md §5.3.8), beside one that
+// is as long and says nothing: as above; at 20 fps, swinging further than by default (`rearHairSway`); standing and keyed,
+// in the finer cells (those over longer hair alone); and with her physics off. Each run has its own `dt`, `switches` and `frames`.
+//
+//   pnpm exec tsx rust/scripts/hair-motion-oracle.ts tails > rust/fixtures/hair-tails-oracle.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -27,8 +33,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 
 const FPS = 60
-const FRAMES = 150
-const DT = 1 / FPS
+const SECONDS = 2.5
 
 /** Each number eases from where the last move left it at `from` to `to` by `until`, smoothly, and holds. */
 const MOVES: Array<[string, number, number, number]> = [
@@ -76,11 +81,30 @@ function keysFor({ x, y, w, h }: { x: number, y: number, w: number, h: number })
   return { 'back-hair': { plus: lattice(24, 2), minus: lattice(-20, 3), up: lattice(0, -14), down: lattice(1, 16) } }
 }
 
+/** Back hair in a pair of tails, in one, in a pair over hair down to her waist, and the same hair, long at both sides, in none. */
+function tailLayers(): Array<{ x: number, y: number, w: number, h: number }> {
+  const layer = (name: string, [x, y, w, h]: number[], strands: number[][], tails?: number[][]) => ({
+    name, role: 'back-hair', group: 'head', side: null, fade: null, phys: 'hair', x, y, w, h, z: 0, depth: 1,
+    atlas: { x: 0, y: 0, w: 0.5, h: 0.5 }, strands: strands.map(([sx, rootY, tipY]) => ({ x: sx, rootY, tipY })),
+    ...(tails ? { tails: tails.map(([tieX, tieY, tipX, tipY, width]) => ({ tie: [tieX, tieY], tip: [tipX, tipY], width })) } : {}),
+  })
+  const sides = [[45, 130, 290], [255, 135, 300]]
+  const waist = [[41.5, 130, 330], [98.2, 40, 330], [151, 15, 360], [203.7, 22, 340], [260.4, 135, 300]]
+  const pair = [[62, 140, 32, 290, 70], [238, 144, 270, 296, 66]]
+  return [
+    layer('back-hair', [10, 60, 280, 260], sides, pair),
+    layer('back-hair-one', [10, 20, 230, 330], [[60, 120, 300], [150, 30, 220]], [pair[0]!]),
+    layer('back-hair-waist', [10, 20, 280, 360], waist, pair),
+    layer('back-hair-loose', [10, 20, 280, 360], waist),
+  ]
+}
+
 async function main(): Promise<void> {
   const mode = process.argv[2]
-  if (mode !== undefined && mode !== 'wind' && mode !== 'standing') throw new Error(`unknown mode ${mode}: wind, standing or none`)
+  if (mode !== undefined && mode !== 'wind' && mode !== 'standing' && mode !== 'tails') throw new Error(`unknown mode ${mode}: wind, standing, tails or none`)
   const wind = mode === 'wind'
   const standing = mode === 'standing'
+  const tied = mode === 'tails'
   const root = new URL('../../', import.meta.url)
   const hair = JSON.parse(readFileSync(new URL('rust/fixtures/hair-oracle.json', root), 'utf8'))
   const figure = JSON.parse(readFileSync(new URL('src/fixtures/test-figure/manifest.json', root), 'utf8')).anime25dPlayback
@@ -103,7 +127,9 @@ async function main(): Promise<void> {
   // names both), with its locks.
   const shells = standing
     ? [{ ...hair.shells[0], layers: hair.shells[0].layers.filter((c: { layer: { name: string } }) => c.layer.name === 'back-hair') }]
-    : hair.shells
+    : tied
+      ? [{ ...hair.shells[0], layers: tailLayers().map(layer => ({ layer })) }]
+      : hair.shells
   const drawn = shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
     const pin = shell.shellProfile.hair.hairlinePin
     const mode = pin.mode ?? (shell.shellProfile.source === 'anchor-derived' ? 'strand-roots' : 'rectangle')
@@ -118,7 +144,13 @@ async function main(): Promise<void> {
       layers: shell.layers.map(c => c.layer),
     }
   })
-  const playbacks = standing ? [{ ...drawn[0], turnKeyforms: keysFor(drawn[0].layers[0]) }, drawn[0]] : drawn
+  const keyed = (playback: any) => ({ ...playback, anchors: { ...playback.anchors, groundY: 400 }, turnKeyforms: keysFor(playback.layers.at(-1)) })
+  // Each playback, and how it is played: at how many frames a second, asked for what besides `MOVES`, her physics on or off.
+  const plays: Array<{ playback: any, fps?: number, asked?: Record<string, number>, physics?: boolean }> = standing
+    ? [{ playback: keyed(drawn[0]) }, { playback: drawn[0] }]
+    : tied
+      ? [{ playback: drawn[0] }, { playback: drawn[0], fps: 20, asked: { rearHairSway: 0.9 } }, { playback: keyed({ ...drawn[0], layers: drawn[0].layers.slice(2, 3) }) }, { playback: drawn[0], physics: false }]
+      : drawn.map((playback: unknown) => ({ playback }))
   const atlas = readFileSync(new URL('src/fixtures/test-figure/atlas.png', root))
   const script = (await build({ entryPoints: [new URL('hair-motion-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'HairMotionOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -133,21 +165,25 @@ async function main(): Promise<void> {
     })
     await page.goto('http://figure.test/')
     await page.addScriptTag({ content: script })
-    const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
-    const sampled = Array.from({ length: FRAMES }, (_, i) => i).filter(i => i < 9 || i % 6 === 5)
     // Her hair swinging and nothing else moving her by itself: no breath, blinks, sway or talking, and no breeze but
     // with `wind`.
-    const switches = { breathing: false, torsoBreath: false, hairWind: wind, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
+    const play = ({ fps = FPS, asked = {}, physics = true }: { fps?: number, asked?: Record<string, number>, physics?: boolean }) => ({
+      dt: 1 / fps,
+      switches: { breathing: false, torsoBreath: false, hairWind: wind, physics, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false },
+      frames: Array.from({ length: SECONDS * fps }, (_, i) => ({ ...driverAt((i + 1) / fps), ...asked })),
+    })
     const runs = []
-    for (const playback of playbacks) {
-      const request = JSON.stringify({ playback, frames, sampled, dt: DT, switches })
-      runs.push({ playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
+    for (const { playback, ...how } of plays) {
+      const { dt, switches, frames } = play(how)
+      const [first, every] = tied ? [2, 0.25 / dt] : [9, 0.1 / dt]
+      const sampled = frames.map((_, i) => i).filter(i => i < first || (i + 1) % Math.round(every) === 0)
+      const request = JSON.stringify({ playback, frames, sampled, dt, switches })
+      runs.push({ ...(tied ? { dt, switches, frames } : {}), playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
     }
+    const { dt, switches, frames } = play({})
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : standing ? ' The back hair of a standing figure alone, turned and nodded by keys and by the computed head.' : ''),
-      dt: DT,
-      switches,
-      frames,
+      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : standing ? ' The back hair of a standing figure alone, turned and nodded by keys and by the computed head.' : tied ? ' Back hair tied in tails, each run with its own `dt`, `switches` and `frames`.' : ''),
+      ...(tied ? {} : { dt, switches, frames }),
       runs,
     })}\n`)
   }

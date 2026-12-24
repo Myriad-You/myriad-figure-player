@@ -462,6 +462,7 @@ An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts`
 | `h` | number | yes | [0.5, 8192] |
 | `atlas` | record | yes | §5.3.3 |
 | `strands` | array | yes | §5.3.4. May be empty. |
+| `tails` | array | no | §5.3.8 |
 | `synthetic` | boolean | no | the type declares only `true`. The validator accepts `false`. |
 | `armVariant` | record | no | §5.3.5 |
 | `mount` | string | no | §5.3.7. Not checked by the validator. |
@@ -500,6 +501,7 @@ Meaning of each field:
   is (`x`, `y`). It may lie partly off the canvas, within the coordinate bounds.
 - **`atlas`**: where the layer's picture is in the atlas image (§5.3.3).
 - **`strands`**: the hair strands of a hair lock (§5.3.4).
+- **`tails`**: the tails rear hair is tied in, which a turn of the head swings (§5.3.8).
 - **`synthetic`**: the layer was drawn by the import tool, not by the artist, and the runtime may redraw it. The
   reference player uses this for the speaking mouth. For each of the fades `mouthOpen`, `mouthWide`, `mouthRound` and
   `mouthNarrow` it looks at the first layer (in array order) with that fade; it draws those mouths live when there is
@@ -707,10 +709,8 @@ gap between strands sets that distance. Each strand's length relative to the fac
 rear hair shorter than 0.45 face heights is a stray end: how far down the hair a vertex beside it lies is measured as
 though the strand were longer, by three times what it is short of that length, 15 % of it above `rootY` and the rest
 below `tipY`, so its own end swings less than its length alone would have it. Where every strand of the layer is that
-short, each is measured as it is. Rear hair with a strand at least 0.45 face heights long rooted on each side of the
-face, both at about one height, is a pair of tails: a quick turn of the head also bends them back. An empty array means
-the layer has no strand dynamics. On a hair layer whose shell hairline pin uses `strand-roots` mode (§5.7.3), the
-strands' `rootY` also places the pinned hairline.
+short, each is measured as it is. An empty array means the layer has no strand dynamics. On a hair layer whose shell
+hairline pin uses `strand-roots` mode (§5.7.3), the strands' `rootY` also places the pinned hairline.
 
 #### 5.3.5 `armVariant`
 
@@ -836,6 +836,31 @@ bridged or shared. The validator does not check it.
 package without it plays as it did. A reader that does not know it plays the layer as its
 role says: a valid package, the piece riding the host the reader guesses and taking its role's shared key where one is
 held (§5.8), so it may be pulled out of shape as the head turns.
+
+#### 5.3.8 `tails`: hair tied in tails
+
+An optional array of 1 to 8 tails on a layer of rear hair: which of its hair is tied in a tail (a ponytail, each of a
+pair of twin tails, one at one side). Each is a record, in canvas pixels, the space of the layer's own `x`, `y` and
+`strands`, not of the atlas:
+
+| Field | Type | Rule | Meaning |
+|---|---|---|---|
+| `tie` | `[x, y]` | each within ±16384 | where it is tied: the point it swings from |
+| `tip` | `[x, y]` | each within ±16384; not the same point as `tie` | the middle of its end as drawn, which way it hangs and how long it is; not the end of its longest wisp |
+| `width` | number | greater than 0, at most 16384 | how wide the tail is at its widest, across the line from `tie` to `tip` |
+
+The strands (§5.3.4) swing with where the head is carried, and a turn hardly carries the ties of tails. With `tails`, a
+quick turn of the head (`headYaw`) also bends each tail back from its tie, the further down the more, and spreads its end
+a little, by as much as rear hair is asked to swing (`rearHairSway`). A tail that lies level does not bend; one that is
+long for its width bends less. The hair within half of `width` of the line from `tie` to `tip` goes with the tail. Hair
+further off goes with it less and less, none of it from two widths off that line, and so does hair well past the end:
+loose hair on the same layer stays with the head. Tails need not come in pairs. With the head still, or with physics off,
+the hair is as it is without `tails`.
+
+It takes effect on a layer whose role resolves to `back-hair`, with `phys` `"hair"` and at least one strand. On any other
+layer it is checked and does nothing. Whether a tail lies on the layer is not checked: one with none of the layer's hair
+in reach does nothing. A player released before `tails` ignores it (§2.5) and swings the hair by its strands alone, so the
+field needs no new package version. The player does not guess tails from the strands: hair without `tails` is not bent.
 
 ### 5.4 `anchors`
 

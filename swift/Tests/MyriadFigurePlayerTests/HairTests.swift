@@ -108,7 +108,7 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
     guard case .array(let shells) = oracle["shells"] else { Issue.record("no shells"); return }
-    #expect(shells.map { $0["layers"].array.count } == [14, 2])
+    #expect(shells.map { $0["layers"].array.count } == [13, 2])
     var unheld: [String] = []
     func bits(_ v: JSONValue) -> [UInt32]? {
         guard case .array(let a) = v else { return nil }
@@ -196,52 +196,99 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     }
 }
 
+/// Back hair the package says is tied in tails (`tails`, docs/format.md §5.3.8), beside some that is as long and says
+/// nothing: as above; at 20 frames a second, swinging further than by default; standing, in the finer cells; and without
+/// her physics (`rust/fixtures/hair-tails-oracle.json`, `hair-motion-oracle.ts tails`).
+@Test func hairTiedInTailsTrailsATurnAsTheTypeScriptPlayerHasIt() throws {
+    let runs = try nonEmpty(try hairOracle("rust/fixtures/hair-tails-oracle.json")["runs"] as? [Any]).compactMap { $0 as? [String: Any] }
+    try #require(runs.count == 4)
+    let plays: [(physics: Bool, cells: Int, place: Float)] = [(true, 1, 0), (true, 1, 0), (true, 3, 1e-3), (false, 1, 0)]
+    for (run, play) in zip(runs, plays) {
+        #expect(try locksSwing(run, played: run, wind: false, physics: play.physics, cells: play.cells, place: play.place) > 20)
+    }
+}
+
+/// The tails a layer of rear hair is tied in are read within their limits only, wherever they lie; on a layer they do
+/// nothing for, all the same.
+@Test func aLayersTailsAreReadWithinTheirLimitsOnly() throws {
+    var document = try #require(JSONSerialization.jsonObject(with: playback(sampleLayers)) as? [String: Any])
+    let layers = try #require(document["layers"] as? [[String: Any]])
+    func read(_ tails: Any, _ role: String) -> Bool {
+        document["layers"] = layers + [layers[0].merging(["name": "tied", "role": role, "tails": tails]) { $1 }]
+        return (try? RigPlaybackDocument(data: JSONSerialization.data(withJSONObject: document))) != nil
+    }
+    let one: [String: Any] = ["tie": [50, 140], "tip": [50, 240], "width": 60]
+    func with(_ key: String, _ value: Any) -> [Any] { [one.merging([key: value]) { $1 }] }
+    let good: [Any] = [[one], Array(repeating: one,count: 8), with("tie",[-16_384,16_384]), with("name","left")]
+    let bad: [Any] = [
+        NSNull(), [String: Any](), [Any](), Array(repeating: one,count: 9), [NSNull()], [[Any]()], [[String: Any]()],
+        with("tie",[16_385,140]), with("tip",[50,-16_385]), with("width",16_385), with("tie",[NSNull(),140]), with("tie",[50]), with("tie",[50,140,0]),
+        with("tip",["x": 50,"y": 240]), with("tip",[50,140]), with("width",0), with("width",-60), with("width","60"), with("width",NSNull()),
+    ]
+    for role in ["back-hair","face"] {
+        for tails in good { #expect(read(tails,role),"\(role): \(tails)") }
+        for tails in bad { #expect(!read(tails,role),"\(role): \(tails)") }
+    }
+}
+
 private func locksOfHairSwing(as fixture: String, wind: Bool, cells: [Int] = [1, 1], place: Float = 0) throws {
-    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
-    let oracle = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: fixture))) as? [String: Any])
-    #expect((oracle["switches"] as? [String: Any])?["hairWind"] as? Bool == wind && (oracle["switches"] as? [String: Any])?["torsoBreath"] as? Bool == false)
-    let atlas = try Data(contentsOf: repository.appending(path: "src/fixtures/test-figure/atlas.png"))
-    let dt = oracleNumber(oracle["dt"])
+    let oracle = try hairOracle(fixture)
     let runs = try nonEmpty(oracle["runs"] as? [Any]).compactMap { $0 as? [String: Any] }
     try #require(runs.count == cells.count)
     var moved: Float = 0
-    for (run, cells) in zip(runs, cells) {
-        let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: try #require(run["playback"])), atlasData: atlas)
-        let bindings = try asset.prepareSceneBindings()
-        #expect(bindings.layers.allSatisfy { ($0.hair?.mesh.swingCells ?? 1) == cells })
-        var scene = try RigSceneMotion(bindings: bindings), posture = RigBodyPosture()
-        let samples = try nonEmpty(run["samples"] as? [Any]).compactMap { $0 as? [String: Any] }
-        var next = 0, time = 0.0
-        for (index, drawn) in try nonEmpty(run["drivers"] as? [Any]).enumerated() {
-            time += dt
-            let numbers = try #require(drawn as? [String: Any])
-            func driver(_ key: String) throws -> RigDriver {
-                var d = try driverFromTS(numbers[key])
-                d.idle = false; d.hairWind = wind; d.blink = false; d.breathing = false; d.talk = false; d.phys = true
-                return d
-            }
-            let input = posture.step(try driver("carried"), followed: try driver("followed"), scene: scene, time: time, elapsed: dt)
-            try scene.step(input, elapsed: dt)
-            let frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
-            guard next < samples.count, oracleNumber(samples[next]["frame"]) == Double(index) else { continue }
-            for lock in try nonEmpty(samples[next]["layers"] as? [Any]).compactMap({ $0 as? [String: Any] }) {
-                let name = try #require(lock["name"] as? String)
-                let id = try #require(bindings.geometry.layers.first { $0.entry.source.name == name }?.id, "\(name)")
-                let layer = try #require(frame.layers.first { $0.id == id }, "\(name) is drawn")
-                #expect(layer.transform.isEmpty || layer.transform == [1, 0, 0, 0, 1, 0, 0, 0, 1], "\(name) has a transform")
-                let placed = try nonEmpty(lock["placed"] as? [Any]).map { Float(oracleNumber($0)) }
-                try #require(placed.count == 2 * layer.positions.count, "\(name): vertex count")
-                let own = layer.positions.flatMap { [$0.x, $0.y] }
-                #expect(place > 0 ? zip(own, placed).allSatisfy { abs($0 - $1) < place } : own.map(\.bitPattern) == placed.map(\.bitPattern), "frame \(index) \(name)")
-                let rest = try #require(bindings.geometry.layers.first { $0.id == id }).rest.flatMap { [$0.x, $0.y] }
-                for (a, b) in zip(rest, placed) { moved = max(moved, abs(a - b)) }
-            }
-            next += 1
-        }
-        #expect(next == samples.count, "every sample reached")
-    }
+    for (run, cells) in zip(runs, cells) { moved = max(moved,try locksSwing(run, played: oracle, wind: wind, cells: cells, place: place)) }
     // Held to something: her hair swings tens of pixels.
     #expect(moved > 20, "\(moved)")
+}
+
+private func hairOracle(_ fixture: String) throws -> [String: Any] {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    return try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: fixture))) as? [String: Any])
+}
+
+/// Steps a run as recorded at `played`'s `dt` and `switches`, each lock held to within `place`: how far, at most, one goes
+/// from where it rests.
+private func locksSwing(_ run: [String: Any], played: [String: Any], wind: Bool, physics: Bool = true, cells: Int, place: Float) throws -> Float {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let switches = try #require(played["switches"] as? [String: Any])
+    #expect(switches["hairWind"] as? Bool == wind && switches["torsoBreath"] as? Bool == false && switches["physics"] as? Bool == physics)
+    let dt = oracleNumber(played["dt"])
+    var moved: Float = 0
+    let atlas = try Data(contentsOf: repository.appending(path: "src/fixtures/test-figure/atlas.png"))
+    let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: try #require(run["playback"])), atlasData: atlas)
+    let bindings = try asset.prepareSceneBindings()
+    #expect(bindings.layers.allSatisfy { ($0.hair?.mesh.swingCells ?? 1) == cells })
+    var scene = try RigSceneMotion(bindings: bindings), posture = RigBodyPosture()
+    let samples = try nonEmpty(run["samples"] as? [Any]).compactMap { $0 as? [String: Any] }
+    var next = 0, time = 0.0
+    for (index, drawn) in try nonEmpty(run["drivers"] as? [Any]).enumerated() {
+        time += dt
+        let numbers = try #require(drawn as? [String: Any])
+        func driver(_ key: String) throws -> RigDriver {
+            var d = try driverFromTS(numbers[key])
+            d.idle = false; d.hairWind = wind; d.blink = false; d.breathing = false; d.talk = false; d.phys = physics
+            return d
+        }
+        let input = posture.step(try driver("carried"), followed: try driver("followed"), scene: scene, time: time, elapsed: dt)
+        try scene.step(input, elapsed: dt)
+        let frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+        guard next < samples.count, oracleNumber(samples[next]["frame"]) == Double(index) else { continue }
+        for lock in try nonEmpty(samples[next]["layers"] as? [Any]).compactMap({ $0 as? [String: Any] }) {
+            let name = try #require(lock["name"] as? String)
+            let id = try #require(bindings.geometry.layers.first { $0.entry.source.name == name }?.id, "\(name)")
+            let layer = try #require(frame.layers.first { $0.id == id }, "\(name) is drawn")
+            #expect(layer.transform.isEmpty || layer.transform == [1, 0, 0, 0, 1, 0, 0, 0, 1], "\(name) has a transform")
+            let placed = try nonEmpty(lock["placed"] as? [Any]).map { Float(oracleNumber($0)) }
+            try #require(placed.count == 2 * layer.positions.count, "\(name): vertex count")
+            let own = layer.positions.flatMap { [$0.x, $0.y] }
+            #expect(place > 0 ? zip(own, placed).allSatisfy { abs($0 - $1) < place } : own.map(\.bitPattern) == placed.map(\.bitPattern), "frame \(index) \(name)")
+            let rest = try #require(bindings.geometry.layers.first { $0.id == id }).rest.flatMap { [$0.x, $0.y] }
+            for (a, b) in zip(rest, placed) { moved = max(moved, abs(a - b)) }
+        }
+        next += 1
+    }
+    #expect(next == samples.count, "every sample reached")
+    return moved
 }
 
 /// writeHairHang (hairHang.ts), its numbers as the web works them out: a bust's side hair from her eyes at 200 down to
