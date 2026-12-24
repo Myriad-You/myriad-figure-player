@@ -2367,3 +2367,92 @@ fn a_hold_is_well_formed_or_the_record_is_refused() {
     assert!(refused(|step| step["target"] = json!(" ")));
     assert!(refused(|step| drop(step.as_object_mut().unwrap().remove("up"))));
 }
+
+#[test]
+fn chain_gives_a_piece_s_part_its_chains_or_takes_them_off() {
+    let chains = json!([[[154, 100], [150.5, 110], [148, 122]], [[154, 100], [160, 121]]]);
+    let kept = json!([
+        { "joints": [[154.0, 100.0], [150.5, 110.0], [148.0, 122.0]] },
+        { "joints": [[154.0, 100.0], [160.0, 121.0]] }
+    ]);
+    let step = |target: &str, chains: &Value| json!({ "op": "chain", "target": target, "chains": chains });
+    let table = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [
+            { "id": "topwear:bow", "label": "bow", "kind": "garment", "source": "ai-vision", "motion": null },
+            { "id": "earwear:birdcage@l", "label": "earring", "kind": "accessory", "side": "L", "source": "ai-vision", "motion": { "motion": "dangle" } }
+        ] });
+    };
+    let (manifest, atlas, outcomes) = run_on(table, json!([step("topwear:bow", &chains), step("earwear:birdcage@l", &chains), step("neckwear", &chains)]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    assert!(atlas.is_none(), "no pixel changes");
+    let playback = &manifest["anime25dPlayback"];
+    let parts = playback["partProfile"]["parts"].as_array().unwrap();
+    let (was, _) = package();
+    let was: Value = serde_json::from_slice(&was).unwrap();
+    // Its part takes them and stays as it was.
+    let mut earring = was["anime25dPlayback"]["partProfile"]["parts"][0].clone();
+    earring["chains"] = kept.clone();
+    assert_eq!(parts[0], earring);
+    // A part drawn together with other things is not it: the layer gets one of its own, as one with none does.
+    assert_eq!(parts[1], was["anime25dPlayback"]["partProfile"]["parts"][1]);
+    assert_eq!(parts.len(), 4);
+    let bow = layer(&manifest, "topwear:bow");
+    let side = |at: &str, size: &str| bow[at].as_f64().unwrap() + bow[size].as_f64().unwrap();
+    let motion = json!({ "motion": "flutter", "anchor": [154.0, 100.0], "bone": "chest", "material": "ribbon", "stiffness": 0.3, "weight": 0.3 });
+    let mut part = motion.clone();
+    part["name"] = json!("bow");
+    part["layer"] = json!("topwear:bow");
+    part["separate"] = json!(true);
+    part["box"] = json!([bow["x"].as_f64(), bow["y"].as_f64(), side("x", "w"), side("y", "h")]);
+    part["chains"] = kept.clone();
+    assert_eq!(parts[2], part);
+    assert_eq!([&parts[3]["layer"], &parts[3]["name"], &parts[3]["bone"]], ["neckwear", "neckwear", "chest"]);
+    // The table says the one that held still moves; not its chains.
+    assert_eq!(playback["pieces"]["pieces"][0]["motion"], motion);
+    assert_eq!(playback["pieces"]["pieces"][1]["motion"], json!({ "motion": "dangle" }));
+
+    // An earring with no part swings as metal, on the head; `null` takes chains off and leaves the part.
+    let (manifest, _, outcomes) = run(json!([step("earwear:birdcage@r", &chains), step("earwear:birdcage@l", &chains), step("earwear:birdcage@l", &Value::Null), step("topwear:bow", &Value::Null)]));
+    assert_eq!(outcomes, [Outcome::Done; 4]);
+    let parts = manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3, "taking off what is not there adds nothing");
+    assert_eq!(parts[0], was["anime25dPlayback"]["partProfile"]["parts"][0]);
+    assert_eq!([&parts[2]["motion"], &parts[2]["material"], &parts[2]["bone"]], ["dangle", "metal", "head"]);
+
+    // A package without a profile gets one; with a full one only a part that is there takes chains.
+    let bare = |manifest: &mut Value| drop(manifest["anime25dPlayback"].as_object_mut().unwrap().remove("partProfile"));
+    let (manifest, _, outcomes) = run_on(bare, json!([step("topwear:bow", &Value::Null), step("topwear:bow", &chains)]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["source"], "none");
+    let full = |manifest: &mut Value| {
+        let parts = manifest["anime25dPlayback"]["partProfile"]["parts"].as_array_mut().unwrap();
+        parts.resize(MAX_PARTS, parts[1].clone());
+    };
+    let (_, _, outcomes) = run_on(full, json!([step("topwear:bow", &chains), step("earwear:birdcage@l", &chains)]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TooManyParts), Outcome::Done]);
+}
+
+#[test]
+fn chain_is_skipped_where_the_player_takes_none_and_refused_out_of_its_limits() {
+    let step = |target: &str, chains: Value| json!({ "op": "chain", "target": target, "chains": chains });
+    let line = |joints: usize| json!((0..joints).map(|i| [i, 16_384]).collect::<Vec<_>>());
+    let (manifest, _, outcomes) = run_on(
+        |manifest| manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap().iter_mut().for_each(|layer| {
+            if layer["name"] == "neckwear" { layer["fade"] = json!("raised") }
+        }),
+        json!([step("front-hair", json!([line(2)])), step("neckwear", json!([line(2)])), step("headwear:none", json!([line(2)]))]),
+    );
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::NotEditable), Outcome::Skipped(Skip::NotEditable), Outcome::Skipped(Skip::TargetMissing)]);
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap().len(), 2);
+
+    let (manifest, atlas) = package();
+    let read = |step: Value| {
+        let steps = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] });
+        serde_json::from_value::<EditRecord>(steps).is_ok_and(|record| apply_with_images(&manifest, &atlas, &record, BASE, &images()).is_ok())
+    };
+    assert!(read(step("topwear:bow", json!(vec![line(16); 8]))) && read(step("topwear:bow", json!([line(2)]))));
+    for bad in [json!([]), json!(vec![line(2); 9]), json!([line(1)]), json!([line(17)]), json!([[[0, 0], [0, 16_385]]]), json!([[[0, 0], [1]]]), json!([{ "joints": [[0, 0], [1, 1]] }])] {
+        assert!(!read(step("topwear:bow", bad.clone())), "{bad}");
+    }
+    assert!(!read(json!({ "op": "chain", "target": "topwear:bow" })), "`chains` is written out");
+}

@@ -86,7 +86,7 @@ is not applied in part.
 Every text field of a record (`sourceMasterAssetId`, `target`, `above`, `below`, `bone`, `material`, `label`, `from`,
 `layer`)
 is text(n) as docs/format.md §2.4 counts it: UTF-16 code units, not blank once trimmed. A `motion` step must write its
-`motion` out; a missing one is not taken for `null`. A coordinate (`x`, `y`, `anchor`) is docs/format.md §2.4's: a
+`motion` out, a `chain` step its `chains`; a missing one is not taken for `null`. A coordinate (`x`, `y`, `anchor`) is docs/format.md §2.4's: a
 number within ±16384, in canvas pixels.
 
 **Basis.** A record applies only to a package whose manifest has the same `sourceMasterAssetId`. A package of another
@@ -98,7 +98,7 @@ refuses a version it does not know. A new kind of step, or a new field a step ma
 program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
 record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
 1, `recolor`'s `tint` (§4.2) after those, `replace` (§4.9) and `rename` (§4.10) after that, `region` (§4.11) after those,
-and `hold` (§4.12) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
+`hold` (§4.12) and `chain` (§4.13) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
 program from before that makes another package of such a record, and refuses nothing. So every host that
 applies records takes a program that knows a step or field before any editor writes it: on a host that does not, one
 tinted piece keeps the whole record from being applied, not that step alone. A host keeps a record its program cannot
@@ -145,7 +145,7 @@ section says (`add` §4.5, `assign` §4.6). The slug is `[a-z0-9]+(-[a-z0-9]+)*`
 `replace` names one layer instead (§4.9), and `rename` a piece of the table (§4.10). `region` names a layer beside its
 target (§4.11). `hold`'s target is a gesture, of the arm its `side` says (§4.12).
 
-`remove`, `recolor`, `order` and `motion` change only what is worn or held. Every layer of the target must have one of
+`remove`, `recolor`, `order`, `motion` and `chain` change only what is worn or held. Every layer of the target must have one of
 the roles `headwear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `legwear`, `footwear`, `objects`; otherwise the
 step is skipped (`not-editable`). `handwear` is the arm and hand. A layer of a piece whose table entry has `kind: "body"` (skin
 left inside a garment's coarse layer) is not editable either.
@@ -156,14 +156,14 @@ Each step ends `done` or `skipped` with a reason:
 
 | Reason | When |
 |---|---|
-| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none; for `hold`, no layer is the gesture of that arm. |
-| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
+| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `chain` and `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none; for `hold`, no layer is the gesture of that arm. |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); no layer of `chain`'s target swings by chains (§4.13); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
 | `holds-others` | Another layer is drawn only inside of it (`remove`; version 10 on, a clip's `inside`, docs/format.md §5.15.2): with it gone that layer would show nowhere. Remove that one first. |
 | `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
-| `too-many-parts` | A new moving part would make more than 64 (`motion`, `add`; docs/format.md §5.10). |
+| `too-many-parts` | A new moving part would make more than 64 (`motion`, `chain`, `add`; docs/format.md §5.10). |
 | `exists` | The piece a step would make is there already (`add`, `assign` with a `label`), or the piece joined has every name `assign` gives a layer of it. |
 | `mount-missing` | Nothing in the package is what the new piece is mounted on (`add`, `assign`). |
 | `atlas-full` | The atlas has no room for the new pixels and cannot grow to hold them within 8192 a side, or the cuts would cover it more than four times over (`add`, `assign`, `region`; docs/format.md §5.12). |
@@ -637,6 +637,39 @@ with all four 0 the field is taken off, and the gesture is held as drawn. No pix
 that does not know the field holds the gesture as drawn.
 
 Skipped: `target-missing` (no layer is this gesture of this arm), `no-model` (one is, drawn flat).
+
+### 4.13 `chain`
+
+```json
+{ "op": "chain", "target": "neckwear:ribbon", "chains": [[[212, 301], [205, 330], [198, 362]], [[212, 301], [226, 360]]] }
+```
+
+`chains` is a list of 1 to 8 chains, each the 2 to 16 joints `[x, y]` (canvas coordinates) it has from its root to its
+tip, or `null`. The target's own part swings by them (docs/format.md §5.10.2), as the live preview shows (§7); with
+`null` by the ones the player works out, again.
+
+One layer takes them, of those of the target that swing by chains (pieces split out of a garment, what is worn or held:
+docs/format.md §5.10.2): the one named the target; else the first drawn that has a part alone in it (`separate`); else the first. To give each of
+several layers its own, a step names each by its name. The layer's part takes `chains`: the one that has some already,
+else the first that is not `"rigid"`, else the first. Its other fields stay: how fast and how far it swings is still
+set by `motion` (§4.4), which leaves `chains` be, but with `null` takes the part away, and them with it.
+
+A layer with no part alone in it is not skipped: a part is added, unless the profile already holds 64
+(`too-many-parts`), and a package without `partProfile` gets one with `source: "none"`:
+
+| Field | Value |
+|---|---|
+| `name` | the layer's name, what is after its `:` |
+| `layer`, `separate`, `box` | the layer, `true`, its rectangle |
+| `anchor` | the first chain's root |
+| `bone` | `head` for a layer the player puts on the head (docs/format.md §5.3.1), else `chest` |
+| `motion`, `material` | `flutter`, `ribbon`; an earring's `dangle`, `metal` |
+| `stiffness`, `weight` | 0.3 |
+
+From version 9 the piece table's entry for the layer's piece takes the added part's motion (the six fields of §4.4), if
+it had none.
+
+`null` takes `chains` off the parts of every such layer of the target, and leaves the parts; where there are none it does nothing, and is `done`.
 
 ## 5. What the result is
 

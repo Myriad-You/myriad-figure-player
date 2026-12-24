@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chain::{MAX_CHAINS, MAX_JOINTS};
 use crate::hold::{MOST_OFF, MOST_SWIVEL};
 
 /// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
@@ -57,6 +58,13 @@ pub enum Step {
         target: String,
         #[serde(deserialize_with = "Option::deserialize")]
         motion: Option<PartMotion>,
+    },
+    /// Set the chains of joints the piece's own part swings by, each from its root to its tip; `null`, the player's own
+    /// again. As `motion`'s, the field must be written out (docs/edit-record.md §4.13).
+    Chain {
+        target: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        chains: Option<Vec<Vec<[f64; 2]>>>,
     },
     /// Make a new piece, `target`, from an image (by content, `image`: the SHA-256 of its PNG bytes, supplied beside
     /// the record), placed 1:1 with its top-left at (`x`, `y`) on the canvas, following `mount`, and drawn directly
@@ -123,6 +131,7 @@ impl Step {
             | Step::Recolor { target, .. }
             | Step::Order { target, .. }
             | Step::Motion { target, .. }
+            | Step::Chain { target, .. }
             | Step::Add { target, .. }
             | Step::Assign { target, .. }
             | Step::Region { target, .. }
@@ -267,7 +276,15 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
             }
             Step::Order { above, below, .. } => reference(above, below).map_err(at)?,
             Step::Motion { motion: Some(motion), .. } => check_motion(motion).map_err(at)?,
-            Step::Motion { motion: None, .. } => {}
+            Step::Motion { motion: None, .. } | Step::Chain { chains: None, .. } => {}
+            Step::Chain { chains: Some(chains), .. } => {
+                if !(1..=MAX_CHAINS).contains(&chains.len()) || !chains.iter().all(|joints| (2..=MAX_JOINTS).contains(&joints.len())) {
+                    return Err(at(format!("chains must be 1 to {MAX_CHAINS}, each of 2 to {MAX_JOINTS} joints")));
+                }
+                if !chains.iter().flatten().flatten().all(|value| is_coordinate(*value)) {
+                    return Err(at("a joint must be two coordinates".into()));
+                }
+            }
             Step::Add { target, label, image, x, y, mount, above, below, motion } => {
                 let class = piece_class(target).filter(|class| ADDED_ROLES.contains(class) && target.contains(':'));
                 let Some(class) = class else {

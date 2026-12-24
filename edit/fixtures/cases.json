@@ -653,6 +653,83 @@
           }
         ]
       }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "ecd6118a23aef8460a4bc5f4004e3030c0dcc090066d1f14c8509b2cc621c1a0",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "give parts chains of joints, and take them off",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "chains": [
+              [
+                [
+                  154,
+                  100
+                ],
+                [
+                  150.5,
+                  110
+                ],
+                [
+                  148,
+                  122
+                ]
+              ],
+              [
+                [
+                  154,
+                  100
+                ],
+                [
+                  160,
+                  121
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "topwear:bow"
+          },
+          {
+            "chains": [
+              [
+                [
+                  128,
+                  124
+                ],
+                [
+                  128,
+                  132
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "earwear:birdcage@l"
+          },
+          {
+            "chains": null,
+            "op": "chain",
+            "target": "earwear:birdcage@r"
+          }
+        ]
+      }
     }
   ]
 }

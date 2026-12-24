@@ -9,6 +9,7 @@
 
 mod added;
 mod atlas;
+mod chain;
 mod extract;
 mod hold;
 mod picture;
@@ -237,6 +238,7 @@ pub fn apply_with_images(
             }
             Step::Order { target, above, below } => order(playback, target, above.as_deref(), below.as_deref()),
             Step::Motion { target, motion } => set_motion(playback, target, motion.as_ref()),
+            Step::Chain { target, chains } => chain::chain(playback, target, chains.as_deref()),
             Step::Add { target, label, image, x, y, mount, above, below, motion } => {
                 let reference = added::Reference { name: above.as_deref().or(below.as_deref()).unwrap_or(""), above: above.is_some() };
                 added::add(playback, &mut work, added::Addition { target, label, image, at: [*x, *y], mount, reference, motion: motion.as_ref() })?
