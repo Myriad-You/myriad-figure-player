@@ -80,10 +80,11 @@ public enum RigTurnKeyforms {
         guard let family = family(p), let keyforms, !p.mounted else { return nil }
         let key = measured(keyforms,p,family)
         guard ["mouth","nose","brow:L","brow:R"].contains(family) else { return key }
-        guard let key else { return keyforms["face"] }
+        guard let key else { return keyforms["face"].map(evenedFace) }
         // 19942e025: one keyed across but not nodding nods with the skin under it (the face's up/down, without the
         // face's colour), else the computed nod leaves it behind while the eyes and the face go down.
-        guard key.up == nil || key.down == nil, var up = keyforms["face"]?.up, var down = keyforms["face"]?.down else { return key }
+        guard key.up == nil || key.down == nil, let face = keyforms["face"], let faceUp = face.up, let faceDown = face.down else { return key }
+        var up = evened(faceUp), down = evened(faceDown)
         up.multiply = nil; down.multiply = nil
         return .init(plus: key.plus,minus: key.minus,up: up,down: down)
     }
@@ -94,7 +95,61 @@ public enum RigTurnKeyforms {
         let digits = p.name.flatMap { $0.hasPrefix("front-hair-") ? $0.dropFirst("front-hair-".count) : nil }
         if family == "front-hair", let digits, !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }) { own = "front-hair:" + digits }
         else if family.hasPrefix("eye:"), ["iris","irides","lovestruck-heart"].contains(where: p.role.contains) { own = "iris:" + family.dropFirst("eye:".count) }
-        return own.flatMap { keyforms[$0] } ?? keyforms[family]
+        if let own, let key = keyforms[own] { return key }
+        return family == "face" ? keyforms[family].map(evenedFace) : keyforms[family]
+    }
+    /// FACE_EVENING: how far the face's key is evened, as a share of its box: the standard deviation of the average it is
+    /// taken by.
+    static let faceEvening = 0.08
+    /// EVENED_FROM, EVENED_BY: where down its box the face's key begins to be evened, and from where it is wholly so: her
+    /// jaw, not her temples.
+    static let evenedFrom = 0.5, evenedBy = 0.8
+    /// evenedFace: the face's key, evened. It is fitted along the drawn line of her jaw, and the fit leaves small bumps there
+    /// from one lattice point to the next, which draw her chin flat or with a corner either side. The skin has no feature of
+    /// its own to keep in place, so its key can be averaged over its neighbours; above the jaw it is left as fitted, where it meets
+    /// her ears. A mouth, nose or brow that takes the face's key takes it evened too, and stays on the skin.
+    static func evenedFace(_ face: Key) -> Key {
+        .init(plus: evened(face.plus),minus: evened(face.minus),up: face.up.map(evened),down: face.down.map(evened))
+    }
+    /// evenedLattice: a lattice with its lower part averaged over its neighbours, across and then down. Past an edge the offsets go on as they
+    /// came to it (each the edge's twice less the one as far inside), so a key that only moves or stretches the part is left
+    /// as it is.
+    static func evened(_ lattice: Lattice) -> Lattice {
+        let grid = lattice.grid, last = grid - 1
+        let deviation: Double = faceEvening * Double(last)
+        let reach = Int((3 * deviation).rounded(.up))
+        var weights: [Double] = [], total = 0.0
+        for n in 0...(2 * reach) {
+            let d = Double(n - reach)
+            let weight = exp(-0.5 * d * d / (deviation * deviation))
+            weights.append(weight); total += weight
+        }
+        func averaged(_ values: [Double], _ step: Int, _ across: Int) -> [Double] {
+            var out = values
+            for line in 0..<grid {
+                for c in 0..<2 {
+                    func at(_ n: Int) -> Double { values[(line * across + n * step) * 2 + c] }
+                    for n in 0..<grid {
+                        var sum = 0.0
+                        for k in -reach...reach {
+                            let m = n + k
+                            let value: Double = m < 0 ? 2 * at(0) - at(-m) : m > last ? 2 * at(last) - at(2 * last - m) : at(m)
+                            sum += weights[k + reach] * value
+                        }
+                        out[(line * across + n * step) * 2 + c] = sum / total
+                    }
+                }
+            }
+            return out
+        }
+        let even = averaged(averaged(lattice.back,1,grid),grid,1)
+        var back = lattice.back
+        for n in back.indices {
+            let down = Double(n / 2 / grid) / Double(last)
+            let t: Double = max(0,min(1,(down - evenedFrom) / (evenedBy - evenedFrom)))
+            back[n] += (even[n] - back[n]) * t * t * (3 - 2 * t)
+        }
+        return .init(box: lattice.box,grid: grid,back: back,multiply: lattice.multiply)
     }
     /// WHOLE_PARTS: the parts her head is made of, each keyed over its whole outline. Their nod key bends most along that
     /// outline (the jaw, the chin), so read where the turn has taken a point it is read off the line it was fitted to, and

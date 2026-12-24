@@ -1087,7 +1087,12 @@ Y = y0 + (y1 − y0) · j / (grid − 1)
 
 and its offset is `back[(j · grid + i) · 2]` (dx) and `back[(j · grid + i) · 2 + 1]` (dy). Points are stored row by
 row from the top, each row left to right. The point at rest is (X + dx, Y + dy). Between points the offset is
-bilinear, and outside the box it is held at the edge. The player inverts the lattice to find, for each rest vertex,
+bilinear, and outside the box it is held at the edge. The `face` key's lattices, wherever they are used, are first
+averaged over their neighbours, across and then down, by a Gaussian whose standard deviation is 0.08 of the box, cut
+at three deviations: the fit along the jaw leaves small bumps that would show in the line of the chin. The average takes over
+down the box, from none at half its height to all of it at 0.8 (`3t² − 2t³` between). Past an edge
+the offsets are taken as twice the edge's less the one as far inside, so a key that only moves or stretches the face
+is used as it is. The player inverts the lattice to find, for each rest vertex,
 where it lies in the turned drawing.
 
 A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). Partly

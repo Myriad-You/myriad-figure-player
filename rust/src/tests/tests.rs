@@ -5303,3 +5303,33 @@ fn her_top_takes_its_room_along_its_drawing_before_the_garments_after_the_arm_ly
     let along: Vec<bool> = mesh.hosts.iter().map(Option::is_some).collect();
     assert_eq!(along, [vec![false], vec![true; 9], vec![false, true]].concat());
 }
+
+/// As src/head/turnKeyforms.test.ts.
+#[test]
+fn the_faces_key_is_evened_and_a_mouth_without_a_key_goes_with_the_skin() {
+    let grid = 17;
+    let lattice = |dy: &dyn Fn(usize, usize) -> f64| crate::package::Lattice {
+        bounds: [0.0, 0.0, 160.0, 160.0],
+        grid,
+        back: (0..grid * grid).flat_map(|n| [0.25 * (n % grid) as f64 - 3.0, dy(n % grid, n / grid)]).collect(),
+        multiply: None,
+    };
+    // A move and a stretch stay.
+    let plain = lattice(&|i, j| 5.0 - 0.5 * j as f64 + 0.125 * i as f64);
+    for (is, was) in crate::keyform::evened(&plain).back.iter().zip(&plain.back) {
+        assert!((is - was).abs() < 1e-9, "{is} for {was}");
+    }
+    // A bump of the fit goes, on the face alone.
+    let flat = lattice(&|_, _| 5.0);
+    let bumped = lattice(&|i, j| if i == 6 && j == grid - 1 { 11.0 } else { 5.0 });
+    let key = crate::package::TurnKey { plus: bumped.clone(), minus: flat.clone(), up: Some(bumped), down: Some(flat) };
+    let keys: std::collections::HashMap<_, _> = ["face", "ears"].map(|family| (family.to_string(), key.clone())).into();
+    let lifted = |role: &str| {
+        let part: crate::package::Layer = serde_json::from_value(layer(role, role, None, None, [0.0, 0.0, 160.0, 200.0])).unwrap();
+        let bound = crate::keyform::bind_part(&keys, &part, &[[58.5, 190.0]]).unwrap();
+        [crate::keyform::offset(&bound, 0, 1.0, 0.0)[1], crate::keyform::offset(&bound, 0, 0.0, 1.0)[1]]
+    };
+    assert!((lifted("face")[0] + 5.0).abs() < 2.0, "{:?}", lifted("face"));
+    assert!((lifted("ears")[0] + 11.0).abs() < 0.1, "{:?}", lifted("ears"));
+    assert_eq!(lifted("nose"), lifted("face"));
+}

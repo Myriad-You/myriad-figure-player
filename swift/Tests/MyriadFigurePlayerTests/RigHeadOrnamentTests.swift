@@ -368,3 +368,29 @@ private func ornamentCarried(on role: String, move: (Double, Double) -> SIMD2<Do
         #expect(far > 0.5,"\(role) \(far)")
     }
 }
+
+/// As src/head/turnKeyforms.test.ts.
+@Test func theFacesKeyIsEvenedAndAMouthWithoutAKeyGoesWithTheSkin() throws {
+    let grid = 17
+    func lattice(_ dy: (Int, Int) -> Double) -> RigTurnKeyforms.Lattice {
+        var back: [Double] = []
+        for n in 0..<(grid * grid) { back += [0.25 * Double(n % grid) - 3,dy(n % grid,n / grid)] }
+        return .init(box: [0,0,160,160],grid: grid,back: back)
+    }
+    // A move and a stretch stay.
+    let plain = lattice { i, j in 5 - 0.5 * Double(j) + 0.125 * Double(i) }
+    let evened = RigTurnKeyforms.evened(plain)
+    #expect(zip(evened.back,plain.back).allSatisfy { abs($0 - $1) < 1e-9 })
+    // A bump of the fit goes, on the face alone.
+    let flat = lattice { _, _ in 5 }, bumped = lattice { i, j in i == 6 && j == grid - 1 ? 11 : 5 }
+    let key = RigTurnKeyforms.Key(plus: bumped,minus: flat,up: bumped,down: flat)
+    let keys: RigTurnKeyforms.Keyforms = ["face": key,"ears": key]
+    func lifted(_ role: String) throws -> [Double] {
+        let bound = try #require(RigTurnKeyforms.bind(keys,part: .init(group: "head",role: role,side: nil,name: role),rest: [.init(58.5,190)]))
+        return [RigTurnKeyforms.offset(bound,vertex: 0,amount: 1,nod: 0).y,RigTurnKeyforms.offset(bound,vertex: 0,amount: 0,nod: 1).y]
+    }
+    let face = try lifted("face"), ears = try lifted("ears"), nose = try lifted("nose")
+    #expect(abs(face[0] + 5) < 2,"\(face)")
+    #expect(abs(ears[0] + 11) < 0.1,"\(ears)")
+    #expect(nose == face)
+}
