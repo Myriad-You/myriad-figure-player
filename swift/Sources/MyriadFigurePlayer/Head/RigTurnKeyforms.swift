@@ -78,12 +78,7 @@ public enum RigTurnKeyforms {
     /// A piece that follows what it is worn on takes none: its role's were fitted on other pieces (layerMount.ts).
     public static func key(_ keyforms: Keyforms?, _ p: Part) -> Key? {
         guard let family = family(p), let keyforms, !p.mounted else { return nil }
-        // A lock, an iris, or a piece that follows its own key has a key of its own; else its family's.
-        var own = p.ownKey
-        let digits = p.name.flatMap { $0.hasPrefix("front-hair-") ? $0.dropFirst("front-hair-".count) : nil }
-        if family == "front-hair", let digits, !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }) { own = "front-hair:" + digits }
-        else if family.hasPrefix("eye:"), ["iris","irides","lovestruck-heart"].contains(where: p.role.contains) { own = "iris:" + family.dropFirst("eye:".count) }
-        let key = own.flatMap { keyforms[$0] } ?? keyforms[family]
+        let key = measured(keyforms,p,family)
         guard ["mouth","nose","brow:L","brow:R"].contains(family) else { return key }
         guard let key else { return keyforms["face"] }
         // 19942e025: one keyed across but not nodding nods with the skin under it (the face's up/down, without the
@@ -91,6 +86,25 @@ public enum RigTurnKeyforms {
         guard key.up == nil || key.down == nil, var up = keyforms["face"]?.up, var down = keyforms["face"]?.down else { return key }
         up.multiply = nil; down.multiply = nil
         return .init(plus: key.plus,minus: key.minus,up: up,down: down)
+    }
+    /// measuredKey: the key measured on the layer or its family, before what a feature borrows from the face.
+    private static func measured(_ keyforms: Keyforms, _ p: Part, _ family: String) -> Key? {
+        // A lock, an iris, or a piece that follows its own key has a key of its own; else its family's.
+        var own = p.ownKey
+        let digits = p.name.flatMap { $0.hasPrefix("front-hair-") ? $0.dropFirst("front-hair-".count) : nil }
+        if family == "front-hair", let digits, !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }) { own = "front-hair:" + digits }
+        else if family.hasPrefix("eye:"), ["iris","irides","lovestruck-heart"].contains(where: p.role.contains) { own = "iris:" + family.dropFirst("eye:".count) }
+        return own.flatMap { keyforms[$0] } ?? keyforms[family]
+    }
+    /// WHOLE_PARTS: the parts her head is made of, each keyed over its whole outline. Their nod key bends most along that
+    /// outline (the jaw, the chin), so read where the turn has taken a point it is read off the line it was fitted to, and
+    /// the jaw buckles: at the corners their turn and nod are added.
+    static let wholeParts: Set<String> = ["face","front-hair","back-hair","ears","neck","neckwear"]
+    /// composesCorners: whether a layer's corner keys are composed (turnedNod) rather than added: a small part's, told by
+    /// its family, where its nod was measured on it. One that nods with the face goes as the face does, or it slides over the skin.
+    static func composesCorners(_ keyforms: Keyforms?, _ p: Part) -> Bool {
+        guard let keyforms, let family = family(p), !wholeParts.contains(family), let key = measured(keyforms,p,family) else { return false }
+        return key.up != nil && key.down != nil
     }
 
     /// Whether a layer's turn and its nod are both drawn: the computed head moves it in neither (`unkeyed`).
@@ -106,7 +120,8 @@ public enum RigTurnKeyforms {
             public let plus, minus: [Float]
             public let up, down: [Float]?
         }
-        /// At the full turn and the full nod together, per turn side and nod side (turnedNod, 2813540ee). Nil without a
+        /// At the full turn and the full nod together, per turn side and nod side (turnedNod, 2813540ee, or the two added:
+        /// composesCorners). Nil without a
         /// nod key, or where a caller built the turn by hand.
         public struct Corners: Codable, Sendable, Equatable {
             public var plusUp, plusDown, minusUp, minusDown: [Float]
@@ -127,9 +142,10 @@ public enum RigTurnKeyforms {
         guard let key = key(keyforms,part) else { return nil }
         let family = family(part)
         if let family, accessoryKeys.contains(family), !holds(key,rest) { return nil }
-        guard family == "mouth" else { return bind(key,rest: rest) }
+        let composed = composesCorners(keyforms,part)
+        guard family == "mouth" else { return bind(key,rest: rest,composed: composed) }
         let own = fitted ?? rest
-        return unsheared(bind(key,rest: own),rest: own,at: rest)
+        return unsheared(bind(key,rest: own,composed: composed),rest: own,at: rest)
     }
     /// ACCESSORY_KEYS, HELD_SHARE (`:126`–`:127`): an accessory's key is fitted on the pieces of that kind the decomposition
     /// had. A piece lying outside its box is another one (h00: an earring recovered by the import beside the right ear,
@@ -182,16 +198,23 @@ public enum RigTurnKeyforms {
         return out
     }
     /// bindTurnKey (`:193`, aa341cc52): a key's offsets at each rest point (x, y per point), with the corners composed where
-    /// it nods (2813540ee).
-    public static func bind(_ key: Key, rest: [SIMD2<Float>]) -> Bound {
+    /// it nods (2813540ee), or its turn and nod added there.
+    public static func bind(_ key: Key, rest: [SIMD2<Float>], composed: Bool = true) -> Bound {
         let nod = key.up != nil && key.down != nil
         let tinted = truthy(key.plus.multiply) || truthy(key.minus.multiply) || nod && (truthy(key.up!.multiply) || truthy(key.down!.multiply))
         let plus = invert(key.plus,rest), minus = invert(key.minus,rest)
-        return .init(plus: plus,minus: minus,up: nod ? invert(key.up!,rest) : nil,down: nod ? invert(key.down!,rest) : nil,
+        let up = nod ? invert(key.up!,rest) : nil, down = nod ? invert(key.down!,rest) : nil
+        func added(_ turn: [Float], _ nodded: [Float]) -> [Float] { turn.indices.map { i in Float(Double(turn[i]) + Double(nodded[i])) } }
+        var corners: Bound.Corners?
+        if let up, let down {
+            corners = composed ? turnedNod(key,rest: rest,plus: plus,minus: minus)
+                : .init(plusUp: added(plus,up),plusDown: added(plus,down),minusUp: added(minus,up),minusDown: added(minus,down))
+        }
+        return .init(plus: plus,minus: minus,up: up,down: down,
                      multiply: tinted ? .init(plus: multiply(of: key.plus),minus: multiply(of: key.minus),up: nod ? multiply(of: key.up!) : nil,down: nod ? multiply(of: key.down!) : nil) : nil,
-                     corners: nod ? turnedNod(key,rest: rest,plus: plus,minus: minus) : nil)
+                     corners: corners)
     }
-    /// turnedNod (`:223`, 2813540ee): the corner keys, composed rather than summed: each rest point turned, then nodded as
+    /// turnedNod (`:223`, 2813540ee): a small part's corner keys, composed rather than summed: each rest point turned, then nodded as
     /// the nod key moves the place it was turned to. Summed, a turn and a nod that each narrow a part along the same line
     /// (the far eye by the turn and its lid by the nod) take its width away twice over, and it folds; composed, the nod
     /// narrows what the turn left. The place is taken less the part's whole move in the turn, so a small part's nod key is
@@ -371,7 +394,7 @@ public enum RigTurnKeyforms {
     }
     /// turnKeyformOffset (`:453`): at `amount` of the full turn (−1…1) and `nod` of the full nod. Along either axis it is
     /// that key mixed by its share; in between, the four keys around the pose mix bilinearly, as a 2D deformer mixes
-    /// its keyforms, the corner composed (turnedNod, 2813540ee).
+    /// its keyforms, the corner composed or added (composesCorners).
     public static func offset(_ bound: Bound, vertex: Int, amount: Double, nod: Double = 0) -> SIMD2<Double> {
         let key = amount >= 0 ? bound.plus : bound.minus, share = jsMin(1,abs(amount))
         // An index past the key reads undefined in the source: NaN.

@@ -330,3 +330,41 @@ private func ornamentCarried(on role: String, move: (Double, Double) -> SIMD2<Do
         #expect(hypot(at.x - Double(r.x),at.y - Double(r.y)) < 0.3, "\(r) → \(at)")
     }
 }
+
+/// As src/head/turnKeyforms.test.ts: the turn slides everything aside, and the nod lifts only a strip about x 50.
+@Test func atACornerThePartsHerHeadIsMadeOfTakeTheirTurnAndNodAdded() throws {
+    func lattice(_ back: (Double) -> [Double]) -> RigTurnKeyforms.Lattice {
+        .init(box: [0,0,100,100],grid: 21,back: (0..<441).flatMap { back(Double($0 % 21) * 5) })
+    }
+    func aside(_ dx: Double) -> RigTurnKeyforms.Lattice { lattice { x in [dx * (1 - abs(x - 50) / 50),0] } }
+    let lifted = lattice { x in [0,max(0,1 - abs(x - 50) / 20) * 8] }
+    let key = RigTurnKeyforms.Key(plus: aside(-12),minus: aside(12),up: lifted,down: lifted)
+    let families = ["face","front-hair","front-hair:2","back-hair","ears","neck","neckwear","eye:L","iris:L","brow:L","earwear","headwear"]
+    var keys: RigTurnKeyforms.Keyforms = .init(uniqueKeysWithValues: families.map { ($0,key) })
+    keys["mouth"] = .init(plus: key.plus,minus: key.minus)
+    let rest: [SIMD2<Float>] = [.init(42,50),.init(50,50),.init(58,50)]
+    /// How far a corner is from its turn and its nod added, at most.
+    func bend(_ name: String, _ role: String, _ side: String? = nil) throws -> Double {
+        let bound = try #require(RigTurnKeyforms.bind(keys,part: .init(group: "head",role: role,side: side,name: name),rest: rest))
+        var most = 0.0
+        for (turn, nod) in [(1.0,1.0),(1.0,-1.0),(-1.0,1.0),(-1.0,-1.0)] {
+            for v in rest.indices {
+                let both = RigTurnKeyforms.offset(bound,vertex: v,amount: turn,nod: nod)
+                let turned = RigTurnKeyforms.offset(bound,vertex: v,amount: turn,nod: 0)
+                let nodded = RigTurnKeyforms.offset(bound,vertex: v,amount: 0,nod: nod)
+                most = max(most,abs(both.x - turned.x - nodded.x),abs(both.y - turned.y - nodded.y))
+            }
+        }
+        return most
+    }
+    let added = ["face","front-hair","front-hair-2","back-hair","ears","neck","neckwear","mouth-close","nose"]
+    for name in added {
+        let far = try bend(name,name == "front-hair-2" ? "front-hair" : name)
+        #expect(far < 1e-4,"\(name) \(far)")
+    }
+    let composed: [(String,String?)] = [("eyewhite","L"),("irides","L"),("eyebrow","L"),("earwear",nil),("headwear",nil)]
+    for (role, side) in composed {
+        let far = try bend(role,role,side)
+        #expect(far > 0.5,"\(role) \(far)")
+    }
+}
