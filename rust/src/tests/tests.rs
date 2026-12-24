@@ -4696,15 +4696,16 @@ fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer(
 }
 
 /// A layer of hair bound to its strands as the reference player binds it (`bindHair`, `fixtures/hair-oracle.json`): a
-/// side lock, a lock of two strands and her back hair of five, and locks whose far hair lies past every strand's reach,
+/// side lock, a lock of two strands and her back hair of five, back hair with a stray end among longer strands, with one
+/// just too long to be one, and short all over, and locks whose far hair lies past every strand's reach,
 /// to the bit; and the front locks held at her hairline (`bindHairSurface`): along their roots (under hair far from
 /// every strand, the nearest one's, even weighed a little on two), or at a rectangle, in its corners as along its sides;
-/// one held nowhere has no pin at all.
+/// one held nowhere has no pin at all; and where it is put when swung inside out (`constrain`).
 #[test]
 fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/hair-oracle.json")).unwrap();
     let shells = oracle["shells"].as_array().unwrap();
-    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [9, 2]);
+    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [13, 2]);
     let bits = |v: &serde_json::Value| -> Vec<u32> { v.as_array().unwrap().iter().map(|x| (x.as_f64().unwrap() as f32).to_bits()).collect() };
     let own = |v: &[f32]| v.iter().map(|w| w.to_bits()).collect::<Vec<_>>();
     let mut unheld = Vec::new();
@@ -4742,6 +4743,12 @@ fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
             }
             assert_eq!(pins.map(own), (!case["pins"].is_null()).then(|| bits(&case["pins"])), "{name}: pins");
             assert_eq!(own(mobility), bits(&case["mobility"]), "{name}: mobility");
+            let points = |v: &serde_json::Value| -> Vec<[f32; 2]> {
+                let n: Vec<f32> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+                n.chunks(2).map(|p| [p[0], p[1]]).collect()
+            };
+            let settled = hair.settled(&range, points(&case["swung"]), &points(&case["rest"])).unwrap();
+            assert_eq!(own(settled.as_flattened()), bits(&case["settled"]), "{name}: turned back from inside out");
         }
     }
     // Every other front lock is held: the oracle's pin is on.

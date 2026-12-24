@@ -142,3 +142,38 @@ test('the moving primary pose is the reference, with no accumulated correction',
     }
   }
 })
+
+test('hair carried inside out turns back as smoothly as it swings, never by a jump', () => {
+  // Two locks side by side on one mesh; the first swings into and past the second.
+  const [columns, rows] = [4, 4]
+  const rest: number[] = []
+  const indices: number[] = []
+  const along: number[] = []
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      rest.push(x * 10, y * 10)
+      along.push(y / (rows - 1))
+      const a = y * columns + x
+      if (x < columns - 1 && y < rows - 1) indices.push(a, a + 1, a + columns + 1, a, a + columns + 1, a + columns)
+    }
+  }
+  const surface = bindHairSurface(new Float32Array(rest), new Uint16Array(indices), new Float32Array(along), null)
+  let before = surface.base.slice()
+  let farthest = 0
+  for (let swing = 0; swing <= 100; swing += 0.25) {
+    for (let v = 0; v < along.length; v++) {
+      surface.candidate[v * 2] = rest[v * 2] + swing * along[v] ** 2 * (v % columns < 2 ? 1 : -0.2)
+      surface.candidate[v * 2 + 1] = rest[v * 2 + 1]
+    }
+    constrainHairSurface(surface)
+    // A quarter of a pixel more swing moves nothing by more than a pixel or so (15 at once, where a cell could turn either way).
+    for (let i = 0; i < before.length; i += 2) {
+      const moved = Math.hypot(surface.candidate[i] - before[i], surface.candidate[i + 1] - before[i + 1])
+      assert.ok(moved < 1.5, `at ${swing} vertex ${i / 2} moves ${moved}`)
+      farthest = Math.max(farthest, surface.candidate[i] - rest[i])
+    }
+    before = surface.candidate.slice()
+  }
+  // It is not held back to do so: the locks still swing as far as the mesh between them gives.
+  assert.ok(farthest > 10, `${farthest}`)
+})

@@ -351,6 +351,13 @@ impl Hair {
         self.layers.iter().find(|l| l.range == *range).map(|l| (l.pins.as_deref(), l.mobility.as_slice()))
     }
 
+    /// Where the vertices of the layer of locks on `range` are put, swung to `swung` from `base`.
+    #[cfg(test)]
+    pub(crate) fn settled(&self, range: &std::ops::Range<usize>, mut swung: Vec<[f32; 2]>, base: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
+        constrain(self.layers.iter().find(|l| l.range == *range)?, &mut swung, base);
+        Some(swung)
+    }
+
     /// The fastest any lock swings against its root, in canvas pixels per second
     /// (`RigSceneMotion.hairSwing`): her player draws more often while it is fast.
     pub(crate) fn swing(&self) -> f64 {
@@ -516,6 +523,8 @@ fn hair_layer(
     // her head instead of swinging with the side lock (`bindHair`); all of the layer hangs back from
     // a tilt alike, by its height (`Hang`).
     let side_lock = front && count == 1 && dynamics[0].0 > 1.0;
+    let depths = if front { Vec::new() } else { depth_strands(strands, reference) };
+    let depths = if depths.is_empty() { strands } else { &depths[..] };
     let (mut weights, mut along) = (vec![0.0f32; rest.len() * count], vec![0.0f32; rest.len()]);
     for (v, p) in rest.iter().enumerate() {
         let (x, y) = (p[0] as f64, p[1] as f64);
@@ -528,17 +537,17 @@ fn hair_layer(
         let (mut root, mut tip) = (0.0, 0.0);
         let reach = if side_lock { total.min(1.0) } else { 1.0 };
         if total > 1e-6 {
-            for (j, s) in strands.iter().enumerate() {
+            for (j, depth) in depths.iter().enumerate() {
                 // (Kept in singles, as the web keeps it, before it is weighed further: by its reach, then by its
                 // lock's amplitude, in that order.)
                 let w = (weights[v * count + j] as f64 / total) as f32 as f64;
-                root += w * s.root_y;
-                tip += w * s.tip_y;
+                root += w * depth.root_y;
+                tip += w * depth.tip_y;
                 weights[v * count + j] = (w * reach * dynamics[j].0) as f32;
             }
         } else {
             weights[v * count] = if side_lock { 0.0 } else { dynamics[0].0 as f32 };
-            (root, tip) = (strands[0].root_y, strands[0].tip_y);
+            (root, tip) = (depths[0].root_y, depths[0].tip_y);
         }
         along[v] = clamp((y - root) / (tip - root).max(1.0), 0.0, 1.0) as f32;
     }
@@ -617,6 +626,30 @@ fn hair_layer(
     Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between: (cells > 1).then(|| Between::new([cols, rows], cells)) }
 }
 
+/// A strand of rear hair shorter than this, in face heights, is a stray end (`STRAY_STRAND`). A vertex has one depth down
+/// the hair, averaged over the strands it follows; averaged with a strand a few pixels long, it ran from root to end
+/// within a row or two of the mesh, and the swing of the long lock beside it folded the hair there. So depth beside a
+/// stray end is measured along a longer strand: longer by `STRAY_RUN` times what it is short of this length, `STRAY_RISE`
+/// of that above its root and the rest below its end. Most of the way down to its root the hair still stays with her
+/// head; its own end is less than the whole way down, and swings less than it did.
+const STRAY_STRAND: f64 = 0.45;
+const STRAY_RUN: f64 = 3.0;
+const STRAY_RISE: f64 = 0.15;
+
+/// Rear hair's strands as depth is measured along them (`depthStrands`): stray ends made longer; none when every strand
+/// is one, each then keeping its own.
+fn depth_strands(strands: &[Strand], face_height: f64) -> Vec<Strand> {
+    let missing = |s: &Strand| STRAY_STRAND * face_height - (s.tip_y - s.root_y);
+    if strands.iter().all(|s| missing(s) > 0.0) {
+        return Vec::new();
+    }
+    let longer = |s: &Strand| {
+        let more = STRAY_RUN * missing(s).max(0.0);
+        Strand { root_y: s.root_y - STRAY_RISE * more, tip_y: s.tip_y + (1.0 - STRAY_RISE) * more, ..*s }
+    };
+    strands.iter().map(longer).collect()
+}
+
 /// Twin tails swing from their ties, not from the scalp: looser, and they swing past and back
 /// once before they settle (figure's `TIED_FREQUENCY`, `TIED_DAMPING`).
 const TIED: (f64, f64) = (0.85, 0.4);
@@ -681,6 +714,7 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
         })
         .collect();
     let mobility = &layer.mobility;
+    open_turned_cells(layer, candidate, base);
     for pass in 0..64 {
         let mut corrected = false;
         if pass < 32 {
@@ -729,6 +763,46 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
             corrected = true;
         }
         if !corrected {
+            break;
+        }
+    }
+}
+
+/// `openTurnedCells` (hairSurface.ts): a triangle the swing carried inside out first has its corners' swing drawn together,
+/// about where they swing between them, just as far as it takes to lie flat, so that the projection above never takes one
+/// of two ways to turn it back on a hair's difference; one that is not inside out is left as it is.
+fn open_turned_cells(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
+    let d = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
+    let area = |[a, b, c]: [[f64; 2]; 3]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    for pass in 0..12 {
+        let mut opened = false;
+        for n in 0..layer.triangles.len() {
+            let t = layer.triangles[if pass % 2 == 1 { layer.triangles.len() - 1 - n } else { n }].map(|i| i as usize);
+            let rest = t.map(|i| d(base[i]));
+            let reference = area(rest);
+            let now = area(t.map(|i| d(candidate[i])));
+            if reference <= 1e-6 || now >= reference * -1e-5 {
+                continue;
+            }
+            let [a, b, c] = std::array::from_fn(|k| {
+                let p = d(candidate[t[k]]);
+                [p[0] - rest[k][0], p[1] - rest[k][1]]
+            });
+            // The less a corner may move, the more the others come to it.
+            let [wa, wb, wc] = t.map(|i| 1.0 / (layer.mobility[i] as f64).max(1e-6));
+            let middle: [f64; 2] = std::array::from_fn(|k| (a[k] * wa + b[k] * wb + c[k] * wc) / (wa + wb + wc));
+            // Its area with a share s of the swing between its corners is reference + linear s + square s²: s at the first 0.
+            let square = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let linear = now - reference - square;
+            let share = 2.0 * reference / ((linear * linear - 4.0 * square * reference).max(0.0).sqrt() - linear);
+            for (k, swing) in [a, b, c].into_iter().enumerate() {
+                if layer.mobility[t[k]] > 0.0 {
+                    candidate[t[k]] = std::array::from_fn(|i| (rest[k][i] + middle[i] + share * (swing[i] - middle[i])) as f32);
+                }
+            }
+            opened = true;
+        }
+        if !opened {
             break;
         }
     }

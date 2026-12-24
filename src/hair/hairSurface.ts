@@ -7,6 +7,9 @@ const MAX_SECONDARY_EDGE_RATIO = 1.25
 // Dense long-hair meshes need more propagation than a single strand; safe
 // surfaces still exit on the first pass without changing their amplitude.
 const MAX_PROJECTION_PASSES = 32
+// Turned-over cells meet at their corners, so opening one can turn a neighbour; what a few passes leave, the
+// projection takes.
+const MAX_OPENING_PASSES = 12
 
 /** Local shape constraints applied after the hair's own motion; not a second physics clock. */
 export interface HairSurface {
@@ -137,6 +140,7 @@ export function constrainHairSurface(surface: HairSurface): void {
     const a = edges[e] * 2; const b = edges[e + 1] * 2
     maxEdgeLengths[e / 2] = Math.hypot(base[b] - base[a], base[b + 1] - base[a + 1]) * MAX_SECONDARY_EDGE_RATIO
   }
+  openTurnedCells(surface)
   // Length projection can re-compress neighbouring triangles. In strongly
   // tangled inputs finish with orientation-only relaxation: preserving topology
   // takes priority over the soft 2D stretch tolerance. Ordinary poses exit early.
@@ -190,6 +194,62 @@ export function constrainHairSurface(surface: HairSurface): void {
       corrected = true
     }
     if (!corrected) break
+  }
+}
+
+/**
+ * A fast swing can carry a row of cells past one another, inside out. There are two ways to turn such a cell back, and
+ * the projection above took one or the other on a hair's difference: a lock's end jumped for a single frame. So a cell
+ * that is inside out first has its corners' swing drawn together, about where they swing between them, just as far as it
+ * takes to lie flat. How far follows from how far it has turned, continuously but for one case, and a cell that is not
+ * inside out is left as it is.
+ *
+ * The one case: a cell swung wholly the other way across, and just then flattened to nothing along as well. A hair
+ * before that it is inside out, and drawn back to where it first lay flat, well short of its full swing; a hair past it
+ * both ways are reversed, it is the right side out again, turned half round, and is left there. Its corners still jump
+ * between the two.
+ */
+function openTurnedCells({ base, candidate: p, mobility: w, indices }: HairSurface): void {
+  for (let pass = 0; pass < MAX_OPENING_PASSES; pass++) {
+    let opened = false
+    for (let n = 0; n < indices.length; n += 3) {
+      const t = pass % 2 ? indices.length - 3 - n : n
+      const a = indices[t] * 2
+      const b = indices[t + 1] * 2
+      const c = indices[t + 2] * 2
+      const reference = area(base, a, b, c)
+      if (reference <= 1e-6 || area(p, a, b, c) >= reference * -1e-5) continue
+      const ax = p[a] - base[a]
+      const ay = p[a + 1] - base[a + 1]
+      const bx = p[b] - base[b]
+      const by = p[b + 1] - base[b + 1]
+      const cx = p[c] - base[c]
+      const cy = p[c + 1] - base[c + 1]
+      // The less a corner may move, the more the others come to it.
+      const wa = 1 / Math.max(w[a / 2], 1e-6)
+      const wb = 1 / Math.max(w[b / 2], 1e-6)
+      const wc = 1 / Math.max(w[c / 2], 1e-6)
+      const mx = (ax * wa + bx * wb + cx * wc) / (wa + wb + wc)
+      const my = (ay * wa + by * wb + cy * wc) / (wa + wb + wc)
+      // Its area with a share s of the swing between its corners is reference + linear s + square s^2: s at the first 0.
+      const square = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+      const linear = area(p, a, b, c) - reference - square
+      const share = 2 * reference / (Math.sqrt(Math.max(0, linear * linear - 4 * square * reference)) - linear)
+      if (w[a / 2] > 0) {
+        p[a] = base[a] + mx + share * (ax - mx)
+        p[a + 1] = base[a + 1] + my + share * (ay - my)
+      }
+      if (w[b / 2] > 0) {
+        p[b] = base[b] + mx + share * (bx - mx)
+        p[b + 1] = base[b + 1] + my + share * (by - my)
+      }
+      if (w[c / 2] > 0) {
+        p[c] = base[c] + mx + share * (cx - mx)
+        p[c + 1] = base[c + 1] + my + share * (cy - my)
+      }
+      opened = true
+    }
+    if (!opened) break
   }
 }
 
