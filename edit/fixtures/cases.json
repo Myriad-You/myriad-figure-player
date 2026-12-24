@@ -766,6 +766,60 @@
           }
         ]
       }
+    },
+    {
+      "arms": "joints",
+      "expect": {
+        "atlas": null,
+        "manifest": "1cea391c861f7defddd5755202fa41b26aeafd69ef0eb17c20145de5dbed3b6b",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "put a gesture's elbow and wrist, and the hanging arm's elbow, elsewhere",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "joint": "elbow",
+            "op": "arm",
+            "pose": "raised",
+            "side": "R",
+            "target": "chest",
+            "x": 113.5,
+            "y": 276
+          },
+          {
+            "joint": "wrist",
+            "op": "arm",
+            "pose": "raised",
+            "side": "R",
+            "target": "chest",
+            "x": 58,
+            "y": 292.25
+          },
+          {
+            "joint": "elbow",
+            "op": "arm",
+            "pose": "rest",
+            "side": "R",
+            "target": "chest",
+            "x": 116,
+            "y": 312
+          }
+        ]
+      }
     }
   ]
 }

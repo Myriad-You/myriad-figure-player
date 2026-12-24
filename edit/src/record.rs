@@ -121,6 +121,9 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "is_zero")]
         swivel: f64,
     },
+    /// Put the shoulder, elbow or wrist (`joint`) of the arm `side` at (`x`, `y`) on the canvas: as the gesture `target`
+    /// draws it raised, or as the portrait has it hanging (docs/edit-record.md §4.15).
+    Arm { target: String, side: Hand, pose: ArmPose, joint: ArmJoint, x: f64, y: f64 },
     /// Put these strands in place of the ones the layer of hair named `target` swings by, left to right; none, and it
     /// does not swing (docs/edit-record.md §4.14).
     Strands { target: String, strands: Vec<Strand> },
@@ -142,6 +145,7 @@ impl Step {
             | Step::Replace { target, .. }
             | Step::Rename { target, .. }
             | Step::Hold { target, .. }
+            | Step::Arm { target, .. }
             | Step::Strands { target, .. }
             | Step::Joint { target, .. } => target,
         }
@@ -190,6 +194,22 @@ impl Hand {
             Hand::R => "R",
         }
     }
+}
+
+/// Which of a gesture's two poses (docs/format.md §5.3.6): hanging, or as the gesture draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArmPose {
+    Rest,
+    Raised,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArmJoint {
+    Shoulder,
+    Elbow,
+    Wrist,
 }
 
 /// A colour the pixels are multiplied by, and how much of it: 0 leaves them, 100 is the whole of it.
@@ -370,6 +390,10 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                     return Err(at(format!("out, up and forward must be within ±{MOST_OFF}, swivel within ±{MOST_SWIVEL}")));
                 }
             }
+            Step::Arm { target, x, y, .. } => {
+                text(target, "target", 64).map_err(at)?;
+                point(*x, *y).map_err(at)?;
+            }
             Step::Strands { strands, .. } => {
                 if strands.len() > MAX_STRANDS {
                     return Err(at(format!("strands must be at most {MAX_STRANDS}")));
@@ -415,7 +439,7 @@ fn reference(above: &Option<String>, below: &Option<String>) -> Result<(), Strin
 }
 
 /// docs/format.md §2.4 coordinate.
-fn is_coordinate(value: f64) -> bool {
+pub(crate) fn is_coordinate(value: f64) -> bool {
     value.is_finite() && value.abs() <= 16384.0
 }
 
