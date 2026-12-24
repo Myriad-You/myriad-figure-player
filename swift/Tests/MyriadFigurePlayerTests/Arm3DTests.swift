@@ -804,6 +804,16 @@ private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -
     }
 }
 
+@Test func aSleeveDrawnWiderOfOtherLengthsReadsAsNoModel() throws {
+    func reads(_ drawn: JSONValue) -> Bool {
+        var fields = oracle["meshModels"]["shifted"].object
+        fields["drawnRadius"] = drawn
+        return Arm3D.ArmModel.read(.object(fields)) != nil
+    }
+    #expect(reads(oracle["meshModels"]["shifted"]["radius"]))
+    for widths in [[], [5.0], [5, 5]] { #expect(!reads(.array(widths.map { .number($0) }))) }
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "shifted", "shiftedBare", "shiftedFigure", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")

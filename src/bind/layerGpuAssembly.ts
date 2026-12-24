@@ -324,9 +324,11 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   // Hair drawn in finer cells than it swings by still swings by those, its roots with them.
   const swung = swingCells > 1 ? hairSwingCells(cols, rows, swingCells) : null
   const hairRoots = bindHairRootMotion(source, secondaryDeformation, rest, swung?.indices ?? indices)
+  const packageName = packageLayerOf(source).name
   const layer: Anime25DGpuLayer = {
     source,
-    packageName: packageLayerOf(source).name,
+    packageName,
+    cutsOthers: drawingOf(playback)?.clips?.some(clip => clip.inside?.includes(packageName) || clip.outside?.includes(packageName)),
     baseRole,
     rest,
     deformed: deformationPolicy.localDynamic || swing.piecePhysics?.given ? rest.slice() : rest,

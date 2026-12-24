@@ -45,7 +45,8 @@ extension Arm3D {
         static func read(_ value: JSONValue) -> ArmModel? {
             guard let model = try? ArmModel(reading: value) else { return nil }
             let whole = model.hand.count == 21 && (model.restHand.map { $0.count == 21 } ?? true) && model.radius.count >= 4
-                && model.radius.count % 2 == 0 && model.restReach.count == model.radius.count && model.upper > 0 && model.fore > 0
+                && model.radius.count % 2 == 0 && model.restReach.count == model.radius.count
+                && (model.drawnRadius.map { $0.count == model.radius.count } ?? true) && model.upper > 0 && model.fore > 0
             guard whole else { return nil }
             let aside = model.foreShift.map { $0.count == model.radius.count / 2 && $0[0] == 0 } ?? true
             return aside ? model : nil

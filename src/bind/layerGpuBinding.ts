@@ -129,6 +129,8 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
    * (deformLayers).
    */
   followedByArms?: number
+  /** One of the package's clips cuts others to its drawing: its vertices are worked out every frame, shown or not. */
+  cutsOthers?: boolean
   surfaceContact?: SurfaceContact
   hairSurface?: HairSurface
   cropBoundary?: CropBoundary

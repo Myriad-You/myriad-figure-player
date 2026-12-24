@@ -518,6 +518,20 @@ fn a_sleeve_off_its_bone_is_read_as_the_web_checks_it() {
 }
 
 #[test]
+fn a_sleeve_drawn_wider_of_other_lengths_reads_as_no_model() {
+    let model = &oracle()["meshModels"]["shifted"];
+    let with = |drawn: Value| {
+        let mut m = model.clone();
+        m["drawnRadius"] = drawn;
+        ArmModel::read(&m).is_some()
+    };
+    assert!(with(model["radius"].clone()));
+    for bad in [json!([]), json!([5]), json!([5, 5])] {
+        assert!(!with(bad.clone()), "{bad}");
+    }
+}
+
+#[test]
 fn every_kind_of_arm_is_meshed_as_on_the_web() {
     use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};
     let oracle = oracle();
