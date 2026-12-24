@@ -944,7 +944,7 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
         samePixels(cut.pixels, oracle["groundAside"][k], "cut away \(k)")
     }
     for (k, name) in ["shifted", "shiftedFigure"].enumerated() {
-        let shape = Arm3D.Shape(try #require(Arm3D.ArmModel.read(oracle["meshModels"][name])), 100, 50)
+        let shape = Arm3D.Shape.of(try #require(Arm3D.ArmModel.read(oracle["meshModels"][name])), x: 100, y: 50)
         let raised = Arm3D.Motion(shape, wave: false, out: 1, keepHand: false, hang: nil, away: 1).keyPose(1, shape.rest.s)
         let over = Arm3D.forearmOver(shape.radius, shape.foreShift, raised), e = oracle["overAside"][k]
         near(over.from.x, e["from"][0], "\(name) over"); near(over.from.y, e["from"][1], "\(name) over")
