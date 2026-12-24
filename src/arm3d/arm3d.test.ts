@@ -1249,7 +1249,17 @@ test('a sleeve is lined as dark as its picture lines its arm, never darker than 
   assert.equal(arm3DInk(new Uint8ClampedArray(w * h * 4), w, h), ARM3D_INK)
 })
 
-test('a sleeve off its bone lies over the upper one where it is drawn, and its end is square to the way it last goes', () => {
+test('the end of a sleeve off its bone goes on from the sleeve\'s last ring, no crack between', () => {
+  const off = { ...shape, foreShift: shape.radius.slice(shape.radius.length >> 1).map((_, k) => k * 5) }
+  const m = arm3DSleeveMesh(off, new Arm3DMotion(off, false).keyPose(1, off.rest.s), 0, 2)
+  const ring = (v: number) => Array.from({ length: m.pos.length / 3 }, (_, i) => i).filter(i => Math.abs(m.uv[i * 2 + 1] - v) < 1e-4).map(i => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]] as V3)
+  // (1.02: its rim, 1.01 the outline's just outside that.)
+  const [last, first] = [ring(1), ring(1.02)]
+  assert.ok(last.length > 8 && first.length > 8, `${last.length} ${first.length}`)
+  for (const p of first) assert.ok(Math.min(...last.map(q => Math.hypot(...sub3(p, q)))) < 1e-3)
+})
+
+test('a sleeve off its bone lies over the upper one where it is drawn', () => {
   const hand: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3)
   hand[9] = [0, 0, 0]
   // The forearm straight up; its sleeve, all of it 40 wide, 60 off it to the right (+, along (-dy, dx)) further down.

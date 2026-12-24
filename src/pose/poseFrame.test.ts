@@ -116,6 +116,10 @@ test('a sleeve off its bone is taken and drawn so, and a pose that does not say 
   assert.deepEqual([poseFits(raised, '0-key', taken), drawn(taken)], [true, [0, -5]])
   assert.deepEqual([poseFits(raised, '0-key', said(undefined)), drawn(said(undefined))], [true, undefined])
   for (const other of [null, [0], [0, Number.NaN], [0, 1, 2], 'x']) assert.equal(poseFits(raised, '0-key', said(other)), false)
+  // Nor by one width for the whole forearm: there is no way along it to go by.
+  wave.own.radius = [4, 3]
+  const one = said([0])
+  assert.equal(poseFits(raised, '0-key', { ...one, arms: [{ ...one.arms[0]!, now: { ...one.arms[0]!.now!, radius: [4, 3] } }] } as unknown as Anime25DPose), false)
 })
 
 test('a pose keeps how far the figure\'s switches had moved, and none for a figure without', () => {

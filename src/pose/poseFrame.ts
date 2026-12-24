@@ -186,7 +186,7 @@ function drawnFits(arm: Arm3DSide, it: Readonly<Anime25DDrawnArmPose>): boolean 
     && [it.cuff, it.restEnd, it.presence, it.handRest, it.hanging, it.restNear, it.unlined].every(finite)
     // (A bust's arm between gestures wears the sleeve of another of them.)
     && arm.gestures.some(g => list(it.radius, g.own.radius.length))
-    && (it.foreShift === undefined || list(it.foreShift, it.radius.length / 2))
+    && (it.foreShift === undefined || (it.radius.length >= 4 && list(it.foreShift, it.radius.length / 2)))
     && record(joints) && [joints.s, joints.e, joints.w].every(at => list(at, 3))
     && each(joints.hand, gesture.bound.shape.hand.length, at => list(at, 3))
     && Array.isArray(it.foot) && it.foot.length <= 16 && each(it.foot, it.foot.length, at => list(at, 2))

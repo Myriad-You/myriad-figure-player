@@ -898,7 +898,6 @@ extension Arm3D {
         let s = P2(model.raised.shoulder.x, model.raised.shoulder.y)
         let e = P2(model.raised.elbow.x, model.raised.elbow.y)
         let wr = P2(model.raised.wrist.x, model.raised.wrist.y)
-        let fx = wr.x - e.x, fy = wr.y - e.y
         let r = model.radius
         let half = r.count >> 1
         let upperR = 1.25 * r[...half].reduce(-Double.infinity, fmax)
