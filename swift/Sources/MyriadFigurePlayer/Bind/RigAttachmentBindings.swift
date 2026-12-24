@@ -206,16 +206,16 @@ public struct RigAttachmentBindings: Sendable {
             guard group.count >= 2 else { continue }
             // toSorted by area is stable: the first of the largest.
             var lead = group[0]
-            if let onEar = group.first(where: { sources[carry(entries[$0]).on.hostID]?.role == "ears" }) { lead = onEar } else {
+            if let onEar = group.first(where: { sources[hungOn(entries[$0]).on.hostID]?.role == "ears" }) { lead = onEar } else {
                 for member in group.dropFirst() where of[member].w * of[member].h > of[lead].w * of[lead].h { lead = member }
             }
-            let carry = carry(entries[lead])
+            let carry = hungOn(entries[lead])
             for member in group where member != lead { hang(&entries[member],carry,sources: sources,hanging: hanging,turnKeyforms: turnKeyforms,readPixels: readPixels) }
         }
     }
     /// One that follows what it is worn on rides that itself (RigLayerMount).
     private static func earring(_ entry: Entry) -> Bool { entry.source.role == "earwear" && entry.source.mount == nil && entry.attachment != nil }
-    private static func carry(_ entry: Entry) -> (on: RigLayerAttachment, side: Double) { (entry.attachment!,entry.earSide) }
+    private static func hungOn(_ entry: Entry) -> (on: RigLayerAttachment, side: Double) { (entry.attachment!,entry.earSide) }
     /// An earring re-hung from the ear of the one it is of a pair with.
     private static func hang(_ entry: inout Entry, _ carry: (on: RigLayerAttachment, side: Double), sources: [Int:RigLayerAttachment.Source], hanging: Hanging?, turnKeyforms: RigTurnKeyforms.Keyforms?, readPixels: @escaping RigLayerAttachment.ReadPixels) {
         entry.attachment = carry.on; entry.earSide = carry.side
