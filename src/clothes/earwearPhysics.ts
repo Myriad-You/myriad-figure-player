@@ -269,7 +269,8 @@ export class EarwearPhysics {
   private readonly brake = new RestBrake()
 
   constructor(
-    private readonly length: number,
+    /** From where it hangs to its foot, canvas pixels. */
+    readonly length: number,
     private readonly faceHeight: number,
     private readonly side: number,
     private readonly tuning: Readonly<PendulumTuning> = PENDULUM_DEFAULT,

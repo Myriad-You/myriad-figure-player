@@ -778,6 +778,18 @@ with its hand there, once it has got there, the body and the head as they are no
 so it may be asked many times a frame. It is null only with no modelled arm on that side, before the first frame, and
 for an aim that is not numbers.
 
+`partChains(layer)` gives the chains of joints the part drawn alone in a layer of the package swings by, for an editor to
+draw them over the figure: `{ source, rest, now }`, `rest` and `now` each a list of chains, a chain its joints `[x, y]`
+from its root to its tip. `rest` has them as the part is drawn in the package; `now` where they are on the canvas as last
+drawn, as `armBonesOnCanvas` gives an arm's, and as at rest before the first frame. `source` is `automatic`: the player
+works the chains out from what the part is (docs/format.md §5.10.1). What swings as one rigid pendulum (an earring, a
+charm, what hangs from a head ornament) has one chain of two joints, where it hangs from and its foot. A pair drawn in
+one layer has each half's. It is null for a layer without a part of its own that moves; so too for one whose moving part
+is drawn together with other things (`separate: false`), a charm the player cuts out of it included, and for what moves
+with no joints: the hair, and a figure's skirt not split into pieces, which trails as the body moves. (Earrings swing
+whatever `separate` says.) It is null as well while a package being swapped in has its arms made. A layer the preview
+hides has its joints going on with her.
+
 A preview is close to, not the same as, what saving makes:
 
 - the shader changes colours after the atlas is sampled and filtered, the program before, so edges and colours a few
