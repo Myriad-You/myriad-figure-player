@@ -3,6 +3,7 @@
 
 use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
 use crate::stage::Pose;
+use crate::tests_pose::{case, package};
 
 /// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
 const PLACE: f32 = 1e-3;
@@ -209,6 +210,30 @@ fn a_layer_part_way_of_a_switch_is_drawn_in_both_its_places_and_one_cut_to_other
     let clips = serde_json::json!([{"layers": ["clip"], "inside": ["face"]}]);
     let mut cut = with_a_drawing(serde_json::json!({"version": 1, "switches": [], "clips": clips}));
     assert_eq!(cut.step(1.0 / 60.0).missing, ["layer-clips"]);
+}
+
+#[test]
+fn an_own_mouth_speaks_without_its_tongue_and_teeth_which_a_frame_cannot_cut_to_it() {
+    let (manifest, atlas) = package(case("of version 10, with eyes and a mouth of her own"));
+    let mut core = FigureCore::read(&manifest, &atlas).unwrap();
+    let names: Vec<String> = core.layout().layers.iter().map(|l| l.name.clone()).collect();
+    let mouth = |frame: &Frame| -> Vec<String> { frame.draws.iter().map(|d| names[d.layer].clone()).filter(|name| name.starts_with("mouth")).collect() };
+
+    // Shut, nothing of it is cut.
+    let shut = core.step(1.0 / 60.0);
+    assert_eq!(mouth(&shut), ["mouth-close"]);
+    assert!(shut.missing.is_empty(), "{:?}", shut.missing);
+
+    // Drawn whole they would lie over her face: her mouth's inside and its outline are drawn alone, and the frame says
+    // that something is missing.
+    assert!(core.set("jaw", 0.8));
+    for shape in [None, Some("mouthWide"), Some("mouthRound")] {
+        assert!(shape.is_none_or(|shape| core.set(shape, 1.0)));
+        let frame = (0..60).map(|_| core.step(1.0 / 60.0)).last().unwrap();
+        assert_eq!(mouth(&frame), ["mouth-own-fill", "mouth-own-line"], "{shape:?}");
+        assert_eq!(frame.missing, ["layer-clips"], "{shape:?}");
+        assert!(shape.is_none_or(|shape| core.set(shape, 0.0)));
+    }
 }
 
 /// The test figure's manifest with a drawn gesture arm, a wave on her right (drawn with her nose's pixels).
@@ -989,17 +1014,40 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
     // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
     // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame, to the bit.
-    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), false);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), 2, false, 0.0);
 }
 
 /// The same with a breeze in her hair (`hairWind`) and her breath off (`torsoBreath`, `breathing`): the two are switches
 /// of their own (rust/fixtures/hair-wind-oracle.json, `hair-motion-oracle.ts wind`).
 #[test]
 fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
-    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), true);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), 2, true, 0.0);
 }
 
-fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
+/// The back hair of a standing figure, drawn in finer cells than it swings by where its turn and nod are keyed, and in
+/// those it swings by where they are computed (rust/fixtures/hair-standing-oracle.json, `hair-motion-oracle.ts standing`).
+#[test]
+fn a_standing_figures_back_hair_is_drawn_between_the_cells_it_swings_by_as_the_typescript_player_draws_it() {
+    let oracle = include_str!("../../fixtures/hair-standing-oracle.json");
+    let runs = serde_json::from_str::<serde_json::Value>(oracle).unwrap()["runs"].clone();
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let swing_cells = |playback: &serde_json::Value| {
+        let manifest = serde_json::json!({"schemaVersion": 1, "parts": [], "anime25dPlayback": playback});
+        crate::Mesh::build(&crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap().playback).unwrap().swing_cells
+    };
+    assert_eq!([0, 1].map(|run| swing_cells(&runs[run]["playback"])), [[3], [1]]);
+    // Keyed across alone, the computed head still nods it.
+    let mut across = runs[0]["playback"].clone();
+    across["turnKeyforms"]["back-hair"].as_object_mut().unwrap().remove("up");
+    assert_eq!(swing_cells(&across), [1]);
+    // As the web cuts them (hairBetween.test.ts): hair down to the floor no finer than its vertices allow.
+    let cells = |cols, rows, size| crate::mesh::back_hair_cells(cols, rows, size, 134.375 / 20.0);
+    assert_eq!([cells(5, 5, [736.0, 636.0]), cells(10, 28, [1400.0, 3800.0]), cells(446, 446, [6e4, 6e4]), cells(2, 5, [7.0, 636.0])], [7, 3, 1, 3]);
+    // (Her bones carry her in single, where the web carries her in double: a last place off, all over her.)
+    locks_of_hair_swing_as(oracle, 2, false, PLACE);
+}
+
+fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool, place: f32) {
     let oracle: serde_json::Value = serde_json::from_str(oracle).unwrap();
     // Recorded as she is stepped here: her physics on, nothing of her own moving her but the breeze, if `wind`.
     let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": wind, "physics": true, "talking": false,
@@ -1015,7 +1063,7 @@ fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
         d
     };
     let runs = oracle["runs"].as_array().unwrap();
-    assert_eq!(runs.len(), 2);
+    assert_eq!(runs.len(), count);
     let mut swung = 0.0f32;
     for run in runs {
         let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
@@ -1056,8 +1104,9 @@ fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
                 let placed: Vec<f32> = lock["placed"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
                 assert_eq!(placed.len(), 2 * range.len(), "{name}");
                 swung = still.positions()[range.clone()].iter().flatten().zip(&placed).fold(swung, |m, (c, p)| m.max((c - p).abs()));
-                let own: Vec<u32> = stage.positions()[range].iter().flatten().map(|v| v.to_bits()).collect();
-                assert_eq!(own, placed.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), "frame {index} {name}");
+                let off = stage.positions()[range].iter().flatten().zip(&placed).map(|(a, b)| if a.to_bits() == b.to_bits() { 0.0 } else { (a - b).abs().max(f32::MIN_POSITIVE) });
+                let off = off.fold(0.0f32, |m, d| if d.is_nan() { f32::INFINITY } else { m.max(d) });
+                assert!(off <= place, "frame {index} {name}: {off} px");
             }
         }
         assert_eq!(next, samples.len(), "every sample reached");

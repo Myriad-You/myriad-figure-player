@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 use super::arms::Draw;
-use super::math::{V3, hand_exactness, len, similarity2d, smoothstep, sub};
+use super::math::{V3, hand_exactness, len, norm, similarity2d, smoothstep, sub};
 use super::mesh::{Mesh, bare_from_elbow, hand_mesh, sleeve_mesh, wrist_bare, wrist_mesh, wrist_mesh_as};
 use super::model::Shape;
 use super::motion::{Pose, lift_forearm, wrist_over_upper};
@@ -30,13 +30,13 @@ pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusSt
 /// drawn into it reading depth.
 pub(crate) const CANVAS_STENCIL: wgpu::TextureFormat = wgpu::TextureFormat::Stencil8;
 
-/// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (42 vec4).
+/// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (44 vec4).
 #[derive(Clone, Copy)]
-struct U([[f32; 4]; 42]);
+struct U([[f32; 4]; 44]);
 
 impl Default for U {
     fn default() -> U {
-        U([[0.0; 4]; 42])
+        U([[0.0; 4]; 44])
     }
 }
 
@@ -85,6 +85,28 @@ const FOOT: usize = 31;
 const ROWS: usize = 39;
 const TO_FORE: usize = 40;
 const UPPER: usize = 41;
+const GROUND_BONE: usize = 42;
+const AWAY: usize = 43;
+
+/// `arm3DAway`: how far a bust's arm at `pose` is from its gesture's drawing: its hand from where that is (there it is laid
+/// on with all the drawing has about it, elsewhere alone); and its forearm from the way it goes from the hand there,
+/// whatever way the hand is turned in the picture (as drawn, the wrist is the drawn one). `exact`: how near the drawing it
+/// is held; `hanging`: how far it hangs, where it is neither. None of a figure's.
+pub(crate) fn away(shape: &Shape, drawn_hand: &[V3], pose: &Pose, exact: f64, hanging: f64) -> [f64; 2] {
+    if !shape.flat_hand() {
+        return [0.0; 2];
+    }
+    // (Let down, a forearm's angle to its hand passes the drawn one by chance: its picture stays off, once off.)
+    let up = smoothstep(0.0, 0.1, 1.0 - hanging);
+    let a = sub(drawn_hand[9], drawn_hand[0]);
+    let b = sub(pose.hand[9], pose.hand[0]);
+    let turn = (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1]);
+    let (s, c) = turn.sin_cos();
+    let raised = &shape.raised;
+    let [x, y, z] = norm(sub(raised.w, raised.e));
+    let off = len(sub(norm(sub(pose.w, pose.e)), [c * x - s * y, s * x + c * y, z]));
+    [up * (1.0 - smoothstep(0.0, 0.5, exact)), up * smoothstep(0.5, 0.75, off).max(smoothstep(0.0, 0.1, hanging))]
+}
 
 /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as
 /// GL's framebuffer has them (the web's arm target, as ANGLE lays it in Metal's memory).
@@ -525,6 +547,12 @@ impl View {
                 [0.0, 0.0]
             }
         };
+        let (shoulder, elbow) = (bound.shape.raised.s, bound.shape.raised.e);
+        s.set(GROUND_BONE, [shoulder[0], shoulder[1], elbow[0], elbow[1]]);
+        // (A bust's: how far about the drawn upper arm its cut starts closing in; a figure's is faded in.)
+        s.set(AWAY, if bound.shape.flat_hand() { [0.0, 0.0, 1.2 * bound.shape.radius.iter().copied().fold(0.0, f64::max), 1.0] } else { [0.0; 4] });
+        s.set(SKIN, [bound.shape.skin[0] / 255.0, bound.shape.skin[1] / 255.0, bound.shape.skin[2] / 255.0, 0.0]);
+        s.set(SHADE, [bound.shape.shade[0] / 255.0, bound.shape.shade[1] / 255.0, bound.shape.shade[2] / 255.0, 0.0]);
         s.set(C, [also[0].1, also[1].1, ground_on[0], ground_on[1]]);
         s.set(ELBOW_ON, [bound.elbow.is_some() as u8 as f64, also[0].0.elbow.is_some() as u8 as f64, also[1].0.elbow.is_some() as u8 as f64, 0.0]);
         s.set(LINE, [line[0], line[1], line[2], 1.0]);
@@ -549,6 +577,8 @@ impl View {
         let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0, false)) * between } else { 0.0 };
         h.set(SHADE, [d.shade[0] / 255.0 * 0.97, d.shade[1] / 255.0 * 0.97, d.shade[2] / 255.0 * 0.97, unworn]);
         h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], if flat { 1.0 - frame.hanging } else { 0.0 }]);
+        let away = away(d, &bound.drawn_hand, &pose, frame.held.as_ref().map_or(0.0, |h| h.exact), frame.hanging);
+        h.set(AWAY, [away[0], away[1], 0.0, 0.0]);
         h.set(FULL_MAP, bound.full_map);
         h.set(LINE, [line[0], line[1], line[2], 1.0]);
         let skin_line: Vec<f64> = (0..3).map(|i| line[i] * 0.35 + d.shade[i] / 255.0 * 0.55).collect();
@@ -632,7 +662,7 @@ impl View {
             layers_laid.push((self.group(device, &[&view]), gpu, u, *blend, *ds));
         }
         // The whole drawn hand, in the drawn shape and raised, where the modelled one is not.
-        let exact = if bound.full.is_some() { hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0, flat) * held.map_or(0.0, |h| h.near).max(if flat { 1.0 - frame.hanging } else { 0.0 }) } else { 0.0 };
+        let exact = if bound.full.is_some() { hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0, flat) * held.map_or(0.0, |h| h.near).max(if flat { smoothstep(0.0, 0.3, 1.0 - frame.hanging) } else { 0.0 }) } else { 0.0 };
         let fit = similarity2d(&pose.hand, &bound.drawn_hand).filter(|_| exact > 0.0);
         let whole_u = |solid: bool| {
             let fit = fit?;
@@ -643,6 +673,7 @@ impl View {
             u.set(ROW0, [fit[0][0], fit[0][1], fit[0][2], 0.0]);
             u.set(ROW1, [fit[1][0], fit[1][1], fit[1][2], 0.0]);
             u.at(I, 1, exact);
+            u.set(AWAY, [away[0], if flat { 1.0 } else { 0.0 }, 0.0, 0.0]);
             let w = &bound.drawn_hand;
             u.set(AXIS, [w[0][0], w[0][1], w[9][0] - w[0][0], w[9][1] - w[0][1]]);
             Some(u)
@@ -718,6 +749,8 @@ impl View {
             mu.set(TO_DRAWN1, s.0[TO_DRAWN1].map(f64::from));
             mu.set(TO_FORE, s.0[TO_FORE].map(f64::from));
             mu.set(UPPER, s.0[UPPER].map(f64::from));
+            mu.set(GROUND_BONE, s.0[GROUND_BONE].map(f64::from));
+            mu.set(AWAY, s.0[AWAY].map(f64::from));
             mu.at(C, 2, ground_on[0]);
             mu.at(C, 3, ground_on[1]);
             let mut up = mu;
@@ -746,12 +779,15 @@ impl View {
             hu.set(LINE, [0.0, 0.0, 0.0, 1.0]);
             [push(&mut blocks, hu), push(&mut blocks, on_canvas(&hu))]
         });
-        // And the drawn hand laid where the modelled one is not, on her surface.
-        let whole_mark = whole_u(true).filter(|_| surface).map(|mut u| {
+        // And the drawn hand laid where the modelled one is not.
+        let whole_mark = whole_u(true).filter(|_| hand_mark.is_some()).map(|mut u| {
             on_frame(&mut u);
             u.at(SIDES, 2, origin[0] as f64);
             u.at(SIDES, 3, origin[1] as f64);
-            push(&mut blocks, u)
+            let mut canvas = on_canvas(&u);
+            canvas.at(SIDES, 2, canvas_origin[0] as f64);
+            canvas.at(SIDES, 3, canvas_origin[1] as f64);
+            [push(&mut blocks, u), push(&mut blocks, canvas)]
         });
         let bytes: Vec<u8> = blocks.iter().flat_map(|b| {
             let mut v = bytemuck::cast_slice::<[f32; 4], u8>(&b.0).to_vec();
@@ -884,7 +920,7 @@ impl View {
             Marks { up: ([at(up), at(up_canvas)], gpu_up), low: ([at(rest_slot), at(rest_canvas)], gpu_low), rest: rest.zip(rest_gpu).map(|(slots, (gpu, _))| (rest_group, slots.map(at), gpu)) }
         });
         let hand_mark = hand_mark.map(|[slot, canvas]| HandMark { slots: [at(slot), at(canvas)], wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
-        let whole_mark = whole_mark.map(|slot| (whole_group, at(slot)));
+        let whole_mark = whole_mark.map(|slots| (whole_group, slots.map(&at)));
         Some(Pass { composite: (composite_group, at(composite_slot), at(composite_canvas_slot)), sleeve_group, hand_group, marks, hand_mark, whole_mark })
     }
 
@@ -903,7 +939,7 @@ impl View {
     /// kept (`into`).
     pub(crate) fn mark(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass, upper: bool, into: Into) {
         let (Some(m), Some(h)) = (&arm.marks, &arm.hand_mark) else { return };
-        for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false), (Program::Held, false)] {
+        for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false), (Program::Held, false), (Program::Whole, false)] {
             self.pipeline(device, Key { program, cull, ds: Ds::MarkArm, blend: Blend::Mark, target: into });
         }
         let sleeve = &self.pipelines[&Key { program: Program::Sleeve, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }];
@@ -929,6 +965,12 @@ impl View {
         pass.set_bind_group(0, &arm.hand_group, &[h.slots[k]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
+        // And the drawn hand laid where the modelled one is not: a fingertip that is the drawing's alone would be under the coat.
+        if let Some((group, slots)) = &arm.whole_mark {
+            pass.set_pipeline(&self.pipelines[&Key { program: Program::Whole, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }]);
+            pass.set_bind_group(0, group, &[slots[k]]);
+            pass.draw(0..3, 0..1);
+        }
     }
 
     /// Lays the arm rendered last on her surface for the light (`pass` open on it with its stencil
@@ -954,9 +996,9 @@ impl View {
         pass.set_bind_group(0, &arm.hand_group, &[h.slots[0]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
-        if let Some((group, slot)) = &arm.whole_mark {
+        if let Some((group, slots)) = &arm.whole_mark {
             pass.set_pipeline(&self.pipelines[&keys[3]]);
-            pass.set_bind_group(0, group, &[*slot]);
+            pass.set_bind_group(0, group, &[slots[0]]);
             pass.draw(0..3, 0..1);
         }
         pass.set_pipeline(&self.pipelines[&keys[2]]);
@@ -996,9 +1038,9 @@ pub(crate) struct Pass {
     hand_group: wgpu::BindGroup,
     pub(crate) marks: Option<Marks>,
     hand_mark: Option<HandMark>,
-    /// The drawn hand laid where the modelled one is not, as it marks her surface: what it is drawn
-    /// from, and its uniforms' slot.
-    whole_mark: Option<(wgpu::BindGroup, u32)>,
+    /// The drawn hand laid where the modelled one is not, as it marks her surface and what stands in
+    /// front of the upper arm: what it is drawn from, and its uniforms' slots (as `HandMark`'s).
+    whole_mark: Option<(wgpu::BindGroup, [u32; 2])>,
 }
 
 fn plain_pass<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str) -> wgpu::RenderPass<'e> {

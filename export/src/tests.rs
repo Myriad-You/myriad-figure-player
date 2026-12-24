@@ -182,10 +182,11 @@ fn a_package_that_is_not_one_is_refused() {
     // A version is read by its value however written (docs/format.md §3.1); one the player does not read is refused.
     assert_eq!(made(json!({ "anime25dPlayback": { "version": 8.0, "layers": [] } }), &atlas), None);
     for version in [9, 10] {
-        let manifest = serde_json::to_vec(&json!({ "anime25dPlayback": { "version": version, "layers": [] } })).unwrap();
+        let manifest = serde_json::to_vec(&json!({ "anime25dPlayback": { "version": version, "layers": [], "drawing": { "version": 1, "ownFace": { "version": 1 } } } })).unwrap();
         let files = bundle(Package { manifest: &manifest, atlas: &atlas }, &Options::default()).unwrap();
         let index: Value = serde_json::from_slice(&files[0].bytes).unwrap();
         assert_eq!(index["figure"]["playbackVersion"], version);
+        assert_eq!(file(&files, "figure/manifest.json").bytes, manifest, "the package goes in as it is, whatever it says of its drawing");
     }
     assert!(matches!(made(json!({ "anime25dPlayback": { "version": 11, "layers": [] } }), &atlas), Some(ExportError::Manifest(m)) if m.contains("not one the player reads")));
     assert!(matches!(made(json!({ "anime25dPlayback": { "version": 6, "layers": [] } }), &atlas), Some(ExportError::Manifest(_))));

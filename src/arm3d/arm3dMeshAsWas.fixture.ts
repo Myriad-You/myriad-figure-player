@@ -621,6 +621,13 @@ function cuffFace(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number, rim: 
   let front = sub(across, mul(dir, dot(across, dir)))
   front = len(front) < 0.2 ? norm(cross(dir, [1, 0, 0])) : norm(front)
   const side = norm(cross(dir, front))
+  // A bust's goes round as the sleeve's own rings do, point on point with its last.
+  let turned = [1, 0]
+  if (d.restFore === undefined) {
+    const own = sub([0, 0, 1], mul(dir, dir[2]))
+    const l = len(own)
+    if (l > 1e-3) turned = [dot(own, front) / l, dot(cross(own, front), dir) / l]
+  }
   // Its outer edge out as far as the sleeve's outline, in the outline's colour, only with the cuff turned
   // nearly to the viewer: at a slant its near side would stand in front of the forearm as a white lip.
   const k = smoothstep(0.7, 0.9, dir[2])
@@ -640,7 +647,9 @@ function cuffFace(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number, rim: 
     const at = back ? add(lerp(cuffAt, c, t), mul(back, t)) : lerp(cuffAt, c, t)
     for (let j = 0; j <= ARM3D_AROUND; j += 1) {
       const th = (j / ARM3D_AROUND) * Math.PI * 2
-      m.pos.push(...add(at, add(mul(front, Math.cos(th) * ra), mul(side, Math.sin(th) * rb))))
+      const ca = (Math.cos(th) * turned[0] + Math.sin(th) * turned[1]) * ra
+      const sb = (Math.sin(th) * turned[0] - Math.cos(th) * turned[1]) * rb
+      m.pos.push(...add(at, add(mul(front, ca), mul(side, sb))))
       m.nrm.push(...dir)
       m.uv.push(j / ARM3D_AROUND, v)
     }

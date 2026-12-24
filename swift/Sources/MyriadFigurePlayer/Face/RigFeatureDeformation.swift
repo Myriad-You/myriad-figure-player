@@ -78,7 +78,8 @@ public enum RigFeatureDeformation {
         return source.role == "eyebrow" ? .eyebrow : nil
     }
     /// `keyedGazeShift`: an iris of a keyed head moves by its keyed gaze this frame, kept inside the white (RigKeyedGaze).
-    public static func deform(_ input: SIMD2<Double>, binding b: Binding, faceScale: Double, driver d: Driver, irisRebound: RigIrisReboundFrame? = nil, keyedGazeShift: SIMD2<Double>? = nil) -> SIMD2<Double> {
+    /// `ownLids`: what closes the eye is its own lids (RigOwnEye), not a squash toward the line they meet on.
+    public static func deform(_ input: SIMD2<Double>, binding b: Binding, faceScale: Double, driver d: Driver, irisRebound: RigIrisReboundFrame? = nil, keyedGazeShift: SIMD2<Double>? = nil, ownLids: Bool = false) -> SIMD2<Double> {
         var p = input
         // A drawn eye taking hers shuts her own first (eyeTakeover).
         let left = b.source.side == "L", open = min(left ? d.eyeOpenL : d.eyeOpenR, d.takeoverOpenLimit)
@@ -106,7 +107,7 @@ public enum RigFeatureDeformation {
             p.y = e.icy + (p.y - e.icy) * d.irisScale * sy
             if let keyedGazeShift { p.x += keyedGazeShift.x; p.y += keyedGazeShift.y }
             else { p.x += d.eyeX * RigKeyedGaze.reachX * faceScale; p.y += d.eyeY * RigKeyedGaze.reachY * faceScale }
-            p.y = e.closeY + (p.y - e.closeY) * (1 - 0.8 * RigShell.smooth((0.32 - open) / 0.32))
+            if !ownLids { p.y = e.closeY + (p.y - e.closeY) * (1 - 0.8 * RigShell.smooth((0.32 - open) / 0.32)) }
             p.y -= RigDriverMath.unit(d.eyeSmile ?? 0) * (e.y1 - e.y0) * 0.06
             let wide = RigDriverMath.unit(d.eyeWide ?? 0)
             if wide > 0 {

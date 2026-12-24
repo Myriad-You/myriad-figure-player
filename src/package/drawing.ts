@@ -1,6 +1,8 @@
+import type { OwnFace } from './ownFace'
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
 import { everyItem } from './manifest/lists'
-import { isRecord, isText, MAX_NAME } from './playbackValidation'
+import { isOwnFace } from './ownFace'
+import { isRecord, isText, MAX_NAME, saysOnly } from './playbackValidation'
 
 // How a figure's layers are drawn beyond their array order (docs/format.md §5.15), from version 10 on: layers that
 // change places as the head turns, and layers cut to others. A layer is named as `layers` names it; a name stands for
@@ -35,6 +37,8 @@ export interface Anime25DDrawing {
   version: 1
   switches?: Anime25DDrawSwitch[]
   clips?: Anime25DDrawClip[]
+  /** The figure's own eyes and mouth (§5.15.3). */
+  ownFace?: OwnFace
 }
 
 /** How long a move is faded over when its switch does not say. Half of it is seen: the other place fades in first, under what will cover it. */
@@ -44,8 +48,8 @@ export const DRAW_SWITCH_MARGIN = 0.02
 const MAX_SWITCH_SECONDS = 2
 /** The most switches, clips, and names in each of their lists: the most layers. */
 const MAX_DRAWING = 128
-/** What a `drawing`, a switch and a clip may say. One that says more is refused: what is not read would be drawn wrong. */
-const DRAWING_FIELDS = new Set(['version', 'switches', 'clips'])
+/** What a `drawing`, a switch and a clip may say (`saysOnly`). */
+const DRAWING_FIELDS = new Set(['version', 'switches', 'clips', 'ownFace'])
 const SWITCH_FIELDS = new Set(['layers', 'axis', 'past', 'back', 'under', 'over', 'seconds'])
 const CLIP_FIELDS = new Set(['layers', 'inside', 'outside'])
 
@@ -82,16 +86,12 @@ export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer
       clipped.add(name)
       return true
     })
-  })
+  }) && (value.ownFace === undefined || isOwnFace(value.ownFace, layers, value.clips as Anime25DDrawClip[] | undefined))
 }
 
 /** A layer drawn inside its eye's white. */
 export function isIris(layer: Readonly<Pick<Anime25DPlaybackLayer, 'name' | 'role'>>): boolean {
   return layer.name.startsWith('irides') || layer.role === 'iris-silly' || layer.role === 'lovestruck-heart'
-}
-
-function saysOnly(record: object, fields: ReadonlySet<string>): boolean {
-  return Object.keys(record).every(field => fields.has(field))
 }
 
 function isTurn(value: unknown): value is number {

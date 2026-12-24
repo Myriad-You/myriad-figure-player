@@ -557,6 +557,201 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(at(half.hand, x) == [165, 145, 135, 255])
 }
 
+@Test func aHandPaintedAwayInItsOwnWholePictureIsMadeGoodInItsSkin() throws {
+    var bust = try model("bust")
+    bust.handOutline = [[Arm3D.P2(40, 50), Arm3D.P2(80, 50), Arm3D.P2(80, 90), Arm3D.P2(40, 90)]]
+    bust.skin = V3(240, 210, 200)
+    // The picture's corner at (30, 40) of the gesture's layer, two pixels to a unit.
+    let w = 120, h = 120, row = 60 * 120
+    let texel: [UInt8] = [90, 80, 70, 255]
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    for i in pixels.indices { pixels[i] = texel[i % 4] }
+    let whole = pixels
+    Arm3D.wholeHand(&pixels, w, h, bust, 2, Arm3D.P2(30, 40))
+    #expect(pixels == whole)
+    pixels[(row + 60) * 4 + 3] = 0
+    pixels[(row + 62) * 4 + 3] = 128
+    pixels[(row + 24) * 4 + 3] = 0
+    pixels[(row + 10) * 4 + 3] = 0
+    Arm3D.wholeHand(&pixels, w, h, bust, 2, Arm3D.P2(30, 40))
+    func at(_ column: Int) -> [UInt8] {
+        let i = (row + column) * 4
+        return Array(pixels[i..<(i + 4)])
+    }
+    #expect(at(60) == [240, 210, 200, 255])
+    #expect(at(62) == [165, 145, 135, 255])
+    #expect(at(24)[3] == 0, "along its outline, which can take in what is no hand")
+    #expect(at(10)[3] == 0, "beside the hand")
+}
+
+@Test func whatAHandsOutlineBitOffItIsGivenBackAndWhatOnlyLiesBesideItIsNot() throws {
+    var bust = try model("bust")
+    bust.skin = V3(240, 210, 200)
+    bust.shade = V3(200, 150, 145)
+    let w = 100, h = 100, fw = 140, fh = 120
+    var full = [UInt8](repeating: 0, count: fw * fh * 4)
+    var hand = [UInt8](repeating: 0, count: w * h * 4)
+    // The gesture's layer at (20, 10) of the whole hand's picture, both in the layer's places here.
+    func paint(_ xs: Range<Int>, _ ys: Range<Int>, _ c: [UInt8]) {
+        for y in ys { for x in xs { for i in 0..<4 { full[((y + 10) * fw + x + 20) * 4 + i] = c[i] } } }
+    }
+    func cut(_ xs: Range<Int>, _ ys: Range<Int>, _ c: [UInt8]) {
+        for y in ys { for x in xs { for i in 0..<4 { hand[(y * w + x) * 4 + i] = c[i] } } }
+    }
+    let skin: [UInt8] = [240, 210, 200, 255]
+    let shade: [UInt8] = [200, 150, 145, 255]
+    let line: [UInt8] = [110, 60, 55, 255]
+    let none: [UInt8] = [0, 0, 0, 0]
+    paint(-20..<120, -10..<110, [120, 90, 200, 255])
+    paint(20..<80, 20..<80, skin)
+    cut(20..<80, 20..<80, skin)
+    // A knuckle, its line outside it, and a hole in the palm's shadow.
+    paint(80..<82, 28..<40, line)
+    cut(70..<80, 30..<38, none)
+    paint(40..<48, 50..<58, shade)
+    cut(40..<48, 50..<58, none)
+    // (The soft edge of the cut, in another colour.)
+    cut(69..<70, 33..<34, [90, 90, 90, 200])
+    // (A crease of the cloth behind that ends at its line.)
+    paint(82..<90, 34..<35, [100, 85, 85, 255])
+    // White cloth between the fingers, a neck running off the picture, a cheek the hand touches, and below the wrist.
+    paint(55..<60, 50..<55, [252, 252, 252, 255])
+    cut(55..<60, 50..<55, none)
+    paint(-20..<20, 20..<60, skin)
+    paint(80..<90, 45..<55, skin)
+    cut(45..<50, 73..<78, none)
+    let before = hand
+    let map = SIMD4<Double>(20 / Double(fw), 10 / Double(fh), Double(w) / Double(fw), Double(h) / Double(fh))
+    Arm3D.mendHand(&hand, w, h, full, fw, fh, map, bust, wrist: Arm3D.P2(50, 75), knuckle: Arm3D.P2(50, 35))
+    func at(_ x: Int, _ y: Int) -> [UInt8] {
+        let i = (y * w + x) * 4
+        return Array(hand[i..<(i + 4)])
+    }
+    #expect(at(75, 33) == skin)
+    #expect(at(81, 33) == line, "its line with it")
+    #expect(at(69, 33) == skin, "and the soft edge there was")
+    #expect(at(43, 53) == shade)
+    var changed = 0
+    for p in 0..<(w * h) where hand[(p * 4)..<(p * 4 + 4)] != before[(p * 4)..<(p * 4 + 4)] { changed += 1 }
+    let expected = 10 * 8 + 2 * 12 + 1 + 8 * 8
+    #expect(changed == expected, "nothing else")
+}
+
+@Test func aKnuckleGivenBackAtTheEdgeOfItsDrawingHasTheLightAndTheLineAlongIt() throws {
+    var bust = try model("bust")
+    bust.skin = V3(240, 210, 200)
+    bust.shade = V3(200, 150, 145)
+    let w = 100, h = 100
+    let skin: [UInt8] = [240, 210, 200, 255]
+    let light: [UInt8] = [255, 254, 255, 255]
+    let line: [UInt8] = [110, 60, 55, 255]
+    func soft(_ a: UInt8) -> [UInt8] { [110, 60, 55, a] }
+    let none: [UInt8] = [0, 0, 0, 0]
+    func paint(_ on: inout [UInt8], _ xs: Range<Int>, _ ys: Range<Int>, _ c: [UInt8]) {
+        for y in ys { for x in xs { for i in 0..<4 { on[(y * w + x) * 4 + i] = c[i] } } }
+    }
+    var full = [UInt8](repeating: 0, count: w * h * 4)
+    paint(&full, 20..<80, 20..<80, skin)
+    var hand = full
+    paint(&hand, 70..<80, 30..<44, none)
+    paint(&full, 80..<82, 28..<38, light)
+    paint(&full, 82..<83, 28..<38, line)
+    paint(&full, 83..<84, 28..<38, soft(172))
+    paint(&full, 84..<85, 28..<38, soft(52))
+    paint(&full, 85..<86, 28..<38, [0, 0, 0, 1])
+    // White cloth, which runs on a little further; and on her other side a lock of blue hair, and gauze past it.
+    paint(&full, 80..<87, 38..<60, light)
+    paint(&hand, 20..<30, 30..<44, none)
+    paint(&full, 17..<20, 28..<38, [150, 170, 240, 255])
+    paint(&full, 10..<20, 38..<46, [255, 254, 255, 200])
+    Arm3D.mendHand(&hand, w, h, full, w, h, SIMD4<Double>(0, 0, 1, 1), bust, wrist: Arm3D.P2(50, 75), knuckle: Arm3D.P2(50, 35))
+    func at(_ x: Int, _ y: Int) -> [UInt8] {
+        let i = (y * w + x) * 4
+        return Array(hand[i..<(i + 4)])
+    }
+    let wanted: [(Int, [UInt8])] = [(75, skin), (80, light), (81, light), (82, line), (83, soft(172)), (84, soft(52)), (85, none)]
+    for (x, c) in wanted { #expect(at(x, 33) == c, "\(x)") }
+    for x in [80, 82, 85] { #expect(at(x, 42) == none, "the cloth is not the hand's") }
+    #expect(at(25, 33) == skin)
+    for (x, y) in [(19, 33), (18, 33), (19, 41)] { #expect(at(x, y) == none, "nor the hair and the gauze") }
+}
+
+@Test func howSmallHowNearItsColourAndHowFarShutInByTheHandAPatchMustBeToBeTheHands() throws {
+    var bust = try model("bust")
+    bust.skin = V3(240, 210, 200)
+    bust.shade = V3(200, 150, 145)
+    let w = 100, h = 100
+    let skin: [UInt8] = [240, 210, 200, 255]
+    func paint(_ on: inout [UInt8], _ at: [Int], _ c: [UInt8]) {
+        for v in at[1]..<(at[1] + at[3]) { for u in at[0]..<(at[0] + at[2]) { for i in 0..<4 { on[(v * w + u) * 4 + i] = c[i] } } }
+    }
+    var full = [UInt8](repeating: 0, count: w * h * 4)
+    var hand = [UInt8](repeating: 0, count: w * h * 4)
+    paint(&full, [0, 0, w, h], [120, 90, 200, 255])
+    paint(&full, [15, 5, 85, 90], skin)
+    paint(&hand, [15, 5, 85, 90], skin)
+    // [x, y, w, h], its colour, and whether it is given back. The hand is 40 long: a tenth of its square is 160.
+    let patches: [(at: [Int], colour: [UInt8], given: Bool)] = [
+        ([20, 10, 12, 13], skin, true),
+        ([40, 10, 13, 13], skin, false),
+        ([20, 30, 2, 1], skin, true),
+        ([30, 30, 1, 1], skin, false),
+        // To the picture's edge.
+        ([94, 10, 6, 6], skin, false),
+        // A yellow, a cold white, and what the picture itself has see-through.
+        ([20, 40, 6, 6], [240, 230, 160, 255], false),
+        ([30, 40, 6, 6], [225, 205, 222, 255], false),
+        ([40, 40, 6, 6], [240, 210, 200, 240], false),
+        // Ten square, three deep in the hand (18 of the 44 about it are the hand's) and two deep (16).
+        ([8, 50, 10, 10], skin, true),
+        ([7, 70, 10, 10], skin, false),
+    ]
+    for patch in patches {
+        paint(&full, patch.at, patch.colour)
+        paint(&hand, patch.at, [0, 0, 0, 0])
+    }
+    let cut = hand
+    let nowhere = Double.infinity
+    let maps: [SIMD4<Double>] = [SIMD4(-nowhere, 0, nowhere, 1), SIMD4(0, -nowhere, 1, nowhere)]
+    for map in maps { Arm3D.mendHand(&hand, w, h, full, w, h, map, bust, wrist: Arm3D.P2(50, 95), knuckle: Arm3D.P2(50, 55)) }
+    #expect(hand == cut, "a picture that lies nowhere gives nothing")
+    Arm3D.mendHand(&hand, w, h, full, w, h, SIMD4<Double>(0, 0, 1, 1), bust, wrist: Arm3D.P2(50, 95), knuckle: Arm3D.P2(50, 55))
+    for patch in patches {
+        let alpha: UInt8 = hand[(patch.at[1] * w + patch.at[0]) * 4 + 3]
+        #expect((alpha == 255) == patch.given, "\(patch.at)")
+    }
+}
+
+/// `out.away`: a bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
+/// turned by itself; a figure's, never.
+@Test func howFarAnArmIsFromItsDrawingIsAsTheReferences() throws {
+    for (m, name) in ["bust", "figure"].enumerated() {
+        let shape = Arm3D.Shape.of(try model(name), x: 100, y: 50)
+        let motion = Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0)
+        let hung = motion.keyPose(0, shape.rest.s), raised = motion.keyPose(1, shape.rest.s)
+        // How far up, how exactly, how far hanging, the hand's own turn.
+        let steps: [[Double]] = [[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0.05, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]]
+        for (i, step) in steps.enumerated() {
+            let k: Double = step[0]
+            func on(_ a: V3, _ b: V3) -> V3 { a + (b - a) * k }
+            var pose = hung
+            pose.s = on(hung.s, raised.s)
+            pose.e = on(hung.e, raised.e)
+            pose.w = on(hung.w, raised.w)
+            let hand: [V3] = zip(hung.hand, raised.hand).map { on($0, $1) }
+            let c: Double = cos(step[3]), s: Double = sin(step[3])
+            let at: V3 = hand[0]
+            pose.hand = hand.map { (q: V3) -> V3 in
+                let x: Double = q.x - at.x, y: Double = q.y - at.y
+                return V3(at.x + c * x - s * y, at.y + s * x + c * y, q.z)
+            }
+            let away = Arm3D.away(shape, drawn: raised.hand, pose, exact: step[1], hanging: step[2])
+            near(away.x, oracle["away"][m][i][0], "\(name) \(i) hand")
+            near(away.y, oracle["away"][m][i][1], "\(name) \(i) forearm")
+        }
+    }
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")

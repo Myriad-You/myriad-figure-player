@@ -1,3 +1,4 @@
+import type { Anime25DArmBones } from '../arm3d/arm3dArm'
 import type { Anime25DWornPoint } from '../arm3d/arm3dCarry'
 import type { Anime25DArmAim } from '../arm3d/arm3dReach'
 import type { Anime25DArmSide } from '../arms/armVariantPresenter'
@@ -5,6 +6,7 @@ import type { AtlasReads } from '../bind/atlasReads'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Steps } from '../bind/steps'
 import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DPartChains } from '../clothes/partChains'
 import type { AddedLayers } from '../edit/editAddition'
 import type { Anime25DEditAddition, Anime25DEditPreview } from '../edit/editPreview'
 import type { PoseCorrectionStageSource } from '../edit/poseCorrectionStage'
@@ -38,6 +40,7 @@ import { Anime25DBodyFrames } from '../body/bodyFrames'
 import { drawOrder } from '../body/legOrder'
 import { Anime25DAccessoryGlints } from '../clothes/accessoryGlint'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from '../clothes/collarRuntime'
+import { partChainsOf } from '../clothes/partChains'
 import { playPieces } from '../clothes/piecePlay'
 import { checkAdditions, holdsPieces, placeAddedLayers } from '../edit/editAddition'
 import { checkMarks, EditMarks } from '../edit/editMarks'
@@ -550,6 +553,27 @@ export class Anime25DStage<Measured = unknown> {
     return this.armVariants.wornPoint(side, 'now', x, y, bone)
   }
 
+  /**
+   * For authoring tools: where the bones of `side`'s modelled arm are on the canvas (clientPointOfCanvas puts them on the
+   * page) as it was last drawn, null while the drawn arm is shown there; or, with `aim`, where they would be with the hand
+   * there (aimArm) and the body as it is now. It works out bones only, and changes and draws nothing. Null too with no
+   * modelled arm on that side, before the first frame, and for an aim that is not numbers.
+   */
+  armBonesOnCanvas(side: Anime25DArmSide, aim?: Anime25DArmAim): Anime25DArmBones | null {
+    return this.armVariants.bones(side, aim)
+  }
+
+  /**
+   * For authoring tools (see the ./workbench entry; no stability promise): the chains of joints that the part drawn alone
+   * in the package's layer `layer` swings by now, as the package has it and on the canvas as last drawn (as
+   * armBonesOnCanvas: with the body's lean, of the live figure, not of a pose shown). Null for a layer without such a
+   * part, or whose part moves with no joints, and while an outfit is being taken (docs/edit-record.md §7). It changes and draws
+   * nothing.
+   */
+  partChains(layer: string): Anime25DPartChains | null {
+    return this.disposed || this.making ? null : partChainsOf(this.layers, layer, this.drawn && this.renderFrame)
+  }
+
   /** The canvas element's box on the page and the package canvas it shows; null with none laid out. */
   private canvasOnPage(): { rect: DOMRect; width: number; height: number } | null {
     const canvas = this.gl.canvas
@@ -652,7 +676,8 @@ export class Anime25DStage<Measured = unknown> {
   /**
    * Put a side's hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever
    * the drivers ask; null lets it follow them again. Led a little each frame the hand is there at once; moved
-   * far at once the arm goes there. Only a modelled gesture arm of a bound figure can.
+   * far at once the arm goes there. A hand drawn on the face goes with the face too, near where it was drawn on it.
+   * Only a modelled gesture arm of a bound figure can.
    */
   aimArm(side: Anime25DArmSide, aim: Anime25DArmAim | null): void {
     this.armVariants.aim(side, aim)
@@ -936,6 +961,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     context.current = e
     context.time = t
     context.deformationFrame = this.face.deformationFrame
+    context.ownFace = this.face.own
     context.secondaryDeformationFrame = secondaryDeformationFrame
     context.headJellyElement = this.body.headJellyFor(e.physics)
     context.headStretch = this.body.headStretch()

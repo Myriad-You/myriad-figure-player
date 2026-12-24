@@ -296,6 +296,9 @@ extension Arm3D {
         private var unlined = 1.0
         /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
         private var bared = 0.0
+        /// How far its hand has gone with the face it is drawn on (`onFace`), and how far it had where its transit set out from.
+        private var faced = P2.zero
+        private var facedFrom = P2.zero
         /// The arm's bones as the portrait hung it, as it would hang now on the canvas, and how far it hangs (`hangSleeves`):
         /// a bust's, as of the last frame it was posed.
         private var hung: (was: Bones, now: Bones, hanging: Double)?
@@ -614,13 +617,20 @@ extension Arm3D {
                 let handHang = hangHand.map { project($0, onMask) }
                 let tone = wristTone(parted.hand, pw, ph, shape, toLayer)
                 let inkOf = laid ? armInk : ink(parted.arm, pw, ph)
-                let (full, fullMap) = wholeHand(figure, layer)
+                let (drawnWhole, fullMap) = wholeHand(figure, layer, model)
+                // (After the wrist's tone, which the cut-out as drawn says.)
+                var ownHand = parted.hand
+                if let whole = drawnWhole {
+                    func at(_ i: Int) -> P2 { P2(model.hand[i].x * Double(pw) / src.w, model.hand[i].y * Double(ph) / src.h) }
+                    mendHand(&ownHand, pw, ph, whole.pixels, whole.width, whole.height, fullMap, model, wrist: at(0), knuckle: at(9))
+                }
+                let full = drawnWhole.map { Tex(pixels: $0.pixels, width: $0.width, height: $0.height, mip: true) }
                 let restPoints = armPoints(hanging)
                 let touch = Arm3D.touchOf(figure, shape)
                 let drawnPose = motion.keyPose(1, .zero)
                 let heldAt = heldOff(layers[layer].armVariant?.value?.held, drawn: (norm(drawnPose.e), norm(sub(drawnPose.w, drawnPose.e))),
                                      side: outOf(shape, canvas.x), upper: shape.upper, fore: shape.fore)
-                let handTex = Tex(pixels: parted.hand, width: pw, height: ph, mip: true)
+                let handTex = Tex(pixels: ownHand, width: pw, height: ph, mip: true)
                 let drawnTex = Tex(pixels: pixels, width: pw, height: ph, mip: true)
                 let drawnHand = raised.hand, drawnFore = (e: raised.e, w: raised.w)
                 let ownWear = Wear(radius: shape.radius, restEnd: shape.restEnd, ink: inkOf)
@@ -781,15 +791,16 @@ extension Arm3D {
 
         /// `wholeHand`: the gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's
         /// layer.
-        private func wholeHand(_ figure: Figure, _ gesture: Int) -> (Tex?, SIMD4<Double>) {
+        private func wholeHand(_ figure: Figure, _ gesture: Int, _ model: ArmModel) -> ((pixels: [UInt8], width: Int, height: Int)?, SIMD4<Double>) {
             let g = figure.layers[gesture]
             let prefix = "arm-variant-"
             let name = "arm-variant-hand-" + (g.name.hasPrefix(prefix) ? String(g.name.dropFirst(prefix.count)) : g.name)
             guard let own = figure.layers.firstIndex(where: { $0.role == "arm-variant-hand" && $0.name == name }),
-                  let read = figure.pixels(own) else { return (nil, SIMD4(0, 0, 1, 1)) }
+                  var read = figure.pixels(own) else { return (nil, SIMD4(0, 0, 1, 1)) }
             let o = figure.layers[own]
+            Arm3D.wholeHand(&read.pixels, read.width, read.height, model, Double(read.width) / o.w, P2(o.x - g.x, o.y - g.y))
             let map = SIMD4((g.x - o.x) / o.w, (g.y - o.y) / o.h, g.w / o.w, g.h / o.h)
-            return (Tex(pixels: read.pixels, width: read.width, height: read.height, mip: true), map)
+            return ((read.pixels, read.width, read.height), map)
         }
 
         /// Its gestures, by name.
@@ -979,7 +990,10 @@ extension Arm3D {
                                 handRest: motion.handRest(), hanging: motion.hanging())
             }
             let wanted = !aiming ? gestures[gi].held.map { heldStance(own, $0, modelled: oneLook) } ?? own : own
-            if turned { transit.retarget(wanted) }
+            if turned {
+                transit.retarget(wanted)
+                facedFrom = faced
+            }
             turned = false
             let stance = transit.pose(wanted, fmin(dt, 1.0 / 30))
             self.stance = stance
@@ -1057,11 +1071,21 @@ extension Arm3D {
                     pose = draped(pose, atElbow: drape * s.drapeWeight(r.e.y), atWrist: drape * s.drapeWeight(r.w.y))
                 }
             }
+            // An arm raised to its gesture comes to the face with it. Put elsewhere (aimed, or held off its drawing), its hand
+            // is on the face as far as it is where it was drawn on it. On its way, it leaves the face or comes to it with
+            // the arm.
+            let left: Double = transit.left()
+            faced = P2(facedFrom.x * left, facedFrom.y * left)
             if let touch = gestures[gi].touch {
                 let g = gestures[gi]
-                let held = aiming ? 0 : clamp((g.motion.progress - 0.85) / 0.15, 0, 1) * (1 - transit.left())
+                let raised: Double = aiming ? 1 : clamp((g.motion.progress - 0.85) / 0.15, 0, 1)
+                let on: Double = Arm3D.onFace(g, aimed: aiming ? wanted : nil, modelled: oneLook)
+                let share: Double = raised * on * (1 - left)
                 let f = moved(touch)
-                let tx = (f.x - mx) * held, ty = (f.y - my) * held
+                faced = P2((f.x - mx) * share + faced.x, (f.y - my) * share + faced.y)
+            }
+            if faced.x != 0 || faced.y != 0 {
+                let tx = faced.x, ty = faced.y
                 func m(_ q: V3, _ f: Double) -> V3 { V3(q.x + tx * f, q.y + ty * f, q.z) }
                 pose = Pose(s: pose.s, e: m(pose.e, 0.5), w: m(pose.w, 1), hand: pose.hand.map { m($0, 1) })
             }
@@ -1231,6 +1255,27 @@ extension Arm3D {
             }
         }
         return found
+    }
+
+    /// `onFace`: how much a hand drawn on the face is still on it, aimed as `aimed` or (nil) as its gesture holds it: 1 near
+    /// where it was drawn, 0 a hand and a half's length off. Of where the gesture holds it, not of its motion about there: a
+    /// wave would come on the face and off it with each swing. By its wrist, where an aim puts it: its elbow swung round
+    /// (`swivel`) turns the hand there, and would take it off the face by its fingertips.
+    fileprivate static func onFace(_ g: Gesture, aimed: Stance?, modelled: Bool) -> Double {
+        if aimed == nil && g.held == nil { return 1 }
+        let drawn = g.motion.keyPose(1, V3(0, 0, 0))
+        let e = drawn.e, w = drawn.w
+        var stance = Stance(du: norm(e), df: norm(sub(w, e)), upper: hypot3(e.x, e.y, e.z), fore: hypot3(w.x - e.x, w.y - e.y, w.z - e.z),
+                            hand: drawn.hand.map { sub($0, w) }, handRest: 0, hanging: 0)
+        if let aimed {
+            stance = aimed
+        } else if let held = g.held {
+            stance = heldStance(stance, held, modelled: modelled)
+        }
+        let at: V3 = add(mul(stance.du, stance.upper), mul(stance.df, stance.fore))
+        let hand = g.bound.shape.hand
+        let size = Swift.max(1e-6, hypot(hand[9].x - hand[0].x, hand[9].y - hand[0].y))
+        return 1 - smoothstep(0.5 * size, 1.5 * size, hypot3(at.x - w.x, at.y - w.y, at.z - w.z))
     }
 
     /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

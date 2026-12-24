@@ -10,7 +10,7 @@ import type { Arm3DSurface } from './arm3dSurface'
 import type { Arm3DTarget } from './arm3dTarget'
 import { runSteps } from '../bind/steps'
 import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake'
-import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
+import { ARM3D_SOLID_LAYOUT, arm3DAway, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
 import { arm3DBand } from './arm3dLook'
 import { handExactness, len, smoothstep, sub } from './arm3dMath'
@@ -560,10 +560,13 @@ export class Arm3DView {
     p.set1f('uOpen', arm3DBareFromElbow(bound.shape) ? 0.5 : 1)
     p.set1f('uLined', bound.shape.restCuff === undefined ? 0 : 1)
     p.set3f('uBand', ...arm3DBand(bound.lifted ? bound.shape : {}))
-    setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised)
+    setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised, arm3DFlatHand(bound.shape) ? bound.shape.radius : [])
     p.set1f('uFadeTop', 0.26)
     p.setv('uLine', 3, line)
     p.set1f('uInk', bound.ink ?? ARM3D_INK)
+    p.setv('uSkin', 3, bound.shape.skin.map((c) => c / 255))
+    p.setv('uSkinShade', 3, bound.shape.shade.map((c) => c / 255))
+    p.set1f('uSkinEnd', arm3DFlatHand(bound.shape) ? 1 : 0)
     // Its outline first (back faces pushed out), then itself.
     gl.enable(gl.CULL_FACE)
     gl.cullFace(gl.FRONT)
@@ -663,6 +666,7 @@ export class Arm3DView {
     gl.activeTexture(gl.TEXTURE0)
     const flat = arm3DFlatHand(d)
     p.set1f('uFlatHand', flat ? 1 - frame.hanging : 0)
+    p.set2f('uAway', ...arm3DAway(d, bound.drawnHand, pose, frame.held?.exact ?? 0, frame.hanging))
     p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat))
     p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12, flat))
     // Between gestures, how far the hand has gone from its picture's: over a wider span than uNear, so the picture
@@ -746,7 +750,7 @@ export class Arm3DView {
     s.set1f('uFadeTop', 0.0001)
     s.set4f('uSolid', 1, 1, 1, 1)
     // Cut as the sleeve is (the program's last cut and textures would stand otherwise, the hand's picture bound there).
-    setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised)
+    setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised, arm3DFlatHand(bound.shape) ? bound.shape.radius : [])
     const last = this.drawn?.bound === bound && this.drawn.frame === frame ? this.drawn : null
     const sleeve = last?.sleeve ?? this.sleeveMesh(bound, pose, frame, px)
     // (Twice over: near hanging the two stretches overlap.)
@@ -803,6 +807,8 @@ export class Arm3DView {
     // The same wrist and hand the arm was drawn with: unchanged, nothing is sent again.
     this.markPart(own.wrist, last?.wrist ?? arm3DWristMesh(bound.shape, pose, frame.hanging))
     this.markPart(own.hand, last?.hand ?? arm3DHandMesh(bound.shape, pose, bound.palm))
+    // And the drawn hand laid where the modelled one is not: a fingertip that is the drawing's alone would be under the coat.
+    if (last && this.target) drawArm3DWhole(own.kit, bound, pose, frame, this.target, px, true)
     if (over) {
       gl.bindVertexArray(null)
       gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)

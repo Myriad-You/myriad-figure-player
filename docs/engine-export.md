@@ -116,7 +116,7 @@ it; a host may remove both.
   ```
 
   Today: `gesture-arms` (her modelled gesture arms; the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
-  `layer-clips` (the layers a version 10 package cuts to others: a frame draws them whole), `glow` (a renderer setting for glasses). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  `layer-clips` (the layers a version 10 package cuts to others: a frame draws them whole, but for the tongue and the teeth of the figure's own mouth, docs/format.md §5.15.3, which it leaves out), `glow` (a renderer setting for glasses). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
   TypeScript player and show everything. A version 9 figure split into pieces is played by the core as
   docs/format.md §5.14.5 says, so `pieces` is not on the list.

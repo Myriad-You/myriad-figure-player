@@ -8,6 +8,9 @@ import type { Anime25DPlaybackDocument } from '../../src/package/types'
 import { blendPoses, poseFromJSON, poseToJSON } from '../../src/pose/pose'
 import { FigurePlayer } from '../../src/player/player'
 
+/** What is put at `path` in a manifest's playback; past a list's end, added to it. A text `copy:name` is that layer's. */
+export type Put = [path: Array<string | number>, value: unknown]
+
 /** A change to what is at `path` in a pose. */
 export type Change = 'missing' | 'null' | 'text' | 'none' | 'list' | 'nan' | 'endless' | 'shorter' | 'longer'
 export interface Refusal { path: Array<string | number>, change: Change, fits: boolean }
@@ -24,6 +27,26 @@ export interface Request {
 const STILL: Partial<Anime25DDriver> = { breathing: false, torsoBreath: false, hairWind: false, idleSway: false, autoBlink: false, followPointer: false, talking: false }
 
 interface Seen { driving: { spinnerLevel: () => number } }
+
+/** A manifest's playback with `changes` made to it. */
+export function put(playback: Record<string, any>, changes: Put[]): Record<string, any> {
+  for (const [path, value] of changes) {
+    let at = playback as any
+    for (const key of path.slice(0, -1)) at = at[key]
+    const key = path.at(-1)!
+    if (key === -1) {
+      const { copy, ...given } = value as Record<string, unknown>
+      at.push({ ...structuredClone(at.find((layer: { name: string }) => layer.name === copy)), z: at.length, ...given })
+    }
+    else if (value === undefined) {
+      delete at[key]
+    }
+    else {
+      at[key] = value
+    }
+  }
+  return playback
+}
 
 /** The same value with every object's keys in order: one text for one pose, whoever wrote it. */
 function sorted(value: unknown): unknown {

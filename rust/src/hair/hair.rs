@@ -251,6 +251,54 @@ struct Layer {
     edges: Vec<[u32; 2]>,
     triangles: Vec<[u32; 3]>,
     mobility: Vec<f32>,
+    /// What lies between the surface's vertices, where the hair is drawn in finer cells than it swings by.
+    between: Option<Between>,
+}
+
+/// Drawn vertices the swing is not worked out at, and the triangle of ones it is, that each lies in (`HairBetween`).
+#[derive(Debug, Clone)]
+struct Between {
+    /// Per vertex of the layer, whether it is one of these.
+    is: Vec<bool>,
+    /// Each with its corners, and how much of each corner's swing it takes, in parts of `cells`.
+    carried: Vec<(usize, [usize; 3], [f64; 3])>,
+    cells: f64,
+}
+
+impl Between {
+    /// What lies between, in a grid of `cols` by `rows` that draws each cell her hair swings by as `cells` by `cells`
+    /// (`hairSwingCells`): a swung cell's two triangles are split as those drawn in it are, so that hair which only swings
+    /// is drawn as it would be with no more than these.
+    fn new([cols, rows]: [usize; 2], cells: usize) -> Between {
+        let across = cols + 1;
+        let mut is = vec![false; across * (rows + 1)];
+        let mut carried = Vec::new();
+        for row in 0..=rows {
+            for col in 0..=cols {
+                if row % cells == 0 && col % cells == 0 {
+                    continue;
+                }
+                let (left, top) = ((col - col % cells).min(cols - cells), (row - row % cells).min(rows - cells));
+                let (u, v) = (col - left, row - top);
+                let a = top * across + left;
+                let (b, c) = (a + cells, a + cells * across);
+                is[row * across + col] = true;
+                let (corners, parts) = if u + v <= cells { ([a, b, c], [cells - u - v, u, v]) } else { ([b, c + cells, c], [cells - v, u + v - cells, cells - u]) };
+                carried.push((row * across + col, corners, parts.map(|p| p as f64)));
+            }
+        }
+        Between { is, carried, cells: cells as f64 }
+    }
+
+    /// Carries them by how far those about them swung, from where they are this frame (`carryHairBetween`).
+    fn carry(&self, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
+        for (at, corners, parts) in &self.carried {
+            candidate[*at] = std::array::from_fn(|k| {
+                let [a, b, c]: [f64; 3] = std::array::from_fn(|i| (candidate[corners[i]][k] as f64 - base[corners[i]][k] as f64) * parts[i]);
+                (base[*at][k] as f64 + (a + b + c) / self.cells) as f32
+            });
+        }
+    }
 }
 
 /// Her hair's motion, for every layer with locks.
@@ -327,7 +375,7 @@ impl Hair {
             }
             let rest = &mesh.rest[range.clone()];
             let front = layer.role == "front-hair";
-            layers.push(hair_layer(layer, rest, range, [cols, rows], front, face, shell));
+            layers.push(hair_layer(layer, rest, range, ([cols, rows], mesh.swing_cells[index]), front, face, shell));
         }
         Hair { layers }
     }
@@ -389,6 +437,9 @@ impl Hair {
         for layer in &self.layers {
             let n = layer.locks.len();
             for (local, v) in layer.range.clone().enumerate() {
+                if layer.between.as_ref().is_some_and(|b| b.is[local]) {
+                    continue;
+                }
                 let along = layer.along[local] as f64;
                 let pin = layer.pins.as_ref().map_or(0.0, |p| p[local] as f64) * f.activation;
                 let (mut x, mut y) = (0.0, 0.0);
@@ -427,6 +478,9 @@ impl Hair {
                 out[v] = [p[0] as f32, p[1] as f32];
             }
             constrain(layer, &mut out[layer.range.clone()], &base[layer.range.clone()]);
+            if let Some(between) = &layer.between {
+                between.carry(&mut out[layer.range.clone()], &base[layer.range.clone()]);
+            }
         }
     }
 }
@@ -435,7 +489,7 @@ fn hair_layer(
     layer: &crate::package::Layer,
     rest: &[[f32; 2]],
     range: std::ops::Range<usize>,
-    [cols, rows]: [usize; 2],
+    ([cols, rows], cells): ([usize; 2], usize),
     front: bool,
     face: &crate::package::Span,
     shell: &ShellProfile,
@@ -526,7 +580,7 @@ fn hair_layer(
             stiffness: dynamics[j].1,
             frequency: tied[j].map_or(frequency, |t| t.0),
             damping_ratio: tied[j].map_or(damping_ratio, |t| t.1),
-            anchor: anchor(rest, cols, rows, s.x, s.root_y),
+            anchor: anchor(rest, [cols, rows], cells, s.x, s.root_y),
         })
         .collect();
     let pins = if front && Mode::for_layer(layer.group.as_deref(), &layer.role) == Some(Mode::FrontHair) {
@@ -548,13 +602,14 @@ fn hair_layer(
     });
     // Worked out in doubles and kept in singles, as the web's `Float32Array.map` keeps it.
     let mobility = along.iter().enumerate().map(|(v, &a)| (a as f64 * (1.0 - pins.as_ref().map_or(0.0, |p| p[v] as f64))) as f32).collect();
-    // The mesh's own triangles, and each edge once, in the order the triangles meet them.
+    // The triangles of the cells it swings by, most often the mesh's own, and each edge once, in the order they meet them.
     let mut triangles = Vec::new();
-    let w = cols as u32 + 1;
-    for row in 0..rows as u32 {
-        for col in 0..cols as u32 {
-            let a = row * w + col;
-            triangles.extend([[a, a + 1, a + w], [a + 1, a + w + 1, a + w]]);
+    let (across, n) = (cols as u32 + 1, cells as u32);
+    for row in (0..rows as u32).step_by(cells) {
+        for col in (0..cols as u32).step_by(cells) {
+            let a = row * across + col;
+            let (b, c) = (a + n, a + n * across);
+            triangles.extend([[a, b, c], [b, c + n, c]]);
         }
     }
     let mut seen = std::collections::HashSet::new();
@@ -568,7 +623,7 @@ fn hair_layer(
         }
     }
     let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom());
-    Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility }
+    Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between: (cells > 1).then(|| Between::new([cols, rows], cells)) }
 }
 
 /// A strand of rear hair shorter than this, in face heights, is a stray end (`STRAY_STRAND`). A vertex has one depth down
@@ -619,15 +674,17 @@ pub(crate) fn rear_strand_characters(strands: &[Strand], face: &crate::package::
 /// The root's triangle in a layer's grid (`RigAttachmentMesh.bind`, the root held inside the
 /// layer) and its weights there, carried on past the triangle to a root outside the layer
 /// (`RigAttachmentMesh.offset`).
-fn anchor(rest: &[[f32; 2]], cols: usize, rows: usize, x: f64, y: f64) -> [(usize, f64); 3] {
+fn anchor(rest: &[[f32; 2]], [drawn, down]: [usize; 2], cells: usize, x: f64, y: f64) -> [(usize, f64); 3] {
     let (first, last) = (rest[0], rest[rest.len() - 1]);
     let (x0, y0, x1, y1) = (first[0] as f64, first[1] as f64, last[0] as f64, last[1] as f64);
+    let (cols, rows) = (drawn / cells, down / cells);
     let gx = clamp((x - x0) / (x1 - x0).max(1e-6), 0.0, 1.0) * cols as f64;
     let gy = clamp((y - y0) / (y1 - y0).max(1e-6), 0.0, 1.0) * rows as f64;
     let (col, row) = ((gx.floor() as usize).min(cols - 1), (gy.floor() as usize).min(rows - 1));
     let (u, v) = (gx - col as f64, gy - row as f64);
-    let a = row * (cols + 1) + col;
-    let (b, c, d) = (a + 1, a + cols + 1, a + cols + 2);
+    let a = (row * (drawn + 1) + col) * cells;
+    let (b, c) = (a + cells, a + cells * (drawn + 1));
+    let d = c + cells;
     let held = if u + v <= 1.0 { [(a, 1.0 - u - v), (b, u), (c, v)] } else { [(b, 1.0 - v), (d, u + v - 1.0), (c, 1.0 - u)] };
     let [p, q, r] = held.map(|(i, _)| [rest[i][0] as f64, rest[i][1] as f64]);
     let det = (q[1] - r[1]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[1] - r[1]);

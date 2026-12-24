@@ -16,6 +16,8 @@ extension Arm3D {
     fileprivate static let bustWave = 0.12, bustWaveHz = 1.15
     /// `LOWER_SECONDS`: let go from the gesture, a bust's arm is lowered over this long, set down, not dropped.
     fileprivate static let lowerSeconds = 1.0
+    /// `LOWER_LEAN`: how far a bust's hand leans with its forearm on the way down (radians, at most).
+    fileprivate static let lowerLean = 0.65
     /// `FALL_LEAD`, `FIGURE_FALL_LEAD`: how far the forearm leads the upper arm down (an exponent on the forearm's share
     /// of the way), a bust's and a figure's.
     fileprivate static let fallLead = 0.4, figureFallLead = 0.8
@@ -362,9 +364,18 @@ extension Arm3D {
         /// `straight`: let go, the forearm falls ahead of the upper arm.
         func straight(_ f: Double, _ fall: Double) -> (V3, V3, [V3]) {
             let ff = pow(f, 1 + fallLeadNow * fall)
+            let du = way(dirsU[0], dirsU[1], f)
+            let df = way(dirsF[0], dirsF[1], ff)
+            // A bust's hand keeps the side the picture drew toward the viewer, only leaning with the forearm in the
+            // picture's plane.
+            if !figure {
+                let r = dirsF[1]
+                let across: Double = r.x * df.y - r.y * df.x
+                let lean: Double = lowerLean * across / max(1e-6, hypot(r.x, r.y)) * smoothstep(0.05, 0.3, ff)
+                return (du, df, hands[1].map { spin($0, lean) })
+            }
             let a = carried(0, 0, ff), b = carried(1, 1, ff)
-            let t = figure ? smoothstep(handTurns.0, handTurns.1, ff) : smoothstep(0.05, 0.3, ff)
-            return (way(dirsU[0], dirsU[1], f), way(dirsF[0], dirsF[1], ff), blendHands(a, b, t))
+            return (du, df, blendHands(a, b, smoothstep(handTurns.0, handTurns.1, ff)))
         }
 
         /// `pose`: the arm now, from its shoulder at `anchor`.

@@ -22,6 +22,8 @@ const BUST_WAVE_HZ: f64 = 1.15;
 /// `LOWER_SECONDS`: let go from the gesture, a bust's arm is lowered over this long, set down,
 /// not dropped.
 const LOWER_SECONDS: f64 = 1.0;
+/// `LOWER_LEAN`: how far a bust's hand leans with its forearm on the way down (radians, at most).
+const LOWER_LEAN: f64 = 0.65;
 /// `FALL_LEAD`, `FIGURE_FALL_LEAD`: how far the forearm leads the upper arm down (an exponent on
 /// the forearm's share of the way), a bust's and a figure's.
 const FALL_LEAD: f64 = 0.4;
@@ -468,9 +470,17 @@ impl Motion {
     /// `straight`: let go, the forearm falls ahead of the upper arm.
     fn straight(&self, f: f64, fall: f64) -> (V3, V3, Vec<V3>) {
         let ff = f.powf(1.0 + self.fall_lead() * fall);
+        let du = self.way(self.dirs_u[0], self.dirs_u[1], f);
+        let df = self.way(self.dirs_f[0], self.dirs_f[1], ff);
+        // A bust's hand keeps the side the picture drew toward the viewer, only leaning with the forearm in the
+        // picture's plane.
+        if !self.figure {
+            let r = self.dirs_f[1];
+            let lean = LOWER_LEAN * (r[0] * df[1] - r[1] * df[0]) / r[0].hypot(r[1]).max(1e-6) * smoothstep(0.05, 0.3, ff);
+            return (du, df, self.hands[1].iter().map(|q| spin(*q, lean)).collect());
+        }
         let (a, b) = (self.carried(0, 0.0, ff), self.carried(1, 1.0, ff));
-        let t = if self.figure { smoothstep(HAND_TURNS[0], HAND_TURNS[1], ff) } else { smoothstep(0.05, 0.3, ff) };
-        (self.way(self.dirs_u[0], self.dirs_u[1], f), self.way(self.dirs_f[0], self.dirs_f[1], ff), blend_hands(&a, &b, t))
+        (du, df, blend_hands(&a, &b, smoothstep(HAND_TURNS[0], HAND_TURNS[1], ff)))
     }
 
     /// `pose`: the arm now, from its shoulder at `anchor`.

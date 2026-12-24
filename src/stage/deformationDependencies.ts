@@ -202,8 +202,11 @@ export function resolveAnime25DDeformationDependencies(input: {
   keyedGaze?: boolean
   expressionDeformationKind: Anime25DExpressionDeformationKind | null
   mouthDeformationKind: Anime25DMouthDeformationKind | null
+  /** A part of the figure's own face, moved by more of the driver than is watched here: worked out every frame. */
+  ownFace?: boolean
 }): number {
   if (!input.localDynamic || !input.shaderGlobalTransform) return 0
+  if (input.ownFace) return ALL_DEFORMATION_CHANGES
   let dependencies = 0
   if (input.eyeFeatureKind) dependencies |= ANIME25D_DEFORMATION_EYE
   if (input.keyedGaze) dependencies |= ANIME25D_DEFORMATION_TURN

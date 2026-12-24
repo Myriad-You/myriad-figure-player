@@ -179,6 +179,26 @@ test('a modelled arm\'s buffers and vertex arrays are made on its first frame on
   assert.deepEqual(stray, [])
 })
 
+test('a bust\'s sleeve closes in on the drawn upper arm and its drawn hand grows from the palm; a standing figure\'s are faded in', () => {
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const set = (of: Arm3DShape) => {
+    const { gl, calls } = countingGl()
+    const view = new Arm3DView(gl)
+    const texture = () => gl.createTexture()
+    const arm = { ...bound(gl, pose.hand), shape: of, full: texture(), groundClip: texture() }
+    const held = { near: 0.5, exact: 0.4, toDrawn: [1, 0, 0, 0, 1, 0, 0, 0, 1] } as unknown as Arm3DFrame['held']
+    view.draw(arm, { ...frame(pose, 0), held }, 300, 400)
+    const last = (name: string) => calls.filter((call) => call.name.startsWith('uniform') && (call.args[0] as { name: string } | null)?.name === name).map((call) => call.args.slice(1))
+    return { reach: last('uGroundReach'), away: last('uAway') }
+  }
+  const bust = set(shape)
+  assert.deepEqual(bust.reach, [[1.2 * Math.max(...shape.radius)]])
+  assert.ok(bust.away.some(([, grows]) => grows === 1), JSON.stringify(bust.away))
+  const standing = set({ ...shape, restFore: shape.fore })
+  assert.ok(standing.reach.every(([reach]) => reach === 0), JSON.stringify(standing.reach))
+  assert.ok(standing.away.every(([at, second]) => at === 0 && second === 0), JSON.stringify(standing.away))
+})
+
 test('an outfit changed: the next arm is baked and drawn with the buffers the view has, and nothing of either is left', () => {
   const { gl, count, stray } = countingGl()
   const view = new Arm3DView(gl)
@@ -259,6 +279,31 @@ test('what a frame draws again unchanged is not sent again: a second draw of the
   assert.equal(since(from, 'vertexAttribPointer').length, 0)
   assert.deepEqual(calls.slice(from).filter((call) => call.name.startsWith('uniform')).map((call) => (call.args[0] as { name: string }).name), ['uPush', 'uPush'])
   view.release(arm)
+  view.dispose()
+})
+
+test('what stands in front of the upper arm makes way for the hand\'s drawing where the modelled hand falls short of it, too', () => {
+  const { gl, calls } = countingGl()
+  const view = new Arm3DView(gl)
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const arm = bound(gl, pose.hand)
+  const marked = (f: Arm3DFrame) => {
+    view.draw(arm, f, 300, 400)
+    const from = calls.length
+    view.markUpperArm(arm, f)
+    view.endUpperArm()
+    const after = calls.slice(from)
+    const at = after.findIndex((call) => call.name === 'drawArrays')
+    if (at < 0) return null
+    // (The mark it leaves, and only whether the drawing lies there.)
+    const mark = after.slice(0, at).filter((call) => call.name === 'stencilFunc').at(-1)?.args[1]
+    const solid = calls.filter((call) => call.name === 'uniform1f' && (call.args[0] as { name: string }).name === 'uSolid').at(-1)?.args[1]
+    return [mark, solid]
+  }
+  assert.equal(marked(frame(pose, 0)), null, 'a hand with no whole drawing')
+  arm.full = arm.hand
+  assert.deepEqual(marked(frame(pose, 0)), [0, 1])
+  assert.equal(marked(frame(pose, 1)), null, 'hanging, none is drawn')
   view.dispose()
 })
 

@@ -16,13 +16,14 @@ use crate::chest::Chest;
 use crate::driver::{Driver, Key};
 use crate::earwear::{Earwear, Pieces};
 use crate::envelope::Profile;
-use crate::face::{CLOSE, FaceFrame, Figure, MANIAC, MATERIALS, OPEN, Stickers, head_point, head_roll, mouth_scores, open_mix, regular_mouth, smooth, strongest};
+use crate::face::{CLOSE, FaceFrame, Figure, MANIAC, MATERIALS, OPEN, Stickers, covered, head_point, head_roll, mouth_scores, open_mix, regular_mouth, smooth, strongest};
 use crate::figure::Body;
 use crate::hair::{Hair, HairFrame};
 use crate::arm3d::reach::Aim;
 use crate::hit::{Hit, Region};
 use crate::mesh::Mesh;
 use crate::mouth::{ContinuousMouth, MouthTexture};
+use crate::own_features::Covering;
 use crate::package::{Atlas, Eye, Layer, Playback, Side};
 use crate::posture::{Field, Posture};
 use crate::rebound::IrisRebound;
@@ -485,7 +486,8 @@ impl Stage {
 
     /// Puts `side`'s hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever
     /// the driver asks; none lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at
-    /// once; moved far at once the arm goes there. Only a modelled gesture arm can.
+    /// once; moved far at once the arm goes there. A hand drawn on the face goes with the face too, near where it was drawn
+    /// on it. Only a modelled gesture arm can.
     pub fn aim_arm(&mut self, side: Side, aim: Option<Aim>) {
         self.modelled.aim(side as usize, aim);
     }
@@ -639,12 +641,14 @@ impl Stage {
         self.closed_eyes.step(target[Key::eyeOpenL], target[Key::eyeOpenR], elapsed);
         self.jaw = jaw_spring(self.jaw, jaw_goal(d, frame.jaw_boost), elapsed);
         let materials = if drawn { self.mouths.opacities(d, t, self.painted_mouth.is_some()) } else { [0.0; 5] };
-        let mouth = self.figure.mouth(d);
+        let mut mouth = self.figure.mouth(d);
         if let (true, Some(painted), Some(shape)) = (drawn, &mut self.painted_mouth, &mouth)
             && shape.open_mix > 0.0
         {
             painted.paint(shape.wide as f64, shape.round as f64, shape.narrow as f64);
         }
+        let covering = covering(d, frame.sticker_mouth_share);
+        let own_face = self.figure.own_now(d, mouth.as_mut(), &covering, self.jaw.0 as f32, t);
 
         self.turn.update(d[Key::angleX], d[Key::angleY]);
         self.activation = (self.activation + elapsed * 8.0).min(1.0);
@@ -684,6 +688,7 @@ impl Stage {
             chest,
             volumes: None,
             body: None,
+            own: own_face.as_deref(),
         };
         let bend = bend(playback, d);
         let [px, py, _, roll] = bend;
@@ -783,6 +788,7 @@ impl Stage {
         // which works out what is shown).
         let shown = drawn.then(|| {
             let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+            self.figure.own_opacities(own_face.as_deref(), &covering, &mut shown);
             let asked = self.gestures.follow(d, &self.modelled.gestures());
             self.modelled.request(&asked);
             // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
@@ -1208,6 +1214,16 @@ impl ClosedEyes {
     }
 }
 
+/// How far the drawings of other faces have taken her eyes and her mouth (`writeAnime25DOpacityFrame`).
+fn covering(d: &Driver, silly_share: f32) -> Covering {
+    // Drawn eyes come in only once her own are shut (eyeTakeover).
+    let shown = crate::face::eye_takeover_shown;
+    let (dizzy, cry, squeeze) = (shown(d[Key::eyeDizzy] as f32), shown(d[Key::eyeCry] as f32), shown(d[Key::eyeSqueeze] as f32));
+    let maniac = smooth(d[Key::maniac] as f32);
+    let silly = shown(d[Key::silly] as f32) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac);
+    Covering { dizzy, cry, squeeze, maniac, silly, mouth_cry: cry * (1.0 - dizzy), silly_mouth: silly * silly_share.clamp(0.0, 1.0) }
+}
+
 /// Each layer's opacity this frame (`RigMouthRuntime.OpacityFrame`): her special eyes and
 /// mouths, each smoothed in from her driver, cover what they are drawn over; `mouths` are her
 /// regular mouths as her mouth hands over between them; `silly_share` how far her voice leaves
@@ -1216,17 +1232,11 @@ pub fn layers(playback: &Playback, d: &Driver, mouths: &[f32; 5], silly_share: f
     let s = smooth;
     // A mouth arrives by its first half and covers what is under it by its second.
     let arriving = |amount: f32| s(amount * 2.0);
-    let covered = |amount: f32| 1.0 - s(amount * 2.0 - 1.0);
-    // Drawn eyes come in only once her own are shut (eyeTakeover).
-    let shown = crate::face::eye_takeover_shown;
-    let (dizzy, cry, squeeze) = (shown(d[Key::eyeDizzy] as f32), shown(d[Key::eyeCry] as f32), shown(d[Key::eyeSqueeze] as f32));
-    let (anger, speechless, maniac) = (s(d[Key::anger] as f32), s(d[Key::speechless] as f32), s(d[Key::maniac] as f32));
-    let silly = shown(d[Key::silly] as f32) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac);
+    let Covering { dizzy, cry, squeeze, maniac, silly, mouth_cry, silly_mouth } = covering(d, silly_share);
+    let (anger, speechless) = (s(d[Key::anger] as f32), s(d[Key::speechless] as f32));
     let love = s(d[Key::lovestruck] as f32) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac) * (1.0 - silly);
-    let silly_mouth = silly * silly_share.clamp(0.0, 1.0);
     let eyes_shown = (1.0 - dizzy) * (1.0 - squeeze) * (1.0 - cry) * (1.0 - silly);
     let blocker = eyes_shown * (1.0 - love);
-    let mouth_cry = cry * (1.0 - dizzy);
     // What her crying and her silly mouth leave of those under them, the maniac's too.
     let left = covered(mouth_cry) * covered(silly_mouth);
     let regular = covered(maniac) * left;

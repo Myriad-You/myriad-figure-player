@@ -116,7 +116,7 @@ public struct RigPlaybackDocument: Sendable {
     /// From version 9, its table of its pieces as the player reads it (`pieces`, §5.14.3); nil in versions 7 and 8 and for one
     /// that does not read.
     public let pieces: [RigPieces.Piece]?
-    /// Version 10's `drawing` (§5.15): layers that change places as her head turns, and layers cut to others; nil without.
+    /// Version 10's `drawing` (§5.15): layers that change places as her head turns, layers cut to others, and her own eyes and mouth; nil without.
     let drawing: RigDrawing?
     /// A full figure floats with its legs hanging (figureFloat.ts) when "float"; any other value stands it (FigureBody.of).
     public let figureStance: FigureStance?
@@ -151,7 +151,7 @@ public struct RigPlaybackDocument: Sendable {
         }
         // Present means one the player draws by: null or one that names what is not there refuses the document (isDrawing).
         if preview.version == .v10, let said = json.object["drawing"] {
-            guard let read = RigDrawing(said,layers: raw.layers.map { ($0.name,$0.role) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.drawing", defaultValue: "绘制顺序或裁剪无效")) }
+            guard let read = RigDrawing(said,layers: raw.layers.map { ($0.name,$0.role,$0.fade,$0.side) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.drawing", defaultValue: "绘制顺序或裁剪无效")) }
             drawing = read
         } else { drawing = nil }
         originalData = data; version = preview.version; credits = RigPackageFormat.credits(json)
@@ -172,7 +172,7 @@ public struct RigPlaybackDocument: Sendable {
     public func meshInput(layer index: Int, extraGridX: [Double]? = nil, extraGridY: [Double]? = nil) throws -> RigLayerMesh.Input {
         guard layers.indices.contains(index) else { throw FigureError.invalid(String(localized: "rigAsset.error.layerIndex", defaultValue: "图层索引无效")) }
         let l = layers[index], f = anchors.face
-        return .init(source: l.meshSource,canvasWidth: pixelCanvas.width,face: .init(cx: f.cx,x0: f.x0,x1: f.x1,y0: f.y0,y1: f.y1),layerZ: l.z ?? Double(index),extraGridX: extraGridX,extraGridY: extraGridY,faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : nil,figure: RigFigureSkeleton.rest(anchors) != nil)
+        return .init(source: l.meshSource,canvasWidth: pixelCanvas.width,face: .init(cx: f.cx,x0: f.x0,x1: f.x1,y0: f.y0,y1: f.y1),layerZ: l.z ?? Double(index),extraGridX: extraGridX,extraGridY: extraGridY,faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : nil,figure: RigFigureSkeleton.rest(anchors) != nil,hairKeyed: RigTurnKeyforms.turnsAndNodsByKey(turnKeyforms,.init(l)))
     }
     public func deformationPolicy(layer index: Int, mesh: RigLayerMesh, collarContact: Bool) throws -> RigLayerDeformationPolicy {
         guard layers.indices.contains(index) else { throw FigureError.invalid(String(localized: "rigAsset.error.layerIndex", defaultValue: "图层索引无效")) }

@@ -194,6 +194,9 @@ is not there: out of what is moved, what is cut, and what others are cut to. A s
 move or cut is dropped, and so are a switch whose place was removed and a clip left with nothing to keep off. Skipped
 (`holds-others`) when a layer that stays is drawn only inside of the removed ones.
 
+The figure's own eyes and mouth (`drawing.ownFace`, docs/format.md §5.15.3) are kept as they came by every step. A layer
+it names is not editable, whatever its role (`not-editable`): the lines it is drawn along stay.
+
 From version 9, a piece also lies in other layers where their `pieceRegions` say (docs/format.md §5.14.2: a cardigan's
 sleeve in an arm's layer). Removing it clears those pixels in each such layer (every channel to 0) and takes the
 target out of that layer's `pieceRegions` and `pieces` (each field dropped when it is left empty). A pixel is in a
@@ -544,7 +547,9 @@ where the layer is drawn, and how much of it that is depends on the layer:
   outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the
   arm shows (by the shoulder, the hanging arm's does), and an arm or a finger painted past its outline is cut off there, for the most part. Another silhouette
   needs the gesture made again, not this step. A hand's picture (`arm-variant-hand`) may show the face or the chest
-  about the hand: they are not drawn, and painting on them changes nothing. The `model`'s own colours (`skin`, `shade`, `line`)
+  about the hand: they are not drawn, and painting on them changes nothing (but for a small patch of skin colour shut in by
+  the hand, which is taken for a piece of it that the outline left out). What is rubbed out of the hand in it, inside
+  `handOutline` but for a margin along it, is drawn in the `model`'s `skin`. The `model`'s own colours (`skin`, `shade`, `line`)
   stay as they were measured: a hand painted another skin shows the old one, in part, on its way up and between gestures;
 - one arm is in several layers (hanging, each gesture, each gesture's hand): each takes a step of its own.
 
@@ -762,6 +767,28 @@ far, is kept while it is one of them. Past the outside of a bend none may, and a
 `drawnPointOfWorn` of it says where. They are of the live arm as it was last drawn, moving, and not of a pose shown
 (`renderPose`). Most modelled arms are drawn while they hang as well (a bust's, and a standing figure's whose gestures
 all have its hanging hand), and these answer then too: `raisedArmVariants` says what is raised.
+
+`armBonesOnCanvas(side, aim?)` gives where the bones of that side's modelled arm are drawn on the canvas, for an editor to
+draw them over the figure: `{ gesture, shoulder, elbow, wrist, hand }`, points `[x, y]`, `hand` the 21 of
+`armVariant.model.hand` in their order (its first, the hand's root, is found on the gesture's drawing apart from
+`raised.wrist`, and may lie a little off it). `gesture` is the one whose drawn hand the arm wears, which hanging, or just turned to another, is not
+always the one asked for. They are of the live arm as last drawn, with the body's lean and sway, not of a pose shown
+(`renderPose`), and null where the two above are. With `aim` (as `aimArm` takes it) they are where the arm would have them
+with its hand there, once it has got there, the body and the head as they are now; that needs no arm up, and changes and draws nothing,
+so it may be asked many times a frame. It is null only with no modelled arm on that side, before the first frame, and
+for an aim that is not numbers.
+
+`partChains(layer)` gives the chains of joints the part drawn alone in a layer of the package swings by, for an editor to
+draw them over the figure: `{ source, rest, now }`, `rest` and `now` each a list of chains, a chain its joints `[x, y]`
+from its root to its tip. `rest` has them as the part is drawn in the package; `now` where they are on the canvas as last
+drawn, as `armBonesOnCanvas` gives an arm's, and as at rest before the first frame. `source` is `automatic`: the player
+works the chains out from what the part is (docs/format.md §5.10.1). What swings as one rigid pendulum (an earring, a
+charm, what hangs from a head ornament) has one chain of two joints, where it hangs from and its foot. A pair drawn in
+one layer has each half's. It is null for a layer without a part of its own that moves; so too for one whose moving part
+is drawn together with other things (`separate: false`), a charm the player cuts out of it included, and for what moves
+with no joints: the hair, and a figure's skirt not split into pieces, which trails as the body moves. (Earrings swing
+whatever `separate` says.) It is null as well while a package being swapped in has its arms made. A layer the preview
+hides has its joints going on with her.
 
 A preview is close to, not the same as, what saving makes:
 

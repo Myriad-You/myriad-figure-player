@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset } from './turnKeyforms'
+import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset, turnsAndNodsByKey } from './turnKeyforms'
 
 function lattice(grid: number, back: (x: number, y: number) => [number, number]) {
   const box: [number, number, number, number] = [0, 0, 100, 100]
@@ -20,6 +20,16 @@ test('every drawing of one eye turns with that eye', () => {
   assert.equal(turnKeyformFamily({ group: 'body', role: 'neck', side: null }), 'neck')
   assert.equal(turnKeyformFamily({ group: 'body', role: 'neckwear', side: null }), 'neckwear')
   assert.equal(turnKeyformFamily({ group: 'body', role: 'topwear', side: null }), null)
+})
+
+test('a layer turns and nods by keys only where both ways of both are keyed', () => {
+  const one = lattice(3, () => [1, 0])
+  const hair = { group: 'head', role: 'back-hair', side: null }
+  const keyed = (key: object) => turnsAndNodsByKey({ 'back-hair': { plus: one, minus: one, ...key } }, hair)
+  assert.equal(keyed({ up: one, down: one }), true)
+  assert.deepEqual([keyed({}), keyed({ up: one }), keyed({ down: one })], [false, false, false])
+  assert.equal(turnsAndNodsByKey(undefined, hair), false)
+  assert.equal(turnsAndNodsByKey({ face: { plus: one, minus: one, up: one, down: one } }, hair), false)
 })
 
 test('an iris turns by its own key where one was measured, else with its eye', () => {
@@ -114,13 +124,43 @@ test('a rest point squeezed hard by its key still finds where it went', () => {
   }
 })
 
-test('a turn and a nod that each narrow a part narrow it in turn, not twice over', () => {
+test('at a corner the parts her head is made of take their turn and nod added, and what nods with the face goes with it', () => {
+  // The turn slides everything aside; the nod lifts only the jaw's strip about x = 50: read where the turn has taken a point, it lifts the wrong one.
+  const lifted = lattice(21, (x) => [0, Math.max(0, 1 - Math.abs(x - 50) / 20) * 8])
+  const aside = (dx: number) => lattice(21, (x) => [dx * (1 - Math.abs(x - 50) / 50), 0])
+  const key = { plus: aside(-12), minus: aside(12), up: lifted, down: lifted }
+  const keyforms = { face: key, 'front-hair': key, 'back-hair': key, ears: key, neck: key, neckwear: key, 'front-hair:2': key, 'eye:L': key, 'iris:L': key, 'brow:L': key, earwear: key, headwear: key, mouth: { plus: key.plus, minus: key.minus } }
+  assert.ok(isAnime25DTurnKeyforms(keyforms))
+  const rest = new Float32Array([42, 50, 50, 50, 58, 50])
+  const bend = (role: string, side: 'L' | 'R' | null = null, name = role, keys: Parameters<typeof bindTurnKeyform>[0] = keyforms) => {
+    const bound = bindTurnKeyform(keys, { group: 'head', role, side, name }, rest)!
+    let most = 0
+    for (const [corner, turn, nod] of [['plusUp', 'plus', 'up'], ['plusDown', 'plus', 'down'], ['minusUp', 'minus', 'up'], ['minusDown', 'minus', 'down']] as const) {
+      for (let i = 0; i < rest.length; i++) most = Math.max(most, Math.abs(bound.corners![corner][i] - bound[turn][i] - bound[nod]![i]))
+    }
+    return most
+  }
+  for (const role of ['face', 'front-hair', 'back-hair', 'ears', 'neck', 'neckwear']) assert.ok(bend(role) < 1e-5, `${role} ${bend(role)}`)
+  // A mouth with no nod of its own, and a nose with no key at all, go as the skin under them.
+  for (const role of ['mouth-close', 'nose']) assert.ok(bend(role) < 1e-5, `${role} ${bend(role)}`)
+  assert.ok(bend('front-hair', null, 'front-hair-2') < 1e-5)
+  // A small part nods by a key measured on it: composed.
+  for (const [role, side] of [['eyewhite', 'L'], ['irides', 'L'], ['eyebrow', 'L'], ['earwear', null], ['headwear', null]] as const) {
+    assert.ok(bend(role, side) > 0.5, `${role} ${bend(role, side)}`)
+  }
+  assert.ok(bend('nose', null, 'nose', { ...keyforms, nose: key }) > 0.5)
+  // A mouth keeps only its key's move and stretch: two that each narrow it.
+  const narrower = lattice(21, (x) => [(x - 50) * (1 / 0.88 - 1), 0])
+  assert.ok(bend('mouth-close', null, 'mouth-close', { mouth: { plus: narrower, minus: narrower, up: narrower, down: narrower } }) > 0.05)
+})
+
+test('a turn and a nod that each narrow a small part narrow it in turn, not twice over', () => {
   // Both keys halve the width about x = 50. Added, the full corner would
   // take the whole width away; composed, a quarter is left.
   const halved = lattice(9, (x) => [50 + (x - 50) * 2 - x, 0])
-  const keyforms = { face: { plus: halved, minus: halved, up: halved, down: halved } }
+  const keyforms = { 'eye:L': { plus: halved, minus: halved, up: halved, down: halved } }
   const rest = new Float32Array([40, 50, 60, 50])
-  const bound = bindTurnKeyform(keyforms, { group: 'head', role: 'face', side: null }, rest)!
+  const bound = bindTurnKeyform(keyforms, { group: 'head', role: 'eyewhite', side: 'L' }, rest)!
   const width = (amount: number, nod: number) => {
     const a = { x: 0, y: 0 }
     const b = { x: 0, y: 0 }

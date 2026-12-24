@@ -8,10 +8,11 @@ import type { PiecePhysics } from '../clothes/piecePhysics'
 import type { Anime25DExpressionDeformationBinding } from '../face/expressionDeformation'
 import type { Anime25DEyeFeatureInput } from '../face/layerDeformation'
 import type { Anime25DMouthDeformationKind } from '../face/mouthDeformation'
+import type { OwnFacePart } from '../face/ownFace'
 import type { HairRootMotion } from '../hair/hairRootMotion'
 import type { HairSurface } from '../hair/hairSurface'
 import type { HeadSilhouette } from '../head/headTurn'
-import type { AttachmentTurn } from '../head/turnKeyforms'
+import type { AttachmentTurn, BoundTurnKeyform } from '../head/turnKeyforms'
 import type { Anime25DLayerBinding, Anime25DLayerSpringBinding } from '../mesh/layerBinding'
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DPlayback, Anime25DShellProfile } from '../package/types'
@@ -38,10 +39,15 @@ import { plainHiddenCollars } from '../clothes/hiddenCollar'
 import { createCutTexture, hangCutFrom, splitHangingPartSteps } from '../clothes/partSplit'
 import { surfacePixels, wornSurface } from '../clothes/wornSurface'
 import { drawnFor } from '../edit/editPreview'
+import { ownFaceParts } from '../face/ownFace'
 import { headSilhouetteFromFace, headTurnFeatures } from '../head/headTurn'
+import { turnsAndNodsByKey } from '../head/turnKeyforms'
 import { GARMENT_MESH_MAX_VERTICES, GARMENT_MESH_VERTEX_BUDGET } from '../mesh/garmentMesh'
 import { buildAnime25DLayerBinding } from '../mesh/layerBinding'
 import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
+import { layAlongLips } from '../mesh/lipMesh'
+import { drawingOf } from '../package/drawing'
+import { ownFaceCells } from '../package/ownFace'
 import { disposeIndexedDeformableMesh } from '../render/webglRuntime'
 import { shadeHiddenBackHair } from '../skin/hiddenHair'
 import { trimHiddenNeck } from '../skin/hiddenNeck'
@@ -76,6 +82,12 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   localDynamic: boolean
   deformationExtensions: Anime25DLayerDeformationExtension[]
   eyeFeatureInput: Anime25DEyeFeatureInput | null
+  /** The part of the figure's own face it draws (package/ownFace.ts), which then moves it in place of the eye and mouth features. */
+  ownFacePart?: OwnFacePart
+  /** What its key takes on as its eye shuts, turned away (ownTurn.ts). */
+  ownShutting?: BoundTurnKeyform | null
+  /** Its key's stretch, for a mouth not at the size it is drawn at (ownTurn.ts). */
+  ownMouthStretch?: BoundTurnKeyform | null
   mouthDeformation: Anime25DMouthDeformationKind | null
   expressionDeformation: Anime25DExpressionDeformationBinding | null
   secondaryDeformation: Anime25DSecondaryDeformationBinding
@@ -357,6 +369,9 @@ export function* compileAnime25DGpuLayerSteps(
     }
 
     const bindings = new Map<Anime25DPlayback['layers'][number], Anime25DLayerBinding>()
+    const drawing = drawingOf(playback)
+    const ownCells = ownFaceCells(drawing)
+    const ownMouth = drawing?.ownFace?.mouth
     // What a garment is meshed along (garmentMesh.ts): its own pixels, a piece of a split garment's too; none once
     // the figure's garments could pass the vertices such meshes may add (GARMENT_MESH_VERTEX_BUDGET).
     let garmentVertices = 0
@@ -380,8 +395,11 @@ export function* compileAnime25DGpuLayerSteps(
         extraGridY: collarContact?.gridY,
         faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : undefined,
         figure: figureRestOf(playback.anchors) !== null,
+        hairKeyed: turnsAndNodsByKey(playback.turnKeyforms, source),
         garmentPixels: garmentPixelsOf(source),
+        leastCells: ownCells.get(source.name),
       })
+      if (ownMouth && (source.name === ownMouth.fill || source.name === ownMouth.line)) layAlongLips(binding, source, ownMouth)
       // Its even cells' vertices come after those drawn: the first of them is how many are drawn.
       if (binding.hostIndices) garmentVertices += binding.hostIndices.reduce((least, index) => Math.min(least, index), binding.rest.length / 2)
       bindings.set(source, binding)
@@ -391,6 +409,7 @@ export function* compileAnime25DGpuLayerSteps(
       gl,
       program,
       playback,
+      ownParts: ownFaceParts(playback),
       shellProfile,
       current,
       chestWeightField,

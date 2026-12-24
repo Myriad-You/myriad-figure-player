@@ -1,11 +1,13 @@
 import type { Anime25DArmModel } from '../package/types'
 import type { V3 } from './arm3dMath'
+import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DStance } from './arm3dReach'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
+import { arm3DAway } from './arm3dGap'
 import { arm3DBoneCarry, arm3DHungSleeve, arm3DUpperSide } from './arm3dHung'
 import { arm3DBand, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { handExactness, similarity2D } from './arm3dMath'
@@ -662,6 +664,46 @@ test('a held forearm\'s cut goes with its own bone, and knows which side of the 
   // Over 0 along the upper arm, under along the forearm; folded onto itself, neither.
   assert.ok(x * 80 + y * 145 + c > 8 && x * 140 + y * 155 + c < -8)
   near(arm3DUpperSide({ s: [100, 100, 0], e: [100, 200, 5], w: [100, 150, 9] }), [0, 0, 0])
+})
+
+test('a bust\'s cuff ends point on point with its sleeve, a standing figure\'s as its hand is turned', () => {
+  const ends = (d: Arm3DShape, pose: Arm3DPose) => {
+    const { pos, uv } = arm3DSleeveMesh(d, pose, 0, 1)
+    const at = (v: number) => {
+      const row: number[][] = []
+      for (let i = 0; i < uv.length / 2; i += 1) {
+        if (Math.abs(uv[i * 2 + 1] - v) < 1e-6 && uv[i * 2] <= 1) row[Math.round(uv[i * 2] * ARM3D_AROUND)] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]
+      }
+      assert.equal(row.length, ARM3D_AROUND + 1)
+      return row
+    }
+    const [sleeve, face] = [at(1), at(1.02)]
+    return Math.max(...sleeve.map((p, j) => Math.hypot(p[0] - face[j][0], p[1] - face[j][1], p[2] - face[j][2])))
+  }
+  const bust = arm3DShape(model, 100, 50)
+  const raised = new Arm3DMotion(bust, false).keyPose(1, bust.rest.s)
+  for (const [x, y, z] of [[0, 0, 0], [60, 30, 0], [-40, 90, 80], [10, 150, -60]]) {
+    const pose: Arm3DPose = { ...raised, w: [raised.w[0] + x, raised.w[1] + y, raised.w[2] + z] }
+    assert.ok(ends(bust, pose) < 1e-6, `${ends(bust, pose)}`)
+    assert.ok(ends({ ...bust, restFore: bust.fore }, pose) > 1)
+  }
+})
+
+test('how far a bust\'s arm is from its drawing: the hand by how it is held, the forearm by its angle to the hand', () => {
+  const shape = arm3DShape(model, 100, 50)
+  const raised = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const about = (th: number) => ([x, y, z]: V3): V3 => [Math.cos(th) * x - Math.sin(th) * y, Math.sin(th) * x + Math.cos(th) * y, z]
+  const away = (pose: Arm3DPose, exact: number, hanging = 0) => arm3DAway(shape, raised.hand, pose, exact, hanging).map(x => Math.round(x * 1e9) / 1e9)
+  assert.deepEqual(away(raised, 1), [0, 0])
+  assert.deepEqual(away(raised, 0), [1, 0], 'as drawn, though not where it was')
+  // Turned whole on the picture it is still as drawn; its forearm turned by itself, not.
+  const whole = about(1.2)
+  assert.deepEqual(away({ s: whole(raised.s), e: whole(raised.e), w: whole(raised.w), hand: raised.hand.map(whole) }, 0), [1, 0])
+  const fore = about(1.2)([raised.w[0] - raised.e[0], raised.w[1] - raised.e[1], raised.w[2] - raised.e[2]])
+  assert.deepEqual(away({ ...raised, w: [raised.e[0] + fore[0], raised.e[1] + fore[1], raised.e[2] + fore[2]] }, 0), [1, 1])
+  assert.deepEqual(arm3DAway({ ...shape, restFore: shape.fore }, raised.hand, raised, 0, 0), [0, 0], 'a standing figure\'s')
+  assert.deepEqual(away(raised, 0, 0.5), [1, 1], 'on its way down, its forearm at the drawn angle by chance')
+  assert.deepEqual(away(raised, 0, 1), [0, 0], 'hanging, it wears its picture as ever')
 })
 
 test('a bust\'s held arm is cut where its gesture draws none and what is under it shows the same, and past the drawing as at its edge', () => {
@@ -1346,6 +1388,29 @@ test('let go, a bust\'s hand is set down over about a second, not dropped', () =
   assert.ok(motion.progress > 0.5, `${motion.progress.toFixed(2)} of the way up 0.3 s after letting go`)
   run(motion, t, 0.8)
   assert.ok(motion.progress < 0.01)
+})
+
+test('let go, a bust\'s hand keeps the side the picture drew toward the viewer, only leaning in its plane', () => {
+  // (Turned over with the forearm, which passes pointing at the viewer, the hand's picture was torn into splinters.)
+  const motion = new Arm3DMotion(shape, false, 0, false, undefined, 1)
+  const anchor = shape.rest.s
+  const raised = motion.keyPose(1, anchor)
+  motion.wanted = true
+  let t = run(motion, 0, 2)
+  motion.wanted = false
+  let leaned = 0
+  for (let i = 0; i < 60; i += 1) {
+    t = run(motion, t, 1 / 60)
+    const { w, hand } = motion.pose(anchor)
+    for (let j = 0; j < 21; j += 1) {
+      const [x, y, z] = [0, 1, 2].map((k) => hand[j][k] - w[k])
+      const [x1, y1, z1] = [0, 1, 2].map((k) => raised.hand[j][k] - raised.w[k])
+      assert.ok(Math.abs(z - z1) < 1e-6, `joint ${j}: ${z.toFixed(2)} toward the viewer, drawn ${z1.toFixed(2)}`)
+      assert.ok(Math.abs(Math.hypot(x, y) - Math.hypot(x1, y1)) < 1e-6)
+      if (j === 9) leaned = Math.max(leaned, Math.abs(Math.atan2(x1 * y - y1 * x, x1 * x + y1 * y)))
+    }
+  }
+  assert.ok(leaned > 0.2 && leaned < 0.9, `${leaned.toFixed(2)} rad`)
 })
 
 test('let go on its way up, a bust\'s hand carries on up a moment before it turns down', () => {

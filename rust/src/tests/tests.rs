@@ -3307,6 +3307,42 @@ fn a_turn_and_a_nod_that_each_narrow_her_compose_at_the_corner_instead_of_foldin
     assert!((crate::keyform::offset(&bound, 1, -1.0, -1.0)[0] - 75.0).abs() < 0.01);
 }
 
+/// As src/head/turnKeyforms.test.ts: the turn slides everything aside, and the nod lifts only a strip about x 150.
+#[test]
+fn at_a_corner_the_parts_her_head_is_made_of_take_their_turn_and_nod_added() {
+    let lattice = |back: &dyn Fn(f64) -> [f64; 2]| -> crate::package::Lattice {
+        let back: Vec<f64> = (0..21 * 21).flat_map(|n| back((n % 21) as f64 * 15.0)).collect();
+        serde_json::from_value(json!({"box": [0, 0, 300, 400], "grid": 21, "back": back})).unwrap()
+    };
+    let aside = |dx: f64| lattice(&move |x| [dx * (1.0 - (x - 150.0).abs() / 150.0), 0.0]);
+    let lifted = || lattice(&|x| [0.0, (1.0 - (x - 150.0).abs() / 60.0).max(0.0) * 24.0]);
+    let key = crate::package::TurnKey { plus: aside(-36.0), minus: aside(36.0), up: Some(lifted()), down: Some(lifted()) };
+    let across = crate::package::TurnKey { up: None, down: None, ..key.clone() };
+    let families = ["face", "front-hair", "front-hair:2", "back-hair", "ears", "neck", "neckwear", "eye:L", "iris:L", "brow:L", "earwear", "headwear"];
+    let keyforms: std::collections::HashMap<_, _> = families.iter().map(|f| (f.to_string(), key.clone())).chain([("mouth".to_owned(), across)]).collect();
+    let rest = [[126.0, 200.0], [150.0, 200.0], [174.0, 200.0]];
+    // How far a corner is from its turn and its nod added, at most.
+    let bend = |name: &str, role: &str, side: Option<&str>| {
+        let part: crate::package::Layer = serde_json::from_value(layer(name, role, side, None, [120.0, 180.0, 60.0, 40.0])).unwrap();
+        let bound = crate::keyform::bind_part(&keyforms, &part, &rest).unwrap();
+        let mut most = 0f64;
+        for (turn, nod) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            for v in 0..rest.len() {
+                let at = |turn, nod| crate::keyform::offset(&bound, v, turn, nod);
+                let (both, turned, nodded) = (at(turn, nod), at(turn, 0.0), at(0.0, nod));
+                most = (0..2).map(|k| (both[k] - turned[k] - nodded[k]).abs()).fold(most, f64::max);
+            }
+        }
+        most
+    };
+    for (name, role) in [("face", "face"), ("front-hair", "front-hair"), ("front-hair-2", "front-hair"), ("back-hair", "back-hair"), ("ears", "ears"), ("neck", "neck"), ("neckwear", "neckwear"), ("mouth-close", "mouth-close"), ("nose", "nose")] {
+        assert!(bend(name, role, None) < 1e-4, "{name} {}", bend(name, role, None));
+    }
+    for (role, side) in [("eyewhite", Some("L")), ("irides", Some("L")), ("eyebrow", Some("L")), ("earwear", None), ("headwear", None)] {
+        assert!(bend(role, role, side) > 1.0, "{role} {}", bend(role, role, side));
+    }
+}
+
 #[test]
 fn a_turn_key_that_squeezes_her_hard_is_solved_on_its_lattice() {
     // Squeezed to a tenth across about x 150: stepping toward it swings out for ever.

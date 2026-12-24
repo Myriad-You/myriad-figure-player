@@ -75,18 +75,50 @@ export function turnKeyformFamily(layer: KeyedLayer): string | null {
  */
 function turnKeyFor(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer: KeyedLayer): Anime25DTurnKey | undefined {
   const family = turnKeyformFamily(layer)
+  const key = measuredKey(keyforms, layer)
+  if (!family || !keyforms || layerMount(layer) || !ON_THE_FACE.test(family)) return key
+  if (!key) return keyforms.face
+  const face = keyforms.face
+  if ((key.up && key.down) || !face?.up || !face.down) return key
+  return { ...key, up: { ...face.up, multiply: undefined }, down: { ...face.down, multiply: undefined } }
+}
+
+/** The key measured on the layer or its family, before what a feature borrows from the face. */
+function measuredKey(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer: KeyedLayer): Anime25DTurnKey | undefined {
+  const family = turnKeyformFamily(layer)
   // A piece that follows what it is worn on takes no key: its role's were fitted on other pieces (layerMount.ts).
   if (!family || !keyforms || layerMount(layer)) return undefined
   const lock = family === 'front-hair' ? /^front-hair-(\d+)$/.exec(layer.name ?? '') : null
   const iris = family.startsWith('eye:') && /iris|irides|lovestruck-heart/.test(layer.role) ? `iris:${layer.side}` : null
   // A lock, an iris, or a piece that follows its own key (format §5.14.5) has a key of its own; else its family's.
   const own = (lock ? `front-hair:${lock[1]}` : iris) ?? ownPieceKey(layer)
-  const key = (own ? keyforms[own] : undefined) ?? keyforms[family]
-  if (!ON_THE_FACE.test(family)) return key
-  if (!key) return keyforms.face
-  const face = keyforms.face
-  if ((key.up && key.down) || !face?.up || !face.down) return key
-  return { ...key, up: { ...face.up, multiply: undefined }, down: { ...face.down, multiply: undefined } }
+  return (own ? keyforms[own] : undefined) ?? keyforms[family]
+}
+
+/**
+ * The parts her head is made of, each keyed over its whole outline. Their nod
+ * key bends most along that outline (the jaw, the chin), so read where the
+ * turn has taken a point it is read off the line it was fitted to, and the
+ * jaw buckles: at the corners their turn and nod are added.
+ */
+const WHOLE_PARTS = new Set(['face', 'front-hair', 'back-hair', 'ears', 'neck', 'neckwear'])
+
+/**
+ * Whether a layer's corner keys are composed (turnedNod) rather than added:
+ * a small part's, told by its family, where its nod was measured on it. One that nods with the
+ * face goes as the face does, or it slides over the skin.
+ */
+function composesCorners(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer: KeyedLayer): boolean {
+  const family = turnKeyformFamily(layer)
+  if (!family || WHOLE_PARTS.has(family)) return false
+  const key = measuredKey(keyforms, layer)
+  return Boolean(key?.up && key.down)
+}
+
+/** Whether a layer's turn and its nod are both drawn: the computed head moves it in neither (`unkeyedTurn`). */
+export function turnsAndNodsByKey(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer: KeyedLayer): boolean {
+  const key = turnKeyFor(keyforms, layer)
+  return Boolean(key?.up && key.down)
 }
 
 /**
@@ -106,7 +138,7 @@ export interface BoundTurnKeyform {
   down: Float32Array | null
   /**
    * At the full turn and the full nod together, per turn side and nod side
-   * (turnedNod). Null without a nod key, or where a caller built the turn by
+   * (turnedNod, or the two added: composesCorners). Null without a nod key, or where a caller built the turn by
    * hand.
    */
   corners?: { plusUp: Float32Array; plusDown: Float32Array; minusUp: Float32Array; minusDown: Float32Array } | null
@@ -121,13 +153,15 @@ export function bindTurnKeyform(
   keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
   layer: KeyedLayer,
   rest: Float32Array,
+  /** The points a mouth's move and stretch are fitted on: its own, or a larger drawing's it is one part of. */
+  fitted: Float32Array = rest,
 ): BoundTurnKeyform | null {
   const key = turnKeyFor(keyforms, layer)
   if (!key) return null
   const family = turnKeyformFamily(layer)
   if (family && ACCESSORY_KEYS.has(family) && !holds(key, rest)) return null
-  const bound = bindTurnKey(key, rest)
-  return family === 'mouth' ? unsheared(bound, rest) : bound
+  const composed = composesCorners(keyforms, layer)
+  return family === 'mouth' ? unsheared(bindTurnKey(key, fitted, composed), fitted, rest) : bindTurnKey(key, rest, composed)
 }
 
 /**
@@ -163,9 +197,9 @@ const MOUTH_SCALE = 0.25
  * the fit's smoothing set, and would come out sheared into a hard parallelogram.
  * Per key, the offsets are fitted over the layer's own points as
  * t + s·(p − centre) per axis, which keeps the mouth's place and its
- * narrowing and drops the shear.
+ * narrowing and drops the shear. `at` are the points given that fit.
  */
-function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyform {
+function unsheared(bound: BoundTurnKeyform, rest: Float32Array, at: Float32Array): BoundTurnKeyform {
   const n = rest.length / 2
   let cx = 0
   let cy = 0
@@ -174,7 +208,7 @@ function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyfor
     cy += rest[v * 2 + 1] / n
   }
   const fit = (offsets: Float32Array) => {
-    const out = new Float32Array(offsets.length)
+    const out = new Float32Array(at.length)
     for (const axis of [0, 1]) {
       const centre = axis === 0 ? cx : cy
       let mean = 0
@@ -188,7 +222,7 @@ function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyfor
       }
       // A mouth drawn as a line has no height to stretch.
       const scale = variance / n < 1 ? 0 : Math.max(-MOUTH_SCALE, Math.min(MOUTH_SCALE, covariance / variance))
-      for (let v = 0; v < n; v++) out[v * 2 + axis] = mean + scale * (rest[v * 2 + axis] - centre)
+      for (let i = axis; i < at.length; i += 2) out[i] = mean + scale * (at[i] - centre)
     }
     return out
   }
@@ -203,17 +237,24 @@ function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyfor
   }
 }
 
-/** A key's offsets at each rest point (x, y per point). */
-export function bindTurnKey(key: Readonly<Anime25DTurnKey>, rest: Float32Array): BoundTurnKeyform {
+/** A key's offsets at each rest point (x, y per point); its corners composed (turnedNod), or its turn and nod added. */
+export function bindTurnKey(key: Readonly<Anime25DTurnKey>, rest: Float32Array, composed = true): BoundTurnKeyform {
   const nod = Boolean(key.up && key.down)
   const plus = invertLattice(key.plus, rest)
   const minus = invertLattice(key.minus, rest)
+  const up = nod ? invertLattice(key.up!, rest) : null
+  const down = nod ? invertLattice(key.down!, rest) : null
+  const added = (turn: Float32Array, nodded: Float32Array) => turn.map((v, i) => v + nodded[i])
   return {
     plus,
     minus,
-    up: nod ? invertLattice(key.up!, rest) : null,
-    down: nod ? invertLattice(key.down!, rest) : null,
-    corners: nod ? turnedNod(key, rest, plus, minus) : null,
+    up,
+    down,
+    corners: !up || !down
+      ? null
+      : composed
+        ? turnedNod(key, rest, plus, minus)
+        : { plusUp: added(plus, up), plusDown: added(plus, down), minusUp: added(minus, up), minusDown: added(minus, down) },
     multiply: key.plus.multiply || key.minus.multiply || (nod && (key.up!.multiply || key.down!.multiply))
       ? {
           plus: multiplyOf(key.plus),
@@ -226,7 +267,7 @@ export function bindTurnKey(key: Readonly<Anime25DTurnKey>, rest: Float32Array):
 }
 
 /**
- * The corner keys, composed rather than summed: each rest point turned, then
+ * A small part's corner keys, composed rather than summed: each rest point turned, then
  * nodded as the nod key moves the place it was turned to. Summed, a turn and
  * a nod that each narrow a part along the same line (the far eye by the turn
  * and its lid by the nod) take its width away twice over, and it folds;
@@ -482,7 +523,7 @@ function latticeRoot(cells: LatticeCells, qx: number, qy: number, out: Float32Ar
  * The offset at `amount` of the full turn (−1…1) and `nod` of the full nod,
  * for vertex `vertex`. Along either axis it is that key mixed by its share;
  * in between, the four keys around the pose mix bilinearly,
- * the corner composed (turnedNod).
+ * the corner composed or added (composesCorners).
  */
 export function turnKeyformOffset(
   bound: Readonly<BoundTurnKeyform>,

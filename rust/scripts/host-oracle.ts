@@ -87,6 +87,22 @@ const CASES: Case[] = [
     every: 47,
   },
   {
+    // A face where her waving hand is drawn, turned: the hand put beside it goes with it, put away from it does not,
+    // however its elbow swings, and leaves it with the arm for another gesture's.
+    name: 'a hand drawn on her face, put near it and away',
+    figure: BAKE,
+    changes: [added('face', { name: 'cheek', x: 120, y: 240, w: 100, h: 100 }), [['layers', 26, 'armVariant', 'held'], { out: 0.08, up: 0.08 }], added('face', { name: 'cheek-r', x: 420, y: 240, w: 100, h: 100 })],
+    stretches: [
+      { driver: { handWaveL: 1, handWaveR: 1, headYaw: 0.7, headRoll: -0.5 }, frames: 90 },
+      { driver: {}, aims: { L: { out: 0.4, up: 0.5, forward: 0.04, hand: 'wave' } }, frames: 60 },
+      { driver: {}, aims: { L: { out: 0.4, up: 0.5, forward: 0.04, swivel: 0.8, hand: 'wave' } }, frames: 60 },
+      { driver: { handWaveL: 0, handChestL: 1 }, aims: { L: null }, frames: 6 },
+      { driver: {}, aims: { L: { out: 0.1, up: -0.2, forward: 0.3, hand: 'wave' } }, frames: 60 },
+    ],
+    every: 97,
+    near: [60, 180, 640, 620, 37],
+  },
+  {
     // The next package's arms are its own: nothing of where the last one's were put goes with her.
     name: 'an arm put somewhere, and her package taken again',
     figure: BAKE,

@@ -73,13 +73,15 @@ public struct RigSceneBindings: Sendable {
         }
         // A front collar beside the neck goes with the body, not the neck (685546a77).
         let collarNeckWeights = s.role == "collar-front" ? document.layers.firstIndex(where: { $0.role == "neck" }).flatMap { n in RigCollarMotion.frontCollarNeckWeights(rest: g.rest,neck: document.layers[n],image: geometry.artwork.images[n]) } : nil
-        let secondary = try RigSecondaryDeformation.Binding(.init(source: s.secondarySource,baseRole: s.baseRole,shaderGlobalTransform: policy.shaderGlobalTransform,collarContact: g.collarContact != nil,frontHair: mesh.frontHair,frontHairParallaxScale: mesh.frontHairParallaxScale,chestWeights: weights,bangWeights: mesh.bangWeights,strandWeights: mesh.strandWeights,alongStrand: mesh.alongStrand,springs: mesh.springs?.map(\.sample),shellMode: shellMode,hairlinePinWeights: pins,torsoShellMode: torsoMode,arm: g.arm,armMesh: g.armMesh,handwearAnchorX: geometry.linkedArmAnchorX,standing: standing,turnFeature: g.entry.cut ? nil : geometry.turnFeatures[g.entry.originalID],neckFollowBottom: neckFollowBottom,turnKeyform: RigTurnKeyforms.bind(document.turnKeyforms,part: .init(s),rest: g.rest),bodyTurnKeyform: bodyTurnKeyform,figureSkin: figureSkin,figurePitch: figureSkin != nil ? RigFigurePitch.bind(baseRole: s.baseRole,group: s.group) : nil,partSways: partSways,collarNeckWeights: collarNeckWeights,figureColumn: figureColumn,
+        let own = Self.own(s,document: document,rest: g.rest)
+        let secondary = try RigSecondaryDeformation.Binding(.init(source: s.secondarySource,baseRole: s.baseRole,shaderGlobalTransform: policy.shaderGlobalTransform,collarContact: g.collarContact != nil,frontHair: mesh.frontHair,frontHairParallaxScale: mesh.frontHairParallaxScale,chestWeights: weights,bangWeights: mesh.bangWeights,strandWeights: mesh.strandWeights,alongStrand: mesh.alongStrand,springs: mesh.springs?.map(\.sample),shellMode: shellMode,hairlinePinWeights: pins,torsoShellMode: torsoMode,arm: g.arm,armMesh: g.armMesh,handwearAnchorX: geometry.linkedArmAnchorX,standing: standing,turnFeature: g.entry.cut ? nil : geometry.turnFeatures[g.entry.originalID],neckFollowBottom: neckFollowBottom,turnKeyform: own != nil ? own!.key : RigTurnKeyforms.bind(document.turnKeyforms,part: .init(s),rest: g.rest),bodyTurnKeyform: bodyTurnKeyform,figureSkin: figureSkin,figurePitch: figureSkin != nil ? RigFigurePitch.bind(baseRole: s.baseRole,group: s.group) : nil,partSways: partSways,collarNeckWeights: collarNeckWeights,figureColumn: figureColumn,
                                                                     hairHang: mesh.springs.flatMap { springs in RigHairHang(lengthRatios: springs.map { $0.lengthRatio ?? $0.amplitudeScale },frontHair: mesh.frontHair,faceCenterY: a.face.cy,faceBottom: a.face.y1,bottomY: s.y + s.h) }),vertexCount: g.rest.count,poseCorrections: corrections)
         let eye = s.side == "L" ? a.eyeL : s.side == "R" ? a.eyeR : nil
         var local = try RigLocalDeformation.Binding(source: s.feature,eye: eye,secondary: secondary)
         // Its lifted highlight looks with it.
         if local.feature?.kind == .iris || local.feature?.kind == .highlight, let eye { local.keyedGaze = RigKeyedGaze.bind(document.turnKeyforms,source: .init(s),eye: eye) }
-        let dependencies = RigDeformationCache.dependencies(.init(baseRole: s.baseRole,fade: s.fade,shaderGlobalTransform: policy.shaderGlobalTransform,localDynamic: policy.localDynamic,upstreamFeatureKind: local.feature?.kind,expressionDeformationKind: local.expression?.kind,mouthDeformationKind: local.mouth,keyedGaze: local.keyedGaze != nil))
+        if let own { local.own = own.layer; if let gaze = own.gaze { local.keyedGaze?.iris = gaze } }
+        let dependencies = RigDeformationCache.dependencies(.init(baseRole: s.baseRole,fade: s.fade,shaderGlobalTransform: policy.shaderGlobalTransform,localDynamic: policy.localDynamic,upstreamFeatureKind: local.feature?.kind,expressionDeformationKind: local.expression?.kind,mouthDeformationKind: local.mouth,keyedGaze: local.keyedGaze != nil,ownFace: local.own?.part != nil))
         var hair: RigHairMotion?
         if mesh.springs != nil {
             guard g.rest == mesh.rest, g.indices == mesh.indices else { throw FigureError.invalid(String(localized: "rigAsset.error.hairMeshRebind", defaultValue: "发束网格不能在绑定后替换")) }
@@ -96,6 +98,25 @@ public struct RigSceneBindings: Sendable {
         // Its piece's label in the table: the first of its id (`pieceSwing`).
         let label = document.pieces?.first { $0.id == s.piece }?.label
         layers[layers.count - 1].pieceSwing = RigPieceSwing.forLayer(s,profile: document.partProfile,label: label,rest: g.rest,indices: g.indices,face: (a.face.y0,a.face.y1))
+    }
+    /// What a layer is to her own eyes and mouth, if anything (layerGpuAssembly.ts `ownPart`, `ownIris`): how that moves it,
+    /// its turn key, and, for an iris, the one its gaze goes by.
+    private static func own(_ s: RigPlaybackDocument.Layer, document: RigPlaybackDocument, rest: [SIMD2<Float>]) -> (layer: RigOwnLayer, key: RigTurnKeyforms.Bound?, gaze: RigTurnKeyforms.Bound?)? {
+        guard let face = document.drawing?.ownFace else { return nil }
+        let keys = document.turnKeyforms, a = document.anchors
+        func anchor(_ side: RigOwnFace.Side) -> RigEyeAnchor? { side == .left ? a.eyeL : a.eyeR }
+        let drawn = face.part(s.name)
+        if let drawn, { if case .eye(let side, _) = drawn { anchor(side) != nil } else { true } }() {
+            return (.init(part: drawn,shutting: RigOwnTurn.bindShutting(keys,.init(s),rest: rest,own: drawn,of: face),stretch: RigOwnTurn.bindStretch(keys,.init(s),x: s.x,y: s.y,rest: rest,own: drawn,of: face)),
+                    RigOwnTurn.bind(keys,.init(s),rest: rest,own: drawn,of: face),nil)
+        }
+        // What is drawn in an own eye: the iris it goes with, whose highlight is a layer of its own.
+        guard let side: RigOwnFace.Side = s.side == "L" ? .left : s.side == "R" ? .right : nil, s.role == "irides", s.fade == "eyeOpen", face.eye(side) != nil, let eye = anchor(side),
+              let iris = document.layers.first(where: { $0.side == s.side && $0.role == "irides" && !RigFeatureDeformation.isIrisHighlight($0.feature) }) else { return nil }
+        let glint = RigFeatureDeformation.isIrisHighlight(s.feature) ? s.feature.center : nil
+        let named = RigTurnKeyforms.Part(group: s.group,role: s.role,side: s.side,name: iris.name,mounted: s.layerMount != nil,ownKey: s.ownKey)
+        return (.init(),RigOwnTurn.bindIris(keys,.init(s),side: side,iris: iris.feature,eye: eye,glint: glint,at: rest),
+                RigOwnTurn.bindIris(keys,named,side: side,iris: iris.feature,eye: eye,glint: nil,at: [.init(Float(eye.icx),Float(eye.icy))]))
     }
     /// layerGpuAssembly.ts skirtSpan (aa341cc52): the bounds every layer of a skirt spans together.
     static func skirtSpan(_ layers: [RigPlaybackDocument.Layer], _ source: RigPlaybackDocument.Layer) -> (y: Double, h: Double) {

@@ -3,6 +3,7 @@ import type { JellyElement } from '../body/jellyVolume'
 import type { Anime25DExpressionDeformationFrame } from '../face/expressionDeformation'
 import type { Anime25DIrisRebound } from '../face/irisRebound'
 import type { Anime25DMouthDeformationFrame } from '../face/mouthDeformation'
+import type { OwnFaceBinding } from '../face/ownFace'
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { Anime25DFrameWork } from '../player/performanceTelemetry'
@@ -21,10 +22,13 @@ import {
   deformAnime25DMouthPoint,
 } from '../face/mouthDeformation'
 import { shouldDeformLayer } from '../face/mouthRuntime'
-import { constrainHairSurface } from '../hair/hairSurface'
+import { ownEyeShutting } from '../face/ownEye'
+import { deformOwnFacePoint, ownFaceMoves } from '../face/ownFace'
+import { carryHairBetween, constrainHairSurface } from '../hair/hairSurface'
+import { ownMouthStretch } from '../head/ownTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
-import { deformAttachmentTurn, hostKeyRoll, turnKeyformMultiply } from '../head/turnKeyforms'
+import { deformAttachmentTurn, hostKeyRoll, turnKeyformMultiply, turnKeyformOffset } from '../head/turnKeyforms'
 import { onGpu } from '../pose/poseFrame'
 import { applyCropBoundary } from '../skin/cropBoundary'
 import { applySurfaceContact } from '../skin/surfaceContact'
@@ -49,6 +53,8 @@ export interface LayerDeformationContext {
   deformationFrame: Anime25DMouthDeformationFrame & Anime25DExpressionDeformationFrame
   secondaryDeformationFrame: Anime25DSecondaryDeformationFrame
   irisRebound: Anime25DIrisRebound
+  /** The figure's own eyes and mouth as they are this frame; null for a package without. */
+  ownFace?: OwnFaceBinding | null
   /** The head's soft volume, while physics runs. */
   headJellyElement: JellyElement | null
   headStretch: number
@@ -121,6 +127,7 @@ export function writeRigidLayerTransform(
 
 const figureCarry = new Float32Array(9)
 const hostCarry = new Float32Array(9)
+const stretch = { x: 0, y: 0 }
 
 /**
  * Run every vertex of one layer through the deformation chain: face features,
@@ -160,6 +167,14 @@ export function deformLayerVertices(
     const turn = secondaryDeformationFrame.headTurn
     keyedGazeShift(keyedGaze, turn?.amount ?? 0, turn?.nodAmount ?? 0, e.gazeX, e.gazeY, fs)
   }
+  const ownFace = layer.ownFacePart && context.ownFace
+  const ownEye = ownFace && 'eye' in layer.ownFacePart! ? ownFace.eyes[layer.ownFacePart!.eye] : null
+  const headTurn = secondaryDeformationFrame.headTurn
+  const shutting = layer.ownShutting && ownEye && headTurn ? ownEyeShutting(ownEye.now.open) : 0
+  const stretching = layer.ownMouthStretch && headTurn ? stretch : null
+  if (stretching) ownMouthStretch(layer.ownMouthStretch!, headTurn!.amount, headTurn!.nodAmount, stretching)
+  const ownMoves = ownFace && ownFaceMoves(ownFace, layer.ownFacePart!)
+  const between = layer.hairSurface?.between?.is
   let geometryChanged = false
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const index = vertex * 2
@@ -167,7 +182,22 @@ export function deformLayerVertices(
     const previousY = deformed[index + 1]
     let x = rest[index]
     let y = rest[index + 1]
-    if (eyeFeatureInput) {
+    if (ownMoves) {
+      deformationPoint.x = x
+      deformationPoint.y = y
+      deformOwnFacePoint(ownFace, layer.ownFacePart!, deformationPoint)
+      x = deformationPoint.x
+      y = deformationPoint.y
+      if (shutting > 0) {
+        turnKeyformOffset(layer.ownShutting!, vertex, headTurn!.amount, deformationPoint, headTurn!.nodAmount)
+        x += deformationPoint.x * shutting
+        y += deformationPoint.y * shutting
+      }
+      if (stretching) {
+        x += (x - rest[index]) * stretching.x
+        y += (y - rest[index + 1]) * stretching.y
+      }
+    } else if (eyeFeatureInput && !ownFace) {
       deformationPoint.x = x
       deformationPoint.y = y
       deformAnime25DEyeFeaturePoint(
@@ -192,7 +222,7 @@ export function deformLayerVertices(
       x = deformationPoint.x
       y = deformationPoint.y
     }
-    if (mouthDeformation) {
+    if (mouthDeformation && !ownFace) {
       deformationPoint.x = x
       deformationPoint.y = y
       deformAnime25DMouthPoint(
@@ -243,14 +273,17 @@ export function deformLayerVertices(
       layer.hairSurface.base[index] = deformationPoint.x
       layer.hairSurface.base[index + 1] = deformationPoint.y
     }
-    deformAnime25DHairPoint(
-      deformationPoint,
-      vertex,
-      layer.secondaryDeformation,
-      secondaryDeformationFrame,
-      rest[index],
-      rest[index + 1],
-    )
+    // (Between the cells the hair swings by, `carryHairBetween` moves it once they have.)
+    if (!between?.[vertex]) {
+      deformAnime25DHairPoint(
+        deformationPoint,
+        vertex,
+        layer.secondaryDeformation,
+        secondaryDeformationFrame,
+        rest[index],
+        rest[index + 1],
+      )
+    }
     // Compare in the GPU buffer's precision. Comparing a double to last
     // frame's float marks an identical pose dirty forever.
     x = Math.fround(deformationPoint.x)
@@ -263,6 +296,7 @@ export function deformLayerVertices(
   }
   if (layer.hairSurface) {
     constrainHairSurface(layer.hairSurface)
+    carryHairBetween(layer.hairSurface)
     geometryChanged = false
     for (let i = 0; i < deformed.length; i++) {
       if (layer.deformed[i] !== deformed[i]) {
