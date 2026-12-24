@@ -1055,6 +1055,16 @@ The nod lattices are used only when both `up` and `down` are present. Otherwise 
 is a mouth, nose or brow key without both nod lattices, which takes the `face` key's nod lattices when the `face` key
 has both.
 
+Turned and nodded at once, a layer moves in one of two ways, told by its family (below):
+
+- **Added.** The families the head is made of (`face`, `front-hair`, `back-hair`, `ears`, `neck`, `neckwear`), and a
+  mouth, nose or brow that takes the face's nod, move by their offset at the turn plus their offset at the nod. A layer
+  of such a family that has a key of its own (a lock of front hair, a piece with its own key) moves so too.
+- **Composed.** Any other family with its own nod lattices (`eye`, `iris`, `mouth`, `nose`, `brow`, `earwear`,
+  `headwear`) is turned, then nodded from where the turn took it: the nod's offset is read at the turned point less the
+  turn key's mean move over its lattice, and added to the turn's. What the turn has narrowed the nod then does not
+  narrow twice over.
+
 **Lattice**:
 
 | Field | Type | Rule | Meaning |
@@ -1077,8 +1087,8 @@ row from the top, each row left to right. The point at rest is (X + dx, Y + dy).
 bilinear, and outside the box it is held at the edge. The player inverts the lattice to find, for each rest vertex,
 where it lies in the turned drawing.
 
-A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). A combined turn and nod
-composes the two keys. For the head, the full turn is `headYaw = ±1`, which for keyed heads the player takes as 0.52
+A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). Turned and nodded
+partly, the two ways' keys and the key at both (added or composed, above) mix bilinearly. For the head, the full turn is `headYaw = ±1`, which for keyed heads the player takes as 0.52
 radians (about 30°). For the body, the full turn is 20° of torso yaw.
 
 **Head families** (`turnKeyformFamily` in `src/head/turnKeyforms.ts`, applied to resolved layers):

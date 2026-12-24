@@ -47,16 +47,7 @@ pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<
     if crate::mount::of(layer).is_some() {
         return None;
     }
-    // A lock, an iris, or a piece that follows its own key (format §5.14.5) has a key of its own;
-    // else its family's.
-    let lock = layer.name.strip_prefix("front-hair-").filter(|digits| family == "front-hair" && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
-    let iris = family.strip_prefix("eye:").filter(|_| ["iris", "irides", "lovestruck-heart"].iter().any(|k| layer.role.contains(k)));
-    let own = match (lock, iris) {
-        (Some(digits), _) => Some(format!("front-hair:{digits}")),
-        (None, Some(side)) => Some(format!("iris:{side}")),
-        _ => layer.own_key.clone(),
-    };
-    let key = own.and_then(|own| keyforms.get(&own)).or_else(|| keyforms.get(&family));
+    let key = measured(keyforms, layer, &family);
     if !["mouth", "nose", "brow:L", "brow:R"].contains(&family.as_str()) {
         return key.cloned();
     }
@@ -70,6 +61,32 @@ pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<
         }
         _ => Some(key.clone()),
     }
+}
+
+/// `measuredKey`: the key measured on the layer or its family, before what a feature borrows from the face.
+fn measured<'a>(keyforms: &'a HashMap<String, TurnKey>, layer: &Layer, family: &str) -> Option<&'a TurnKey> {
+    // A lock, an iris, or a piece that follows its own key (format §5.14.5) has a key of its own;
+    // else its family's.
+    let lock = layer.name.strip_prefix("front-hair-").filter(|digits| family == "front-hair" && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+    let iris = family.strip_prefix("eye:").filter(|_| ["iris", "irides", "lovestruck-heart"].iter().any(|k| layer.role.contains(k)));
+    let own = match (lock, iris) {
+        (Some(digits), _) => Some(format!("front-hair:{digits}")),
+        (None, Some(side)) => Some(format!("iris:{side}")),
+        _ => layer.own_key.clone(),
+    };
+    own.and_then(|own| keyforms.get(&own)).or_else(|| keyforms.get(family))
+}
+
+/// `composesCorners`: whether a layer's corner keys are composed (`turned_nod`) rather than added:
+/// a small part's, told by its family, where its nod was measured on it. The parts her head is made of are keyed over
+/// their whole outline, where their nod key bends most: read where the turn has taken a point it is
+/// read off the line it was fitted to, and the jaw buckles. One that nods with the face goes as the
+/// face does, or it slides over the skin.
+fn composes_corners(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> bool {
+    family(layer).is_some_and(|family| {
+        !["face", "front-hair", "back-hair", "ears", "neck", "neckwear"].contains(&family.as_str())
+            && measured(keyforms, layer, &family).is_some_and(|key| key.up.is_some() && key.down.is_some())
+    })
 }
 
 /// `RigTurnKeyforms.bind`: a layer's key bound to `rest`. An earring's or headwear's key is
@@ -86,10 +103,11 @@ pub(crate) fn bind_fitted(keyforms: &HashMap<String, TurnKey>, layer: &Layer, re
     if family.as_deref().is_some_and(|f| f == "earwear" || f == "headwear") && !holds(&key, rest) {
         return None;
     }
-    Some(if family.as_deref() == Some("mouth") { unsheared(bind(&key, fitted), fitted, rest) } else { bind(&key, rest) })
+    let composed = composes_corners(keyforms, layer);
+    Some(if family.as_deref() == Some("mouth") { unsheared(bind_with(&key, fitted, composed), fitted, rest) } else { bind_with(&key, rest, composed) })
 }
 
-/// `turnedNod`: a corner key composed rather than summed: each rest point turned (less the key's
+/// `turnedNod`: a small part's corner key composed rather than summed: each rest point turned (less the key's
 /// whole move, so a small part's nod is read on the part), then nodded as the nod key moves the
 /// place it was turned to. Summed, a turn and a nod that each narrow a part along one line take
 /// its width away twice over, and it folds.
@@ -155,7 +173,7 @@ pub(crate) struct Bound {
     down: Option<Vec<[f32; 2]>>,
     multiply: Option<Multiply>,
     /// At the full turn and the full nod together, composed: plus-up, plus-down, minus-up,
-    /// minus-down (`Corners`); none without a nod key.
+    /// minus-down (`Corners`), or the two added (`composes_corners`); none without a nod key.
     corners: Option<[Vec<[f32; 2]>; 4]>,
 }
 
@@ -195,24 +213,36 @@ struct Multiply {
     down: Option<[f32; 3]>,
 }
 
-/// `bindTurnKey`: where in each turned drawing each rest point went.
+/// `bindTurnKey`: where in each turned drawing each rest point went, the corners composed.
 pub(crate) fn bind(key: &TurnKey, rest: &[[f32; 2]]) -> Bound {
+    bind_with(key, rest, true)
+}
+
+/// `bind`, its corners composed (`turned_nod`), or its turn and nod added.
+fn bind_with(key: &TurnKey, rest: &[[f32; 2]], composed: bool) -> Bound {
     let nod = key.up.as_ref().zip(key.down.as_ref());
     let tinted = truthy(&key.plus.multiply) || truthy(&key.minus.multiply) || nod.is_some_and(|(u, d)| truthy(&u.multiply) || truthy(&d.multiply));
     let (plus, minus) = (invert(&key.plus, rest), invert(&key.minus, rest));
-    Bound {
-        corners: nod.map(|(up, down)| {
+    let (up, down) = (nod.map(|(u, _)| invert(u, rest)), nod.map(|(_, d)| invert(d, rest)));
+    let added = |turn: &[[f32; 2]], nod: &[[f32; 2]]| -> Vec<[f32; 2]> { turn.iter().zip(nod).map(|(t, n)| [0, 1].map(|k| (t[k] as f64 + n[k] as f64) as f32)).collect() };
+    let corners = if composed {
+        nod.map(|(up, down)| {
             [
                 turned_nod(rest, &plus, &key.plus, up),
                 turned_nod(rest, &plus, &key.plus, down),
                 turned_nod(rest, &minus, &key.minus, up),
                 turned_nod(rest, &minus, &key.minus, down),
             ]
-        }),
+        })
+    } else {
+        up.as_ref().zip(down.as_ref()).map(|(up, down)| [added(&plus, up), added(&plus, down), added(&minus, up), added(&minus, down)])
+    };
+    Bound {
+        corners,
         plus,
         minus,
-        up: nod.map(|(u, _)| invert(u, rest)),
-        down: nod.map(|(_, d)| invert(d, rest)),
+        up,
+        down,
         multiply: tinted.then(|| Multiply {
             plus: multiply_of(&key.plus),
             minus: multiply_of(&key.minus),
@@ -413,7 +443,7 @@ pub(crate) fn offset(b: &Bound, vertex: usize, amount: f64, nod: f64) -> [f64; 2
         let nod_share = nod.abs().min(1.0);
         out[0] += n[0] as f64 * nod_share;
         out[1] += n[1] as f64 * nod_share;
-        // Between the axes the four keys around the pose mix bilinearly, the corner composed.
+        // Between the axes the four keys around the pose mix bilinearly, the corner composed or added.
         if let Some(corners) = &b.corners
             && share != 0.0
         {
