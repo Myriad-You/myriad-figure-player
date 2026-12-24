@@ -46,7 +46,7 @@ public struct RigSceneBindings: Sendable {
         if let limb = entry.limb { layer.local.stand(on: limb); hosts[layer.id]!.binding = layer.local.secondary }
         layer.hangsWhole = entry.hangsWhole
         // What swings by chains it is given over its carry swings there (RigAttachmentBindings), not over its own vertices.
-        if entry.swing != nil { layer.pieceSwing = nil }
+        if !entry.swing.isEmpty { layer.pieceSwing = nil }
     }
     /// The layers that swing by chains the package gives them.
     private static func chained(_ layers: [Layer]) -> [Int:RigAttachmentBindings.Chained] {

@@ -35,7 +35,9 @@ public struct RigAttachmentBindings: Sendable {
         public fileprivate(set) var hangsWhole = false
         /// Its swing by the chains it is given, over its carry, not over its own vertices as her body deforms them
         /// (`swingsWhole`): what is worn, but for one that stands with its limb, and a garment's piece carried whole.
-        public fileprivate(set) var swing: RigPieceSwing? = nil
+        /// None or one, and in a list, which keeps it off the stack: unoptimized, each of the large functions here holds many
+        /// copies of an entry on it.
+        public fileprivate(set) var swing: [RigPieceSwing] = []
         /// Whether it would hang from where it is worn but for the chains it is given.
         fileprivate var wouldHang = false
     }
@@ -92,7 +94,7 @@ public struct RigAttachmentBindings: Sendable {
         Self.shareEarringHosts(&entries,sources: sources,hanging: hanging,turnKeyforms: turnKeyforms,readPixels: readPixels)
         Self.shareHatAnchor(&entries,sources: sources,turnKeyforms: turnKeyforms)
         // Worn on nothing and deformed by its own vertices, it swings over those (RigSceneMotion presentLayer).
-        for i in entries.indices where entries[i].attachment == nil && entries[i].bridge == nil && chained[entries[i].source.id]?.whole != true { entries[i].swing = nil }
+        for i in entries.indices where entries[i].attachment == nil && entries[i].bridge == nil && chained[entries[i].source.id]?.whole != true { entries[i].swing = [] }
         var held = [[Int]]()
         for entry in entries {
             let parents = Set([entry.attachment?.hostID,entry.bridge?.upper.hostID,entry.bridge?.lower.hostID].compactMap { $0 })
@@ -120,7 +122,7 @@ public struct RigAttachmentBindings: Sendable {
         let bridge = worn ? nil : try RigNeckwearBridge.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,rest: rest,readPixels: readPixels)
         let attachment = worn ? nil : try RigLayerAttachment.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,aliases: aliases)
         var entry = Entry(source: host.source,attachment: attachment,bridge: bridge,rest: rest)
-        entry.swing = chained
+        if let chained { entry.swing = [chained] }
         if host.source.role == "earwear", let attachment, let face = hanging?.face {
             let side = RigEarwearPhysics.earSide(attachment.x,face: face)
             entry.earSide = RigEarwearPhysics.longEar(side,face: face,layers: sources.values) ? 0 : side
@@ -212,7 +214,7 @@ public struct RigAttachmentBindings: Sendable {
                 entries[member].attachment = entries[lead!].attachment
                 entries[member].earSide = entries[lead!].earSide
                 // By its own chains it is turned by its keys still, from where it hangs now.
-                if entries[member].swing != nil { turn(&entries[member],sources: sources,turnKeyforms: turnKeyforms); continue }
+                if !entries[member].swing.isEmpty { turn(&entries[member],sources: sources,turnKeyforms: turnKeyforms); continue }
                 // Re-hung from the lead's ear: its own swing again, and no key once it swings (d620481b8).
                 guard let hanging else { continue }
                 let s = entries[member].source
@@ -267,7 +269,7 @@ public struct RigAttachmentBindings: Sendable {
     /// frames find its host (`hangStill`).
     public mutating func hangStill() {
         for i in entries.indices where entries[i].earwear != nil { entries[i].earwear!.hangStill() }
-        for i in entries.indices where entries[i].swing != nil && (entries[i].attachment != nil || entries[i].bridge != nil) { entries[i].swing!.hangStill() }
+        for i in entries.indices where !entries[i].swing.isEmpty && (entries[i].attachment != nil || entries[i].bridge != nil) { entries[i].swing[0].hangStill() }
     }
     /// A hidden host remains live when a directly attached child needs this frame's geometry.
     public func requiredHosts(visible: Set<Int>) -> Set<Int> { Set(dependents.compactMap { id,children in children.contains(where: visible.contains) ? id : nil }) }
@@ -279,11 +281,11 @@ public struct RigAttachmentBindings: Sendable {
         let worked = worked ?? visible
         var next = entries, hosts = input, transforms = [Int:[Float]](), vertices = [Int:[SIMD2<Float>]](), dirty = Set<Int>()
         let amount = frame.headTurn?.amount ?? 0, nod = frame.headTurn?.nodAmount ?? 0
-        for index in order where next[index].bridge != nil || next[index].attachment != nil || next[index].swing != nil {
+        for index in order where next[index].bridge != nil || next[index].attachment != nil || !next[index].swing.isEmpty {
             try Self.resolve(&next[index],frame: frame,amount: amount,nod: nod,hosts: &hosts,visible: visible,swing: swing,transforms: &transforms,vertices: &vertices,dirty: &dirty)
             // What swings by chains it is given goes over that, while it is worked out (`drawnFor`): a bridge only while it
             // is shown.
-            guard next[index].swing != nil, let swing else { continue }
+            guard !next[index].swing.isEmpty, let swing else { continue }
             let id = next[index].source.id
             if next[index].bridge != nil ? visible.contains(id) : worked.contains(id) || dependents[id]?.contains(where: worked.contains) == true {
                 try Self.swingOver(&next[index],swing,hosts: &hosts,transforms: &transforms,vertices: &vertices,dirty: &dirty)
@@ -328,7 +330,7 @@ public struct RigAttachmentBindings: Sendable {
         let id = entry.source.id
         guard var mesh = hosts[id]?.mesh, let transform = transforms[id] ?? mesh.transform else { return }
         var at = vertices[id] ?? entry.rest
-        entry.swing!.apply(time: swing.time,physics: swing.enabled,wind: swing.wind,rest: entry.rest,deformed: &at,transform: transform)
+        entry.swing[0].apply(time: swing.time,physics: swing.enabled,wind: swing.wind,rest: entry.rest,deformed: &at,transform: transform)
         transforms[id] = transform; vertices[id] = at; dirty.insert(id)
         try mesh.update(deformed: at,transform: transform); hosts[id]!.mesh = mesh
     }
