@@ -62,3 +62,17 @@ test('one that hangs still is not sent', () => {
   for (let i = 0; i < 60; i++) piece.frame(0)
   assert.equal(piece.sent, 2, 'back where it lay, which is not where it was last sent')
 })
+
+test('what is worn on a swinging piece drawn over it goes with it that same frame', () => {
+  const { layer: host } = hanging()
+  const swung = { ...host, hangBend: null, earwearPhysics: { apply: (_: unknown, m: Float32Array) => { m[6]! += 7 } } }
+  const rest = Float32Array.of(50, 40, 60, 40, 50, 50)
+  const mesh = { rest, deformed: rest, transform: swung.layerTransform }
+  const on = (x: number, weights: number[]) => ({ mesh, indices: [0, 1, 2], weights, x, y: 40 })
+  const pin = {
+    ...host, hangBend: null, earwearPhysics: null, layerTransform: new Float32Array(9), attachmentHosts: [swung],
+    attachment: { ...host.attachment, origin: { x: 0, y: 0 }, tangent: { x: 0, y: 0 }, meshSamples: [on(50, [1, 0, 0]), on(51, [0.9, 0.1, 0])] },
+  }
+  settleDependentLayers([pin, swung] as unknown as Settle[0], {} as Settle[1], 0, { physics: true } as Settle[3])
+  assert.equal(pin.layerTransform[6], 7)
+})

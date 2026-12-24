@@ -665,12 +665,13 @@ impl Attachment {
     /// of them, to its host's deformation there: `At::Lone`), with
     /// its own turn as drawn unless it swings whole by `hanging` (a hanging earring rides its swing,
     /// not a key); a head ornament whose chains hang, or what is given chains, gives back its vertices as its keys have
-    /// them.
+    /// them. In the order they are carried: as drawn, but what holds another before it, wherever it is drawn
+    /// (`layAttached`).
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>) -> Vec<Attachment> {
         let swings = |layer: usize| hanging(layer) == Some(crate::earwear::Hangs::Whole);
         // (A host without a mesh of its own holds nothing.)
         let at = |hold: &Hold| mesh.ranges[hold.host].as_ref().map(|_| (hold.host, hold.anchor, At::bind(playback, mesh, hold.host, hold.anchor)));
-        playback
+        let held = playback
             .attachments
             .iter()
             .filter_map(|(layer, held)| {
@@ -700,7 +701,26 @@ impl Attachment {
                 });
                 Some(Attachment { layer: *layer, carry, turn, gives_keyed: hanging(*layer) == Some(crate::earwear::Hangs::Below) || crate::given_chains::of(&playback.layers[*layer], playback.part_profile.as_ref()).is_some() })
             })
-            .collect()
+            .collect();
+        Attachment::hosts_first(held)
+    }
+
+    fn hosts_first(held: Vec<Attachment>) -> Vec<Attachment> {
+        fn lay(at: usize, held: &[Attachment], order: &mut Vec<usize>, seen: &mut [bool]) {
+            if std::mem::replace(&mut seen[at], true) {
+                return;
+            }
+            for host in held[at].hosts().into_iter().flatten() {
+                if let Some(host) = held.iter().position(|a| a.layer == host) {
+                    lay(host, held, order, seen);
+                }
+            }
+            order.push(at);
+        }
+        let (mut order, mut seen) = (Vec::with_capacity(held.len()), vec![false; held.len()]);
+        (0..held.len()).for_each(|at| lay(at, &held, &mut order, &mut seen));
+        let mut held: Vec<Option<Attachment>> = held.into_iter().map(Some).collect();
+        order.into_iter().filter_map(|at| held[at].take()).collect()
     }
 
     /// Sets the accessory in `positions` where its hosts there have gone this frame, by her head's

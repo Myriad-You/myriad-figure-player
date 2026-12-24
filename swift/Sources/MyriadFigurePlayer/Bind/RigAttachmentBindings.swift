@@ -73,6 +73,9 @@ public struct RigAttachmentBindings: Sendable {
     }
     public private(set) var entries: [Entry]
     public let dependents: [Int:[Int]]
+    /// The entries in the order they are laid (layAttached, layerFrameDeformation.ts): as drawn, but what holds another
+    /// before it, wherever it is drawn. A pin drawn behind a ribbon goes with it as it swings now.
+    private let order: [Int]
     /// `splitTop`: the ids of a split figure's top pieces (RigPieces.splitTop), which deform as one surface (docs/format.md
     /// §5.14.5): to what rides it they are one host, the first piece (`readPixels` giving it as the surface's pixels), and
     /// a mount naming any of them holds it; the pieces themselves ride nothing, as the one top layer rode nothing.
@@ -90,11 +93,24 @@ public struct RigAttachmentBindings: Sendable {
         Self.shareHatAnchor(&entries,sources: sources,turnKeyforms: turnKeyforms)
         // Worn on nothing and deformed by its own vertices, it swings over those (RigSceneMotion presentLayer).
         for i in entries.indices where entries[i].attachment == nil && entries[i].bridge == nil && chained[entries[i].source.id]?.whole != true { entries[i].swing = nil }
+        var held = [[Int]]()
         for entry in entries {
             let parents = Set([entry.attachment?.hostID,entry.bridge?.upper.hostID,entry.bridge?.lower.hostID].compactMap { $0 })
-            for parent in hosts where parents.contains(parent.source.id) { dependents[parent.source.id,default: []].append(entry.source.id) }
+            held.append(hosts.indices.filter { parents.contains(hosts[$0].source.id) })
+            for parent in held[held.count - 1] { dependents[hosts[parent].source.id,default: []].append(entry.source.id) }
         }
-        self.entries = entries; self.dependents = dependents
+        self.entries = entries; self.dependents = dependents; order = Self.hostsFirst(held)
+    }
+    /// `held`: what each entry is held on.
+    private static func hostsFirst(_ held: [[Int]]) -> [Int] {
+        var order = [Int](), seen = Set<Int>()
+        func lay(_ index: Int) {
+            guard seen.insert(index).inserted else { return }
+            for host in held[index] { lay(host) }
+            order.append(index)
+        }
+        for index in held.indices { lay(index) }
+        return order
     }
     /// What one layer of `init` hangs from, and how it swings and turns there. `candidates`: what it may hang from, written
     /// on when it lets go of its anchor.
@@ -255,7 +271,7 @@ public struct RigAttachmentBindings: Sendable {
     }
     /// A hidden host remains live when a directly attached child needs this frame's geometry.
     public func requiredHosts(visible: Set<Int>) -> Set<Int> { Set(dependents.compactMap { id,children in children.contains(where: visible.contains) ? id : nil }) }
-    /// settleDependentLayers (layerFrameDeformation.ts:296) in draw order: each attachment's carry, then its pendulum,
+    /// settleDependentLayers (layerFrameDeformation.ts:296) in `order`: each attachment's carry, then its pendulum,
     /// a cut piece's bend and a keyed accessory's own turn. A layer that hangs from another attachment (a pendant cut out
     /// of a choker, 340aaf38e) reads its host as already settled this frame. `worked`: what is worked out this frame, shown
     /// or not (RigSurfaceBindings.resolve); nil, what is visible.
@@ -263,7 +279,7 @@ public struct RigAttachmentBindings: Sendable {
         let worked = worked ?? visible
         var next = entries, hosts = input, transforms = [Int:[Float]](), vertices = [Int:[SIMD2<Float>]](), dirty = Set<Int>()
         let amount = frame.headTurn?.amount ?? 0, nod = frame.headTurn?.nodAmount ?? 0
-        for index in next.indices where next[index].bridge != nil || next[index].attachment != nil || next[index].swing != nil {
+        for index in order where next[index].bridge != nil || next[index].attachment != nil || next[index].swing != nil {
             try Self.resolve(&next[index],frame: frame,amount: amount,nod: nod,hosts: &hosts,visible: visible,swing: swing,transforms: &transforms,vertices: &vertices,dirty: &dirty)
             // What swings by chains it is given goes over that, while it is worked out (`drawnFor`): a bridge only while it
             // is shown.

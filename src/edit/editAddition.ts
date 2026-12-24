@@ -342,7 +342,10 @@ export function placeAddedLayers(
   }
   for (const { layer } of entries) {
     const host = layer?.attachment && live.find(candidate => candidate.source === layer.attachment!.hostSource)
-    if (layer && host) host.attachmentDependents = [...host.attachmentDependents ?? [], layer]
+    if (layer && host) {
+      host.attachmentDependents = [...host.attachmentDependents ?? [], layer]
+      layer.attachmentHosts = [host]
+    }
   }
   forget(live, gone)
   releaseCompiledGpu(context.gl, [...gone], null, null)

@@ -797,8 +797,8 @@ the player's own again. A layer not named swings as its package has it. An `adde
 swings by chains (docs/format.md §5.10.2) and has no part drawn alone in it is given one: `name` the layer's after
 the `:`, `box` the layer's, `anchor` the first chain's root, `bone` `head` or `chest` by its group, `flutter`, `ribbon`,
 `stiffness` and `weight` 0.3 (an earring: `dangle`, `metal`). One that takes no chains, or is not in the package, is left as it is. The same chains
-passed again leave the swing going. A worn layer is meshed anew to bend by them, but not while another piece is
-worn on it or a raised arm carries it: it then bends as finely as its mesh was, until saved. Chains out of the limits make
+passed again leave the swing going. A worn layer is meshed anew to bend by them, but not while a modelled arm reads
+its vertices: it then bends as finely as its mesh was, until saved. Chains out of the limits make
 `previewEdits` throw, changing nothing.
 
 A preview is close to, not the same as, what saving makes:

@@ -172,6 +172,21 @@ const CASES: Case[] = [
     refusals: true,
   },
   {
+    // What a modelled arm carries swings on by the chains it is given, as the arm goes up, across and down; the band has none.
+    name: 'a ribbon swinging on a modelled arm',
+    figure: BAKE,
+    changes: [
+      added('neckwear', { name: 'objects:band', role: 'objects', group: 'body', mount: 'handwear@l', x: 310, y: 650, w: 200, h: 60 }),
+      added('neckwear', { name: 'objects:ribbon', role: 'objects', group: 'body', mount: 'handwear@l', x: 340, y: 930, w: 120, h: 160 }),
+      [['partProfile'], { version: 1, source: 'ai-vision', parts: [{ name: 'ribbon', layer: 'objects:ribbon', separate: true, box: [340, 930, 460, 1090], anchor: [400, 936], bone: 'chest', motion: 'flutter', material: 'ribbon', stiffness: 0.3, weight: 0.3, chains: [{ joints: [[400, 936], [372, 1010], [356, 1088]] }, { joints: [[400, 936], [430, 1010], [444, 1088]] }] }] }],
+    ],
+    stretches: [
+      { driver: { bodyLean: 0.5 }, frames: 12 },
+      { driver: { handWaveL: 1, bodyLean: -0.3 }, frames: 24 },
+      { driver: { handWaveL: 0, handChestL: 1 }, frames: 12 },
+    ],
+  },
+  {
     name: 'her arms raised flat',
     figure: BAKE,
     changes: ARMS.map(i => [['layers', i, 'armVariant', 'model'], null]),
