@@ -659,7 +659,7 @@ A layer with no part alone in it is not skipped: a part is added, unless the pro
 
 | Field | Value |
 |---|---|
-| `name` | the layer's name, what is after its `:` |
+| `name` | the layer's name, what is after its `:` (all of it where nothing is) |
 | `layer`, `separate`, `box` | the layer, `true`, its rectangle |
 | `anchor` | the first chain's root |
 | `bone` | `head` for a layer the player puts on the head (docs/format.md §5.3.1), else `chest` |
@@ -722,7 +722,8 @@ Moving a point alone would pull the arm out of shape, so the step works out agai
   it: where the sleeve ends (`cuff`; hanging `restCuff` and `cuffFrom`), the middle of the bare forearm (`bareShift`, where
   there is `bare`), and how far the hanging arm reaches either side (`restReach`).
 
-The rest stays as it is: `radius` and the other widths, which are the sleeve's own; the hand, whose points are where they are drawn; the outlines
+The rest stays as it is: `radius` and the other widths, which are the sleeve's own; the places told as shares of the arm
+(`shortSleeve`, `restEnd`, `restBand`), which go with the bones; the hand, whose points are where they are drawn; the outlines
 (`armOutline`, `handOutline`, `ground`), which are cuts of the picture. The player lays the picture on the arm anew from
 the joints, so the pose as drawn looks as it did, and the way there and back turns about the new ones. No pixel
 changes. `held` (§4.12), in arm lengths from the place drawn, is kept.
@@ -731,7 +732,8 @@ Steps apply in order: of an elbow and a wrist both to be moved, in either order,
 shows a change before it is saved by giving the live stage the playback with the new model in it (`replaceLivePackage`).
 
 Skipped: `target-missing` (no layer is this gesture of this arm), `no-model` (one is, drawn flat), `out-of-range` (the
-joint would lie past ±16384 from its layer, or a bone would be shorter than a pixel).
+joint, or something measured from the bones, would lie past ±16384 from its layer, or a bone would be longer than 16384 or
+shorter than a pixel).
 
 ### 4.16 `anchor`
 
@@ -775,6 +777,10 @@ The lattice's box is moved and stretched, and each point's offset worked out aga
 at rest: `box` and `back` change, `grid` and `multiply` do not. In between, and at a turn and nod at once, the part goes
 as the player mixes the keys. Every layer that turns by the key changes; what has no key of its own and takes the
 face's does with `face`. To change a mouth, nose or brow that has none alone is not this step's.
+
+Done, a step may still show little: a player stretches a mouth by a quarter at the most, goes by a nod only of a key that
+has both `up` and `down`, and passes over a key of `earwear` or `headwear` whose boxes of `plus` and `minus` hold less
+than half of the piece at rest (docs/format.md §5.8), which a small piece's box moved far leaves. An editor shows it.
 
 The numbers are from where the lattice is when the step comes, so two steps of one part and way add up: an editor that
 shows the sum keeps one step and rewrites it.

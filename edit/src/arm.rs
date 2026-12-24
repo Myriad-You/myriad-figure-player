@@ -207,7 +207,16 @@ fn put(model: &mut Map<String, Value>, pose: ArmPose, joint: ArmJoint, at: P2) -
     measured_hanging(model, &rest, &hangs);
     hangs.write(&rest, model, "rest");
     lifts.write(&raised, model, "raised");
-    true
+    // (Joints that each have a place can lie further apart than a length may be.)
+    ["upper", "fore", "restFore", "bareShift", "restReach"].iter().filter_map(|key| model.get(*key)).all(held)
+}
+
+/// Whether the format has room for every number of `value`.
+fn held(value: &Value) -> bool {
+    match value {
+        Value::Array(list) => list.iter().all(held),
+        value => value.as_f64().is_none_or(is_coordinate),
+    }
 }
 
 /// What was measured off the raised forearm's bone stays where it is drawn: its sleeve's end, its bare skin, its sleeve.
@@ -229,7 +238,9 @@ fn measured_hanging(model: &mut Map<String, Value>, was: &Joints, is: &Joints) {
     if (was.s, was.e, was.w) == (is.s, is.e, is.w) {
         return;
     }
-    let cuff = model.get("restCuff").or(model.get("cuff")).and_then(Value::as_f64).unwrap_or(1.0);
+    // (As the players have the hanging sleeve end: a standing figure's at the wrist, unless it says where.)
+    let ends = if model.contains_key("restFore") { "restCuff" } else { "cuff" };
+    let cuff = model.get("restCuff").or(model.get(ends)).and_then(Value::as_f64).unwrap_or(1.0);
     let bones = [(Seen::of(was.s, was.e), Seen::of(is.s, is.e)), (Seen::of(was.e, was.w), Seen::of(is.e, is.w))];
     if let (Some(from), Some(to)) = bones[1] {
         for (key, least) in [("restCuff", LEAST_CUFF), ("cuffFrom", 0.0)] {

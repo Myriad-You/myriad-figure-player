@@ -490,9 +490,12 @@ fn reference(above: &Option<String>, below: &Option<String>) -> Result<(), Strin
     }
 }
 
+/// The furthest coordinate, and the longest length, the format has room for (docs/format.md §2.4).
+pub(crate) const FURTHEST: f64 = 16384.0;
+
 /// docs/format.md §2.4 coordinate.
 pub(crate) fn is_coordinate(value: f64) -> bool {
-    value.is_finite() && value.abs() <= 16384.0
+    value.is_finite() && value.abs() <= FURTHEST
 }
 
 fn point(x: f64, y: f64) -> Result<(), String> {

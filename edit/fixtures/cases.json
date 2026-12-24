@@ -657,8 +657,14 @@
     {
       "expect": {
         "atlas": null,
-        "manifest": "ecd6118a23aef8460a4bc5f4004e3030c0dcc090066d1f14c8509b2cc621c1a0",
+        "manifest": "9df2b61ca0f4de23aa80237b859fabd7aec8c20b09ce8c4c81b7162bb95d6c80",
         "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
           {
             "status": "done"
           },
@@ -670,13 +676,45 @@
           }
         ]
       },
-      "name": "give parts chains of joints, and take them off",
+      "name": "give parts chains of joints, give them others, and take them off",
       "record": {
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
         "recordVersion": 1,
         "steps": [
+          {
+            "chains": [
+              [
+                [
+                  154,
+                  100
+                ],
+                [
+                  154,
+                  120
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "topwear:bow"
+          },
+          {
+            "chains": [
+              [
+                [
+                  178,
+                  124
+                ],
+                [
+                  178,
+                  132
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "earwear:birdcage@r"
+          },
           {
             "chains": [
               [
@@ -771,8 +809,14 @@
       "arms": "joints",
       "expect": {
         "atlas": null,
-        "manifest": "1cea391c861f7defddd5755202fa41b26aeafd69ef0eb17c20145de5dbed3b6b",
+        "manifest": "38673ded728bebd07a9295f18a174760c6b98ec4b4c62b03f42c23a2b0d64fb6",
         "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
           {
             "status": "done"
           },
@@ -784,7 +828,7 @@
           }
         ]
       },
-      "name": "put a gesture's elbow and wrist, and the hanging arm's elbow, elsewhere",
+      "name": "put a gesture's elbow and wrist, and the hanging arm's joints, elsewhere",
       "record": {
         "basis": {
           "sourceMasterAssetId": "master-1"
@@ -817,6 +861,24 @@
             "target": "chest",
             "x": 116,
             "y": 312
+          },
+          {
+            "joint": "wrist",
+            "op": "arm",
+            "pose": "rest",
+            "side": "R",
+            "target": "wave",
+            "x": 104,
+            "y": 349
+          },
+          {
+            "joint": "shoulder",
+            "op": "arm",
+            "pose": "rest",
+            "side": "R",
+            "target": "wave",
+            "x": 112.25,
+            "y": 209
           }
         ]
       }

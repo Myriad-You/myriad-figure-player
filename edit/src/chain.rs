@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::added::number;
-use crate::record::role_group;
+use crate::record::{FURTHEST, role_group};
 use crate::{MAX_PARTS, Outcome, Skip, editable, field, has_pieces, layers, piece_entry_mut, piece_of};
 
 /// The most chains a part has, and joints a chain (docs/format.md §5.10).
@@ -78,10 +78,10 @@ pub(crate) fn chain(playback: &mut Map<String, Value>, target: &str, chains: Opt
     let name = field(layer, "name").unwrap_or("");
     let [x, y, w, h] = ["x", "y", "w", "h"].map(|key| layer.get(key).and_then(Value::as_f64).unwrap_or(0.0));
     let mut part = json!({
-        "name": name.split_once(':').map_or(name, |(_, slug)| slug),
+        "name": name.split_once(':').map_or(name, |(_, slug)| if slug.trim().is_empty() { name } else { slug }),
         "layer": name,
         "separate": true,
-        "box": [number(x), number(y), number(x + w), number(y + h)],
+        "box": [number(x), number(y), number((x + w).min(FURTHEST)), number((y + h).min(FURTHEST))],
         "chains": given,
     });
     if let (Some(part), Some(motion)) = (part.as_object_mut(), motion.as_object()) {

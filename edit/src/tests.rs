@@ -2593,12 +2593,15 @@ fn the_hanging_arm_is_one_for_every_gesture_of_its_side() {
     assert_eq!(outcome, DONE);
     for model in &both {
         near(&json!(model["rest"]["elbow"].as_array().unwrap()[..2]), &[16.0, 110.0]);
-        // The drawn arm lies where it lay: the bone 6 px over at the elbow has as much less of it on its left (+) side.
+        // The drawn arm lies where it lay: the bone 6 px to the right at the elbow has more of it on its left (+) side.
         let sides = &model["restReach"];
         near(&sides[0], &[20.0, 20.0]);
         assert!(sides[1].is_null());
         bones_agree(model);
     }
+    let long = 2536f64.sqrt();
+    near(&both[1]["restReach"][2], &[16.0 + 220.0 / long, 12.0 - 220.0 / long]);
+    near(&both[1]["restReach"][3], &[15.0 + 60.0 / long, 3.0 - 60.0 / long]);
     let ([wave, chest], _) = armed(arm_step("rest", "shoulder", 114.0, 210.0));
     assert_eq!(wave["rest"]["shoulder"], chest["rest"]["shoulder"]);
     // (Across the bone as it slants now, all but level.)
@@ -2652,6 +2655,19 @@ fn a_standing_figure_s_hanging_forearm_is_as_long_as_it_is_put() {
     let raised = model(json!([arm_step("raised", "wrist", 50.0, 290.0)]));
     near(&raised["rest"]["wrist"], &[10.0, 160.0, 0.0]);
     near(&raised["restFore"], &[50.0]);
+    // Without `restCuff` its hanging sleeve is as long as its forearm, whatever the raised one's cuff.
+    let bare = |manifest: &mut Value| {
+        standing(manifest);
+        for index in [5, 6] {
+            manifest["anime25dPlayback"]["layers"][index]["armVariant"]["model"].as_object_mut().unwrap().remove("restCuff");
+        }
+    };
+    let (manifest, _, _) = run_on(bare, json!([arm_step("rest", "wrist", 120.0, 360.0)]));
+    let reach = &manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["restReach"];
+    near(&reach[3], &[15.0 + 500.0 / 2600f64.sqrt(), 0.0]);
+    // Two joints that each have a place, too far apart for the length between them to have one.
+    let far = arm_step("raised", "wrist", 16384.0, 16384.0);
+    assert_eq!(run_on(standing, json!([far])).2, [skipped(Skip::OutOfRange)]);
 }
 
 fn with_head(manifest: &mut Value) {
