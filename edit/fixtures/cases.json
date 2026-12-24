@@ -730,6 +730,42 @@
           }
         ]
       }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "e9ab8387afa43ea1784eade199ee255bb45dfb97f3bb572898e6c040b1021adc",
+        "outcomes": [
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "move a lock of hair's strands",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "strands",
+            "strands": [
+              {
+                "rootY": 100.5,
+                "tipY": 118,
+                "x": 104
+              },
+              {
+                "rootY": 99,
+                "tipY": 121,
+                "x": 112
+              }
+            ],
+            "target": "front-hair"
+          }
+        ]
+      }
     }
   ]
 }

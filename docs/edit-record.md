@@ -98,7 +98,7 @@ refuses a version it does not know. A new kind of step, or a new field a step ma
 program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
 record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
 1, `recolor`'s `tint` (§4.2) after those, `replace` (§4.9) and `rename` (§4.10) after that, `region` (§4.11) after those,
-`hold` (§4.12) and `chain` (§4.13) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
+`hold` (§4.12), then `chain` and `strands` (§4.13, §4.14) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
 program from before that makes another package of such a record, and refuses nothing. So every host that
 applies records takes a program that knows a step or field before any editor writes it: on a host that does not, one
 tinted piece keeps the whole record from being applied, not that step alone. A host keeps a record its program cannot
@@ -142,7 +142,7 @@ section says (`add` §4.5, `assign` §4.6). The slug is `[a-z0-9]+(-[a-z0-9]+)*`
 `top`, `bottom`, `lining` or `copy` (suffixes the player's role resolution strips). A second piece of one kind takes
 `-b`, `-c`, not `-2`. An id spelt otherwise is an error for the record.
 
-`replace` names one layer instead (§4.9), and `rename` a piece of the table (§4.10). `region` names a layer beside its
+`replace` and `strands` name one layer instead (§4.9, §4.14), and `rename` a piece of the table (§4.10). `region` names a layer beside its
 target (§4.11). `hold`'s target is a gesture, of the arm its `side` says (§4.12).
 
 `remove`, `recolor`, `order`, `motion` and `chain` change only what is worn or held. Every layer of the target must have one of
@@ -157,7 +157,7 @@ Each step ends `done` or `skipped` with a reason:
 | Reason | When |
 |---|---|
 | `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `chain` and `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none; for `hold`, no layer is the gesture of that arm. |
-| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); no layer of `chain`'s target swings by chains (§4.13); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); no layer of `chain`'s target swings by chains (§4.13); `strands`' layer is not hair (§4.14); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
@@ -670,6 +670,25 @@ From version 9 the piece table's entry for the layer's piece takes the added par
 it had none.
 
 `null` takes `chains` off the parts of every such layer of the target, and leaves the parts; where there are none it does nothing, and is `done`.
+
+### 4.14 `strands`
+
+```json
+{ "op": "strands", "target": "front-hair-2", "strands": [{ "x": 512, "rootY": 300, "tipY": 610 }] }
+```
+
+| Field | Rule |
+|---|---|
+| `target` | text(512): the layer, by `name` (the first so named). Its role is `front-hair` or `back-hair`; any other is skipped (`not-editable`). |
+| `strands` | 0 to 32 strands, `x`, `rootY` and `tipY` coordinates, `x` strictly increasing, each `tipY` greater than its `rootY` |
+
+The layer's `strands` (docs/format.md §5.3.4) are these, in place of the ones it had: where its locks hang and how
+long they are, by which it swings. With none it does not swing. The bangs of one head are often drawn in several layers;
+each has its own strands and takes a step of its own. No pixel changes.
+
+No other step reads or writes a layer's strands, or changes the name of a layer of hair, so it makes no difference where among them this one
+goes; of two for one layer the later holds. An editor shows a change before it is saved by giving the live stage the playback with the new strands in
+it (`replaceLivePackage`).
 
 ## 5. What the result is
 

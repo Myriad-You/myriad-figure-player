@@ -2456,3 +2456,35 @@ fn chain_is_skipped_where_the_player_takes_none_and_refused_out_of_its_limits() 
     }
     assert!(!read(json!({ "op": "chain", "target": "topwear:bow" })), "`chains` is written out");
 }
+
+#[test]
+fn strands_take_the_place_of_a_layer_of_hair_s_own() {
+    let own = |manifest: &mut Value| {
+        for layer in manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap() {
+            layer["strands"] = json!([{ "x": 1, "rootY": 2, "tipY": 3 }]);
+        }
+    };
+    let step = |target: &str, strands: Value| json!({ "op": "strands", "target": target, "strands": strands });
+    let two = json!([{ "x": 104, "rootY": 100.5, "tipY": 118 }, { "x": 112, "rootY": 99, "tipY": 121 }]);
+    let (manifest, atlas, outcomes) = run_on(own, json!([
+        step("front-hair", json!([])), step("front-hair", two.clone()), step("front-hair-2", json!([])), step("neckwear", two.clone()), step("front-hair-9", two.clone())
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done, Outcome::Done, Outcome::Skipped(Skip::NotEditable), Outcome::Skipped(Skip::TargetMissing)]);
+    assert!(atlas.is_none(), "no pixel changes");
+    assert_eq!(layer(&manifest, "front-hair")["strands"], json!([{ "x": 104.0, "rootY": 100.5, "tipY": 118.0 }, { "x": 112.0, "rootY": 99.0, "tipY": 121.0 }]));
+    assert_eq!(layer(&manifest, "front-hair-2")["strands"], json!([]), "that layer alone, not the class");
+    assert_eq!(layer(&manifest, "neckwear")["strands"], json!([{ "x": 1, "rootY": 2, "tipY": 3 }]));
+
+    let (manifest, atlas) = package();
+    let read = |strands: Value| {
+        let steps = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step("front-hair", strands)] });
+        serde_json::from_value::<EditRecord>(steps).is_ok_and(|record| apply_with_images(&manifest, &atlas, &record, BASE, &images()).is_ok())
+    };
+    let row = |count: usize| json!((0..count).map(|x| json!({ "x": x, "rootY": 0, "tipY": 1 })).collect::<Vec<_>>());
+    assert!(read(row(0)) && read(row(32)));
+    let at = |x: f64, root: f64, tip: f64| json!({ "x": x, "rootY": root, "tipY": tip });
+    let bad = [row(33), json!([at(2.0, 0.0, 1.0), at(2.0, 0.0, 1.0)]), json!([at(2.0, 0.0, 1.0), at(1.0, 0.0, 1.0)]), json!([at(1.0, 5.0, 5.0)]), json!([at(16_385.0, 0.0, 1.0)]), json!([{ "x": 1, "rootY": 0 }]), Value::Null];
+    for strands in bad {
+        assert!(!read(strands.clone()), "{strands}");
+    }
+}

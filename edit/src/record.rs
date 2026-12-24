@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chain::{MAX_CHAINS, MAX_JOINTS};
 use crate::hold::{MOST_OFF, MOST_SWIVEL};
+use crate::strands::MAX_STRANDS;
 
 /// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
 /// kind of step, or a new field a step may leave out, does not raise it: a program that does not know it refuses the
@@ -120,6 +121,9 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "is_zero")]
         swivel: f64,
     },
+    /// Put these strands in place of the ones the layer of hair named `target` swings by, left to right; none, and it
+    /// does not swing (docs/edit-record.md §4.14).
+    Strands { target: String, strands: Vec<Strand> },
     /// Put the skeleton's joint `target` (`elbowL`, …: docs/format.md §5.4) at (`x`, `y`) on the canvas.
     Joint { target: String, x: f64, y: f64 },
 }
@@ -138,6 +142,7 @@ impl Step {
             | Step::Replace { target, .. }
             | Step::Rename { target, .. }
             | Step::Hold { target, .. }
+            | Step::Strands { target, .. }
             | Step::Joint { target, .. } => target,
         }
     }
@@ -221,6 +226,15 @@ pub struct PartMotion {
     pub material: String,
     pub stiffness: f64,
     pub weight: f64,
+}
+
+/// A strand of hair (docs/format.md §5.3.4): how far across it hangs, and from where to where down.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Strand {
+    pub x: f64,
+    pub root_y: f64,
+    pub tip_y: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,6 +368,17 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                 let within = |value: f64, most: f64| (-most..=most).contains(&value);
                 if ![*out, *up, *forward].iter().all(|value| within(*value, MOST_OFF)) || !within(*swivel, MOST_SWIVEL) {
                     return Err(at(format!("out, up and forward must be within ±{MOST_OFF}, swivel within ±{MOST_SWIVEL}")));
+                }
+            }
+            Step::Strands { strands, .. } => {
+                if strands.len() > MAX_STRANDS {
+                    return Err(at(format!("strands must be at most {MAX_STRANDS}")));
+                }
+                if !strands.iter().all(|strand| [strand.x, strand.root_y, strand.tip_y].into_iter().all(is_coordinate)) {
+                    return Err(at("a strand's x, rootY and tipY must be coordinates".into()));
+                }
+                if !strands.is_sorted_by(|left, right| left.x < right.x) || !strands.iter().all(|strand| strand.root_y < strand.tip_y) {
+                    return Err(at("strands must go left to right, no two at one x, each tipY below its rootY".into()));
                 }
             }
             Step::Joint { target, x, y } => {

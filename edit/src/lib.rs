@@ -16,6 +16,7 @@ mod picture;
 mod recolor;
 mod record;
 mod region;
+mod strands;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -27,7 +28,7 @@ use sha2::{Digest, Sha256};
 pub use added::{MAX_LAYERS, MAX_PIECES};
 pub use extract::{Extracted, extract};
 pub use picture::{LayerPicture, layer_picture};
-pub use record::{ADDED_ROLES, Basis, EditRecord, Hand, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Tint, mount_fits, piece_class};
+pub use record::{ADDED_ROLES, Basis, EditRecord, Hand, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Strand, Tint, mount_fits, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
 pub const EDITABLE_ROLES: [&str; 8] =
@@ -250,6 +251,7 @@ pub fn apply_with_images(
             Step::Replace { target, of, image } => picture::replace(playback, &mut work, target, of, image)?,
             Step::Rename { target, label } => rename(playback, target, label),
             Step::Hold { target, side, out, up, forward, swivel } => hold::hold(playback, target, *side, [*out, *up, *forward, *swivel]),
+            Step::Strands { target, strands } => strands::strands(playback, target, strands),
             Step::Joint { target, x, y } => added::joint(playback, target, *x, *y),
         };
         outcomes.push(outcome);
