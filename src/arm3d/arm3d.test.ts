@@ -1249,6 +1249,19 @@ test('a sleeve is lined as dark as its picture lines its arm, never darker than 
   assert.equal(arm3DInk(new Uint8ClampedArray(w * h * 4), w, h), ARM3D_INK)
 })
 
+test('a sleeve off its bone lies over the upper one where it is drawn, and its end is square to the way it last goes', () => {
+  const hand: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3)
+  hand[9] = [0, 0, 0]
+  // The forearm straight up; its sleeve, all of it 40 wide, 60 off it to the right (+, along (-dy, dx)) further down.
+  const pose = { s: [0, 0, 0] as V3, e: [0, 300, 0] as V3, w: [0, 100, 0] as V3, hand }
+  const over = forearmOver({ radius: [40, 40, 40, 40, 40, 40], foreShift: [0, 60, 60] }, pose)
+  // From 42 left of the bone, where the hand is, to 102 right of it.
+  assert.ok(Math.abs(over.r - 72) < 1e-9 && Math.abs(over.from[0] - 30) < 1e-9 && Math.abs(over.to[0] - 30) < 1e-9, JSON.stringify(over))
+  assert.equal(over.from[1], forearmOver({ radius: [40, 40, 40, 40, 40, 40] }, pose).from[1])
+  // The other way, the other side.
+  assert.ok(Math.abs(forearmOver({ radius: [40, 40, 40, 40, 40, 40], foreShift: [0, -60, -60] }, pose).to[0] + 30) < 1e-9)
+})
+
 test('a forearm folded back up its upper sleeve lies over it from a sleeve past the elbow to the knuckle', () => {
   const hand: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3)
   hand[9] = [110, 40, 0]

@@ -376,6 +376,7 @@ pub(crate) fn sleeve_mesh(d: &Shape, p: &Pose, rest: f64, px: f64, near: Option<
     let folded = ((1.0 - dot(norm(sub(p.e, p.s)), norm(sub(p.w, p.e)))) / 2.0 / 0.1).clamp(0.0, 1.0);
     let back = rest + (rest.powi(4) - rest) * folded;
     let worn = |v: f64| bare_row.map_or(v, |row| row + (v - row) * back);
+    let mut ends = [0.0; 3];
     for (a, b, v0) in [(p.s, p.e, 0.0), (p.e, lerp(p.e, p.w, sleeve_end(d, rest)), 0.5)] {
         let (mut pts, mut radii, mut vs) = (Vec::new(), Vec::new(), Vec::new());
         // A forearm bare from the elbow is the wrist's to draw from there.
@@ -395,6 +396,7 @@ pub(crate) fn sleeve_mesh(d: &Shape, p: &Pose, rest: f64, px: f64, near: Option<
             radii.push(sleeve_radius(d, v) * if tuck { 1.0 - 0.45 * smoothstep(0.5, 0.56, v) } else { 1.0 } * under + flare);
             vs.push(if v0 > 0.0 && bare_row.is_some_and(|row| v < row) { worn(v) } else { v });
         }
+        ends = sub(pts[half], pts[half - 1]);
         let from = m.count();
         tube(&mut m, &pts, &radii, &vs, AROUND, false, None);
         // Kept inside, out to the hanging drawing only once all but down.
@@ -428,7 +430,7 @@ pub(crate) fn sleeve_mesh(d: &Shape, p: &Pose, rest: f64, px: f64, near: Option<
     }
     // A forearm drawn bare from the elbow has no cuff on it to show the end of.
     if !bare_from_elbow(d) {
-        cuff_face(d, &mut m, p, rest, sleeve_radius(d, 1.0), 1.6 * px);
+        cuff_face(d, &mut m, p, rest, sleeve_radius(d, 1.0), 1.6 * px, ends);
     }
     let du = norm(sub(p.e, p.s));
     let df = norm(sub(p.w, p.e));
@@ -609,9 +611,11 @@ fn wrist_fit(d: &Shape, p: &Pose, rest: f64) -> WristFit {
 }
 
 /// `cuffFace`: the cuff's end, from its rim in to just round the wrist; its v past the sleeve's 1.
-fn cuff_face(d: &Shape, m: &mut Mesh, p: &Pose, rest: f64, rim: f64, outline: f64) {
+#[allow(clippy::too_many_arguments)]
+fn cuff_face(d: &Shape, m: &mut Mesh, p: &Pose, rest: f64, rim: f64, outline: f64, ends: V3) {
     let WristFit { h, size, cuff_at: on_bone, cuff, bare, arm, fore, off, .. } = wrist_fit(d, p, rest);
-    let dir = norm(sub(on_bone, p.e));
+    // (A sleeve off its bone ends the way it last went, `ends`, as the tube's last ring is turned.)
+    let dir = norm(if d.fore_shift.is_some() { ends } else { sub(on_bone, p.e) });
     // The end goes with the sleeve, the hole in it stays round the wrist.
     let cuff_at = if d.fore_shift.is_some() { add(on_bone, sleeve_aside(d, p.e, p.w, 1.0, rest)) } else { on_bone };
     let r = if bare { arm } else { (size * WRIST * 1.15).min(cuff) };

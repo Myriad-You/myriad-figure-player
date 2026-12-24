@@ -412,12 +412,13 @@ extension Arm3D {
         }
 
         /// What a bust's elbow is baked from: its gesture's drawing, as it lies and from up the forearm.
-        private static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double) -> [BakePass] {
+        private static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ shape: Shape, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double) -> [BakePass] {
             var list = [BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: inset)]
             // Turned past what it drew of the elbow, the forearm's cloth (from up it).
             for along in elbowFrom {
+                let aside = sleeveAside(shape, raised.e, raised.w, 0.5 + 0.5 * fmin(along / fmax(shape.cuff, 1e-6), 1), 0)
                 list.append(BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: inset,
-                                     shift: P2((raised.w.x - raised.e.x) * along, (raised.w.y - raised.e.y) * along)))
+                                     shift: P2((raised.w.x - raised.e.x) * along + aside.x, (raised.w.y - raised.e.y) * along + aside.y)))
             }
             return list
         }
@@ -459,11 +460,12 @@ extension Arm3D {
         /// Where a gesture's held arm is cut away: over its drawing's own ground, and a bust's where the gesture draws none. (Apart
         /// from `bindGestures`, as `hangNow` is from `applyLift`: a debug build keeps room for all a function names on the stack,
         /// and for a copy of the side at each call of a method of its own that does not change it, so static.)
-        private static func groundOf(_ drawn: [[P2]]?, _ r: [Double], _ up: Bones, waves: Bool, _ figure: Figure, beneath: [Int], laid: Bool, _ area: Rect,
+        private static func groundOf(_ model: ArmModel, _ up: Bones, waves: Bool, _ figure: Figure, beneath: [Int], laid: Bool, _ area: Rect,
                               _ gesture: [UInt8], _ body: [UInt8], _ portrait: [UInt8], _ size: (Int, Int), under: ([Int]) -> [UInt8]) -> (tex: Tex, rect: SIMD4<Double>)? {
             var ground: (pixels: [UInt8], rect: Rect)? = nil
             let s = P2(up.s.x, up.s.y), e = P2(up.e.x, up.e.y), w = P2(up.w.x, up.w.y)
-            if let drawn {
+            if let drawn = model.ground {
+                let r = model.radius
                 let moved = drawn.map { ring in ring.map { P2($0.x + area.x, $0.y + area.y) } }
                 let half = r.count >> 1
                 let reach = 1.25 * r[...half].reduce(-Double.infinity, fmax)
@@ -472,7 +474,7 @@ extension Arm3D {
                     var pixels = figure.compose(beneath, $0, size: nil, blur: 3).pixels
                     if !laid { bodyOver(&pixels, $0, body, size, area) }
                     return pixels
-                }, past: !laid)
+                }, past: !laid, sleeve: model)
             }
             if !laid {
                 ground = heldClip(ground, HeldOn(gesture: gesture, body: body, under: under(beneath), portrait: portrait), size, area, forearm: waves ? nil : (e, w))
@@ -575,7 +577,7 @@ extension Arm3D {
                 let armMask = Tex(pixels: armOnly.pixels, width: aw, height: ah, mip: true)
                 let capTex = hasCap ? Tex(pixels: cap, width: aw, height: ah, mip: true) : nil
                 // A bust's lifted upper sleeve is the gesture's drawing only where that shows it.
-                let over = forearmOver(shape.radius, raised)
+                let over = forearmOver(shape.radius, shape.foreShift, raised)
                 let rectShare = share(rect)
                 let from = BakePictures(whole: wholePixels, arm: armOnly.pixels, aw, ah, key: parted.arm, pw, ph)
                 let restEnd = shape.restEnd
@@ -602,7 +604,7 @@ extension Arm3D {
                 let r = model.radius
                 // What is under a bust's held arm: the figure without its drawn arm, and over that the picture of the body.
                 let beneath = laid ? still : still.filter { !bases.contains($0) && !pieces.contains($0) }
-                let groundCut = Self.groundOf(model.ground, r, shape.raised, waves: gesture == "wave", figure, beneath: beneath, laid: laid, layerRect, pixels, parted.body, portraitHere, (pw, ph)) { atLayer($0, 0) }
+                let groundCut = Self.groundOf(model, shape.raised, waves: gesture == "wave", figure, beneath: beneath, laid: laid, layerRect, pixels, parted.body, portraitHere, (pw, ph)) { atLayer($0, 0) }
                 let hangMesh = sleeveMesh(shape, hanging, rest: 1, px: px, near: nil)
                 let hangPic = Self.shares(hangMesh.pos, canvas)
                 let dx = raised.hand[0].x - shape.hand[0].x, dy = raised.hand[0].y - shape.hand[0].y
@@ -666,7 +668,7 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        let list = Self.elbowPasses(from.key, layerShare, raised, over, 6 * px)
+                        let list = Self.elbowPasses(from.key, layerShare, shape, raised, over, 6 * px)
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }

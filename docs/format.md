@@ -755,7 +755,7 @@ Below, `w` and `h` are the owning layer's `w` and `h`, and `n` is the length of 
 | `cuff` | number | yes | along | Where the drawn sleeve ends on the raised forearm. Bare skin lies past it. |
 | `bare` | number | no | bone | Half the drawn bare forearm's width past the cuff. Absent when none shows. |
 | `bareShift` | number | yes | coordinate | How far the bare forearm's middle lies off the elbow–wrist line, across it on screen |
-| `foreShift` | number[] | no | exactly `n / 2` coordinates, the first 0 | How far the forearm's sleeve lies off the elbow–wrist line at each of `radius`'s places from the elbow to the cuff, across it on screen as `bareShift` is: the positive side is along (−dy, dx) of the elbow-to-wrist direction. It is worn so only raised, not hanging, and less as the forearm turns toward the viewer. Between two gestures it turns from one's to the other's, as `radius` does. Absent, the sleeve lies on that line. |
+| `foreShift` | number[] | no | exactly `n / 2` coordinates, the first 0; `radius` then has 4 values or more, an even count | How far the forearm's sleeve lies off the elbow–wrist line at each of `radius`'s places from the elbow to the cuff, across it on screen as `bareShift` is: the positive side is along (−dy, dx) of the elbow-to-wrist direction. It is worn so only raised, not hanging, and less as the forearm turns toward the viewer. Between two gestures it turns from one's to the other's, as `radius` does. Absent, the sleeve lies on that line. Something worn on the forearm (§5.3.7) goes by the line, not by this. A reader that does not know the field draws the sleeve on the line. |
 | `restEnd` | number | yes | share | When raised, how far down the upper arm (shoulder 0, elbow 0.5) the portrait's own sleeve is worn |
 | `restBand` | [number, number] | no | 2 shares | A band of the portrait's sleeve (shoulder 0, elbow 0.5) that every gesture draws at the wrist instead. It is worn only while the arm hangs. |
 | `restReach` | array | yes | exactly `n` entries, each `null` or [length, length] | Hanging, how far the drawn arm reaches either side of the bone at the radius's places. The positive side is along (−dy, dx) of the bone direction. `null` where off the arm. |
@@ -787,7 +787,7 @@ Sub-kinds used above:
 
 Cross-field invariants:
 
-- `drawnRadius` (when present) and `restReach` have the same length as `radius`.
+- `drawnRadius` (when present) and `restReach` have the same length as `radius`, and `foreShift` (when present) half of it.
 - The `ground` rings of all layers together are limited in area (§5.12).
 
 #### 5.3.7 `mount`: what a piece is worn on

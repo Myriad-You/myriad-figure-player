@@ -160,12 +160,22 @@ extension Arm3D {
         return (t, hypot(x - a.x - dx * t, y - a.y - dy * t))
     }
 
+    /// `along` the forearm, off `model`'s sleeve as raised there where that lies off its bone.
+    fileprivate static func alongSleeve(_ x: Double, _ y: Double, _ e: P2, _ w: P2, _ model: ArmModel?) -> (Double, Double) {
+        let (t, d) = along(x, y, e, w)
+        guard let model, model.foreShift != nil else { return (t, d) }
+        let dx = w.x - e.x, dy = w.y - e.y
+        let place = (0.5 + 0.5 * fmin(t / fmax(model.cuff, 1e-6), 1)) * Double(model.radius.count - 1)
+        let k = asideAt(model, place) / fmax(hypot(dx, dy), 1e-6)
+        return (t, hypot(x - e.x - dx * t + dy * k, y - e.y - dy * t - dx * k))
+    }
+
     /// `arm3DGroundClip`: where a held arm is cut away (red, its edge green) on a rect of the canvas: the drawing's own
     /// ground well inside it, about the upper arm and elbow as raised, not along the forearm. `portraitOn`: the
     /// portrait's own picture on a rect, softened. `past`: however far past the elbow's end, too (a bust's sleeve hangs on
     /// there, off the drawing). None when nothing is cut.
     static func groundClip(_ ground: [[P2]], s: P2, e: P2, w: P2, reach: Double, foreReach: Double,
-                           portraitOn: (Rect) -> [UInt8], past: Bool) -> (pixels: [UInt8], rect: Rect)? {
+                           portraitOn: (Rect) -> [UInt8], past: Bool, sleeve: ArmModel? = nil) -> (pixels: [UInt8], rect: Rect)? {
         let points = ground.flatMap { $0 }
         if points.isEmpty { return nil }
         let x0 = points.reduce(Double.infinity) { fmin($0, $1.x) }.rounded(.down)
@@ -194,7 +204,7 @@ extension Arm3D {
             let edge = smoothstep(0.35, 0.6, f) * (1 - cut)
             if edge + cut <= 0 { continue }
             let (_, upD) = along(x, y, s, e)
-            let (foreT, foreD) = along(x, y, e, w)
+            let (foreT, foreD) = alongSleeve(x, y, e, w, sleeve)
             let notFore = 1 - smoothstep(0.12, 0.25, foreT) * (1 - smoothstep(foreReach * 0.9, foreReach * 1.1, foreD))
             let behind = 1 - smoothstep(0.02, 0.2, Double(portrait[p * 4 + 3]) / 255)
             let about = fmax(1 - smoothstep(reach * 0.9, reach * 1.1, upD), past ? smoothstep(1, 1.05, ((x - s.x) * ax + (y - s.y) * ay) / aa) : 0)
@@ -897,12 +907,7 @@ extension Arm3D {
         for p in 0..<(w * h) {
             let x = Double(p % w) / scale, y = Double(p / w) / scale
             let (_, upD) = along(x, y, s, e)
-            var (foreT, foreD) = along(x, y, e, wr)
-            if model.foreShift != nil {
-                let place = (0.5 + 0.5 * fmin(foreT / fmax(model.cuff, 1e-6), 1)) * Double(r.count - 1)
-                let k = asideAt(model, place) / fmax(hypot(fx, fy), 1e-6)
-                foreD = hypot(x - e.x - fx * foreT + fy * k, y - e.y - fy * foreT - fx * k)
-            }
+            let (foreT, foreD) = alongSleeve(x, y, e, wr, model)
             let pastElbow = smoothstep(0.12, 0.25, foreT)
             let notFore = 1 - pastElbow * (1 - smoothstep(foreR * 0.9, foreR * 1.1, foreD))
             let keep = (1 - smoothstep(upperR * 0.9, upperR * 1.1, upD)) * notFore

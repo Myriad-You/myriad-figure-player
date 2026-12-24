@@ -581,11 +581,25 @@ export function liftForearm(d: Arm3DShape, pose: Arm3DPose): Arm3DPose {
 /**
  * What a picture of the arm posed so has lying over its upper sleeve: the forearm's sleeve and the hand to the
  * middle knuckle, a band `r` to either side of the line `from`–`to` (the picture's own pixels). From a sleeve's
- * width past the elbow on: the elbow itself is the upper sleeve's end, in every pose.
+ * width past the elbow on: the elbow itself is the upper sleeve's end, in every pose. A sleeve off its bone
+ * (`foreShift`) has the band out to its two sides, and no closer than its end is wide to the hand's.
  */
-export function forearmOver(d: Pick<Arm3DShape, 'radius'>, pose: Arm3DPose): { from: [number, number]; to: [number, number]; r: number } {
+export function forearmOver(d: Pick<Arm3DShape, 'radius' | 'foreShift'>, pose: Arm3DPose): { from: [number, number]; to: [number, number]; r: number } {
   const r = 1.05 * Math.max(...d.radius.slice(d.radius.length >> 1))
   const way = sub(pose.w, pose.e)
   const start = Math.min(1, r / Math.max(1e-6, len(way)))
-  return { from: [pose.e[0] + way[0] * start, pose.e[1] + way[1] * start], to: [pose.hand[9][0], pose.hand[9][1]], r }
+  const from: [number, number] = [pose.e[0] + way[0] * start, pose.e[1] + way[1] * start]
+  const to: [number, number] = [pose.hand[9][0], pose.hand[9][1]]
+  const seen = Math.hypot(way[0], way[1])
+  if (!d.foreShift || seen < 1e-6) return { from, to, r }
+  const turned = seen / Math.max(1e-6, len(way))
+  const first = d.radius.length - d.foreShift.length
+  let near = 1.05 * d.radius[d.radius.length - 1]
+  let far = near
+  d.foreShift.forEach((s, k) => {
+    near = Math.max(near, 1.05 * d.radius[first + k] - s * turned)
+    far = Math.max(far, 1.05 * d.radius[first + k] + s * turned)
+  })
+  const by = (far - near) / 2 / seen
+  return { from: [from[0] - way[1] * by, from[1] + way[0] * by], to: [to[0] - way[1] * by, to[1] + way[0] * by], r: (near + far) / 2 }
 }

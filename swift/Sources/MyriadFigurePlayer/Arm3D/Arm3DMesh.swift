@@ -343,6 +343,7 @@ extension Arm3D {
         let back = rest + (rest4 - rest) * folded
         func worn(_ v: Double) -> Double { bareRow.map { $0 + (v - $0) * back } ?? v }
         let bones: [(V3, V3, Double)] = [(p.s, p.e, 0), (p.e, lerp(p.e, p.w, sleeveEnd(d, rest)), 0.5)]
+        var ends = V3.zero
         for (a, b, v0) in bones {
             var pts: [V3] = [], radii: [Double] = [], vs: [Double] = []
             // A forearm bare from the elbow is the wrist's to draw from there.
@@ -367,6 +368,7 @@ extension Arm3D {
                 vs.append(v0 > 0 && underRow ? worn(v) : v)
             }
             let from = m.count
+            ends = sub(pts[half], pts[half - 1])
             tube(&m, pts, radii, vs, armAround, false, nil)
             // Kept inside, out to the hanging drawing only once all but down.
             let reach = tuck ? rest4 : rest
@@ -397,7 +399,7 @@ extension Arm3D {
             }
         }
         // A forearm drawn bare from the elbow has no cuff on it to show the end of.
-        if !bareFromElbow(d) { cuffFace(d, &m, p, rest, sleeveRadius(d, 1), 1.6 * px) }
+        if !bareFromElbow(d) { cuffFace(d, &m, p, rest, sleeveRadius(d, 1), 1.6 * px, ends) }
         let du = norm(sub(p.e, p.s))
         let df = norm(sub(p.w, p.e))
         let axis = len(add(du, df)) > 1e-3 ? norm(add(du, df)) : du
@@ -567,9 +569,10 @@ extension Arm3D {
     static func wristBare(_ d: Shape, _ p: Pose, rest: Double) -> Bool { wristFit(d, p, rest).bare }
 
     /// `cuffFace`: the cuff's end, from its rim in to just round the wrist; its v past the sleeve's 1.
-    fileprivate static func cuffFace(_ d: Shape, _ m: inout Mesh, _ p: Pose, _ rest: Double, _ rim: Double, _ outline: Double) {
+    fileprivate static func cuffFace(_ d: Shape, _ m: inout Mesh, _ p: Pose, _ rest: Double, _ rim: Double, _ outline: Double, _ ends: V3) {
         let f = wristFit(d, p, rest), h = f.h
-        let dir = norm(sub(f.cuffAt, p.e))
+        // (A sleeve off its bone ends the way it last went, `ends`, as the tube's last ring is turned.)
+        let dir = norm(d.foreShift != nil ? ends : sub(f.cuffAt, p.e))
         // The end goes with the sleeve, the hole in it stays round the wrist.
         let cuffAt = d.foreShift != nil ? add(f.cuffAt, sleeveAside(d, p.e, p.w, 1, rest)) : f.cuffAt
         let r = f.bare ? f.arm : fmin(f.size * wristWidth * 1.15, f.cuff)

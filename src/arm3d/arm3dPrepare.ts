@@ -170,6 +170,8 @@ export function* arm3DGroundClipSteps(
   portraitOn: (rect: { x: number; y: number; w: number; h: number }) => Steps<Uint8ClampedArray>,
   /** However far past the elbow's end, too: a bust's sleeve hangs on there, off the drawing (a standing figure's forearm is as far off it). */
   past = false,
+  /** How far off its bone the forearm's sleeve is, by how far down it (`arm3DForeAside`). */
+  aside?: (t: number) => number,
 ): Steps<{ pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null> {
   const points = ground.flat()
   if (!points.length) return null
@@ -182,12 +184,6 @@ export function* arm3DGroundClipSteps(
   // Red: how far it is cut away; green: its edge. Opaque, so neither is lost to premultiplying.
   const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
   for (let p = 3; p < pixels.length; p += 4) pixels[p] = 255
-  const along = (x: number, y: number, a: readonly number[], b: readonly number[]) => {
-    const dx = b[0] - a[0]
-    const dy = b[1] - a[1]
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-6, dx * dx + dy * dy)))
-    return { t, d: Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) }
-  }
   const ax = e[0] - s[0]
   const ay = e[1] - s[1]
   const aa = Math.max(1e-6, ax * ax + ay * ay)
@@ -203,7 +199,7 @@ export function* arm3DGroundClipSteps(
     const edge = smoothstep(0.35, 0.6, f) * (1 - cut)
     if (edge + cut <= 0) continue
     const up = along(x, y, s, e)
-    const fore = along(x, y, e, w)
+    const fore = along(x, y, e, w, aside)
     const notFore = 1 - smoothstep(0.12, 0.25, fore.t) * (1 - smoothstep(foreReach * 0.9, foreReach * 1.1, fore.d))
     // Only where the portrait has nothing either: cut there, what lies under the arm held is the ground too. Elsewhere
     // the figure there still shows the portrait's arm beside the drawn one (cut there, a wave's cuff would stand out in its band).
@@ -478,6 +474,21 @@ function around(p: number, r: number, w: number, h: number, take: (q: number) =>
   for (let v = Math.max(0, y - r); v <= Math.min(h - 1, y + r); v += 1) {
     for (let u = Math.max(0, x - r); u <= Math.min(w - 1, x + r); u += 1) take(v * w + u)
   }
+}
+
+/** How far down the bone `a`–`b` (0 to 1) `x`, `y` is, and how far off it, or off what lies `off` it there. */
+function along(x: number, y: number, a: readonly number[], b: readonly number[], off?: (t: number) => number): { t: number; d: number } {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-6, dx * dx + dy * dy)))
+  if (!off) return { t, d: Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) }
+  const k = off(t) / Math.max(1e-6, Math.hypot(dx, dy))
+  return { t, d: Math.hypot(x - a[0] - dx * t + dy * k, y - a[1] - dy * t - dx * k) }
+}
+
+/** How far off its bone a raised forearm's sleeve is drawn, by how far down it (elbow 0, wrist 1); undefined where it is on it. */
+export function arm3DForeAside(model: Anime25DArmModel): ((t: number) => number) | undefined {
+  return model.foreShift && ((t) => asideAt(model, (0.5 + 0.5 * Math.min(1, t / Math.max(1e-6, model.cuff))) * (model.radius.length - 1)))
 }
 
 /** How far off its bone the forearm's sleeve is drawn, `k` the place among all of `radius` (`Anime25DArmModel.foreShift`). */
@@ -984,14 +995,7 @@ export function arm3DUpperArmAlone(gesture: Uint8ClampedArray, portrait: Uint8Cl
   const foreR = 1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half)
   // Out to its widest (a sleeve's mouth), not only its mean: the modelled one is as wide there.
   const foreWide = Math.max(foreR, 1.1 * Math.max(...R.slice(half)))
-  const along = (x: number, y: number, a: readonly number[], b: readonly number[], off?: (t: number) => number) => {
-    const dx = b[0] - a[0]
-    const dy = b[1] - a[1]
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-6, dx * dx + dy * dy)))
-    const k = off ? off(t) / Math.max(1e-6, Math.hypot(dx, dy)) : 0
-    return { t, d: Math.hypot(x - a[0] - dx * t + dy * k, y - a[1] - dy * t - dx * k) }
-  }
-  const aside = model.foreShift ? (t: number) => asideAt(model, (0.5 + 0.5 * Math.min(1, t / Math.max(1e-6, model.cuff))) * (R.length - 1)) : undefined
+  const aside = arm3DForeAside(model)
   for (let p = 0; p < w * h; p += 1) {
     const x = (p % w) / scale
     const y = Math.floor(p / w) / scale

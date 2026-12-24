@@ -79,7 +79,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
             near(motion.upper, f["upper"], "\(what) upper")
             #expect(motion.resting == (f["resting"] == .bool(true)), "\(what) resting")
             nearPose(Arm3D.liftForearm(shape, pose), f["lifted"], "\(what) lifted")
-            let over = Arm3D.forearmOver(shape.radius, pose)
+            let over = Arm3D.forearmOver(shape.radius, shape.foreShift, pose)
             near(over.from.x, f["over"]["from"][0], what)
             near(over.from.y, f["over"]["from"][1], what)
             near(over.to.x, f["over"]["to"][0], what)
@@ -935,6 +935,21 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
         } else {
             #expect(u.fore == nil && u.foreFront == nil && e["fore"] == .null && e["foreFront"] == .null, "\(name) fore")
         }
+    }
+    let ground = [[Arm3D.P2(0, 0), Arm3D.P2(60, 0), Arm3D.P2(60, 80), Arm3D.P2(0, 80)]]
+    let nothing = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
+    let s = Arm3D.P2(30, 10), elbow = Arm3D.P2(20, 40), wrist = Arm3D.P2(35, 70)
+    for (k, of) in [small, off].enumerated() {
+        let cut = try #require(Arm3D.groundClip(ground, s: s, e: elbow, w: wrist, reach: 40, foreReach: 6, portraitOn: nothing, past: false, sleeve: of))
+        samePixels(cut.pixels, oracle["groundAside"][k], "cut away \(k)")
+    }
+    for (k, name) in ["shifted", "shiftedFigure"].enumerated() {
+        let shape = Arm3D.Shape(try #require(Arm3D.ArmModel.read(oracle["meshModels"][name])), 100, 50)
+        let raised = Arm3D.Motion(shape, wave: false, out: 1, keepHand: false, hang: nil, away: 1).keyPose(1, shape.rest.s)
+        let over = Arm3D.forearmOver(shape.radius, shape.foreShift, raised), e = oracle["overAside"][k]
+        near(over.from.x, e["from"][0], "\(name) over"); near(over.from.y, e["from"][1], "\(name) over")
+        near(over.to.x, e["to"][0], "\(name) over"); near(over.to.y, e["to"][1], "\(name) over")
+        near(over.r, e["r"], "\(name) over")
     }
     let none = [UInt8](repeating: 0, count: portrait.count)
     for (k, of) in [small, off].enumerated() {

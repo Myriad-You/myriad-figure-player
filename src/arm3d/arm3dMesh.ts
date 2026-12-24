@@ -267,6 +267,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
   const folded = Math.min(1, Math.max(0, (1 - dot(norm(sub(p.e, p.s)), norm(sub(p.w, p.e)))) / 2) / 0.1)
   const back = rest + (rest ** 4 - rest) * folded
   const worn = (v: number) => (bareRow === null ? v : bareRow + (v - bareRow) * back)
+  let ends: V3 = [0, 0, 0]
   for (const [a, b, v0] of [[p.s, p.e, 0], [p.e, lerp(p.e, p.w, sleeveEnd(d, rest)), 0.5]] as const) {
     const pts: V3[] = []
     const radii: number[] = []
@@ -290,6 +291,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
       // So the forearm's first of it, where the hem hung over it: the hem stays with the upper arm.
       vs.push(v0 > 0 && bareRow !== null && v < bareRow ? worn(v) : v)
     }
+    ends = sub(pts[half], pts[half - 1])
     const from = m.n
     tube(m, pts, radii, vs, ARM3D_AROUND)
     // Kept inside, out to the hanging drawing only once all but down: reached out all the way down, it would stand
@@ -321,7 +323,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
   }
   // A forearm drawn bare from the elbow has no cuff on it to show the end of: the sleeve's end there would stand out
   // as a white lip across the skin.
-  if (!arm3DBareFromElbow(d)) cuffFace(d, m, p, rest, sleeveRadius(d, 1), 1.6 * px)
+  if (!arm3DBareFromElbow(d)) cuffFace(d, m, p, rest, sleeveRadius(d, 1), 1.6 * px, ends)
   const du = norm(sub(p.e, p.s))
   const df = norm(sub(p.w, p.e))
   const axis = len(add(du, df)) > 1e-3 ? norm(add(du, df)) : du
@@ -573,9 +575,10 @@ function wristFit(d: Arm3DShape, p: Arm3DPose, rest: number) {
  * and show only a thin dark gap inside it. Its v runs on past the sleeve's 1 (1.01 at the rim to 1.05 at the
  * hole) for the shading to tell it.
  */
-function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number, rim: number, outline: number): void {
+function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number, rim: number, outline: number, ends: V3): void {
   const { h, size, cuffAt: onBone, cuff, bare, arm, fore, off } = wristFit(d, p, rest)
-  const dir = norm(sub(onBone, p.e))
+  // (A sleeve off its bone ends the way it last went, `ends`, as the tube's last ring is turned.)
+  const dir = norm(d.foreShift ? ends : sub(onBone, p.e))
   // The end goes with the sleeve, the hole in it stays round the wrist.
   const cuffAt = d.foreShift ? add(onBone, sleeveAside(d, p, 1, rest)) : onBone
   const r = bare ? arm : Math.min(size * WRIST * 1.15, cuff)

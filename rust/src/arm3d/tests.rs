@@ -98,7 +98,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             near(motion.upper(), &f["upper"], &format!("{what} upper"));
             assert_eq!(motion.resting(), f["resting"] == true, "{what} resting");
             near_pose(&lift_forearm(&shape, &pose), &f["lifted"], &format!("{what} lifted"));
-            let (from, to, r) = forearm_over(&shape.radius, &pose);
+            let (from, to, r) = forearm_over(&shape.radius, shape.fore_shift.as_deref(), &pose);
             near(from[0], &f["over"]["from"][0], &what);
             near(from[1], &f["over"]["from"][1], &what);
             near(to[0], &f["over"]["to"][0], &what);
@@ -824,7 +824,7 @@ fn a_hand_of_no_size_is_made_without_failing() {
 #[test]
 fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     use super::mesh::hand_mesh;
-    use super::prepare::{PortraitOn, bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_sides, ink, project, ring_fill, split, spread_fill, upper_arm_alone, wrist_tone};
+    use super::prepare::{PortraitOn, Rect, bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_sides, ground_clip, ink, project, ring_fill, split, spread_fill, upper_arm_alone, wrist_tone};
     let oracle = oracle();
     let ring = unhex(&oracle["ringIn"]);
     let mut filled = ring.clone();
@@ -865,6 +865,22 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
                 same_pixels(fore_front, &e["foreFront"], &format!("{name} fore front"));
             }
             _ => assert!(e["fore"].is_null() && e["foreFront"].is_null()),
+        }
+    }
+    let ground = [vec![[0.0, 0.0], [aw as f64, 0.0], [aw as f64, ah as f64], [0.0, ah as f64]]];
+    let on = |at: [f64; 3]| [at[0], at[1]];
+    for (k, model) in [&small, &off].into_iter().enumerate() {
+        let joints = &model.raised;
+        let clear = |rect: Rect| vec![0u8; (rect.w * rect.h) as usize * 4];
+        let (cut, _) = ground_clip(&ground, on(joints.shoulder), on(joints.elbow), on(joints.wrist), 40.0, 6.0, &clear, false, Some(model)).unwrap();
+        same_pixels(&cut, &oracle["groundAside"][k], &format!("cut away {k}"));
+    }
+    for (k, name) in ["shifted", "shiftedFigure"].into_iter().enumerate() {
+        let shape = Shape::of(&ArmModel::read(&oracle["meshModels"][name]).unwrap(), 100.0, 50.0);
+        let raised = Motion::new(&shape, false, 1.0, false, None, 1.0).key_pose(1, shape.rest.s);
+        let ((from, to, r), e) = (forearm_over(&shape.radius, shape.fore_shift.as_deref(), &raised), &oracle["overAside"][k]);
+        for (got, wanted) in [(from[0], &e["from"][0]), (from[1], &e["from"][1]), (to[0], &e["to"][0]), (to[1], &e["to"][1]), (r, &e["r"])] {
+            near(got, wanted, &format!("{name} over"));
         }
     }
     let none = vec![0u8; portrait.len()];

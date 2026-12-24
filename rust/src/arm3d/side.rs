@@ -12,7 +12,7 @@ use super::bake::{self, Pass, Pictures};
 use super::hung::hung_point;
 use super::look::{self, BUST_LIFTED, Wear};
 use super::math::{V3, add, hand_exactness, hypot3, mul, norm, smoothstep, sub};
-use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_mesh, wrist_mesh};
+use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_aside, sleeve_mesh, wrist_mesh};
 use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
@@ -608,7 +608,7 @@ impl Side {
             let arm_mask = Tex::new(arm_only.pixels.clone(), aw, ah, true);
             let cap = cap_pixels.map(|c| Tex::new(c, aw, ah, true));
             // A bust's lifted upper sleeve is the gesture's drawing only where that shows it.
-            let (over_from, over_to, over_r) = forearm_over(&shape.radius, &raised);
+            let (over_from, over_to, over_r) = forearm_over(&shape.radius, shape.fore_shift.as_deref(), &raised);
             let over = Some((over_from, over_to, over_r));
             let rect_share = share(rect);
             let from = Pictures::new((whole.pixels.clone(), arm_only.pixels.clone(), [aw, ah]), (parts.arm.clone(), [pw, ph]));
@@ -653,6 +653,7 @@ impl Side {
                         on
                     },
                     !laid,
+                    Some(&model),
                 )
             });
             let ground = if laid {
@@ -756,7 +757,10 @@ impl Side {
                     let laid_on = |over, shift| Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px, shift };
                     let mut list = vec![laid_on(over, None)];
                     // Turned past what it drew of the elbow, the forearm's cloth (from up it).
-                    list.extend(bake::ELBOW_FROM.map(|along| laid_on(None, Some([(raised.w[0] - raised.e[0]) * along, (raised.w[1] - raised.e[1]) * along]))));
+                    list.extend(bake::ELBOW_FROM.map(|along| {
+                        let aside = sleeve_aside(&shape, raised.e, raised.w, 0.5 + 0.5 * (along / shape.cuff.max(1e-6)).min(1.0), 0.0);
+                        laid_on(None, Some([(raised.w[0] - raised.e[0]) * along + aside[0], (raised.w[1] - raised.e[1]) * along + aside[1]]))
+                    }));
                     let b = baked(&list, true);
                     (b.written as f64 >= 0.005 * (bake::ELBOW_SIZE * bake::ELBOW_SIZE) as f64).then(|| Tex::new(b.pixels, b.width, b.height, true))
                 };

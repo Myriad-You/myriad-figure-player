@@ -12,7 +12,8 @@ import { arm3DWornOn } from './arm3d/arm3dCarry'
 import { arm3DTouched } from './arm3d/arm3dTouch'
 import { arm3DAway } from './arm3d/arm3dGap'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
-import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, splitArm3DLayer, spreadFill } from './arm3d/arm3dPrepare'
+import { runSteps } from './bind/steps'
+import { arm3DCutSides, arm3DForeAside, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, splitArm3DLayer, spreadFill } from './arm3d/arm3dPrepare'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
 import { IDENTITY_DRIVER } from './motion/driver'
 import { installPaintPage } from './arms/armFigure.test-support'
@@ -292,7 +293,15 @@ for (const still of [false, true]) {
   const u = arm3DUpperArmAlone(gesture, portraitPx, front, aw, ah, off, 1.3, portraitArm, still)
   out[still ? 'upperAsideStill' : 'upperAside'] = { over: hex(u.over), beside: hex(u.beside), fore: u.fore ? hex(u.fore) : null, foreFront: u.foreFront ? hex(u.foreFront) : null }
 }
+// What lies over the upper sleeve, and where the held arm is cut away, a sleeve on its bone and off it.
+out.overAside = [kinds.shifted, kinds.shiftedFigure].map((model) => {
+  const shape = arm3DShape(model as any, 100, 50)
+  return forearmOver(shape, new Arm3DMotion(shape, false).keyPose(1, shape.rest.s))
+})
 const page = installPaintPage()
+out.groundAside = [small, off].map(model => hex(runSteps(arm3DGroundClipSteps([[[0, 0], [aw, 0], [aw, ah], [0, ah]]], model.raised.shoulder, model.raised.elbow, model.raised.wrist, 40, 6, function* (rect) {
+  return new Uint8ClampedArray(rect.w * rect.h * 4)
+}, false, arm3DForeAside(model)))!.pixels))
 out.split = [small, off].map(model => hex(splitArm3DLayer({ pixels: gesture, width: aw, height: ah }, { ...model, hand: model.hand.map(([x, y]: number[]) => [x / 6, y / 6]) }, 1.3, { whole: portraitPx, arm: new Uint8ClampedArray(portraitPx.length), near: front }).arm))
 page.restore()
 out.upperIn = { gesture: hex(gesture), portrait: hex(portraitPx), front: hex(front), arm: Array.from(portraitArm) }
