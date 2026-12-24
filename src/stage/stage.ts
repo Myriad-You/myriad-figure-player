@@ -567,7 +567,8 @@ export class Anime25DStage<Measured = unknown> {
    * For authoring tools (see the ./workbench entry; no stability promise): the chains of joints that the part drawn alone
    * in the package's layer `layer` swings by now, as the package has it and on the canvas as last drawn (as
    * armBonesOnCanvas: with the body's lean, of the live figure, not of a pose shown). Null for a layer without such a
-   * part, or whose part moves with no joints (docs/edit-record.md §7). It changes and draws nothing.
+   * part, or whose part moves with no joints, and while an outfit is being taken (docs/edit-record.md §7). It changes and draws
+   * nothing.
    */
   partChains(layer: string): Anime25DPartChains | null {
     return this.disposed || this.making ? null : partChainsOf(this.layers, layer, this.drawn && this.renderFrame)

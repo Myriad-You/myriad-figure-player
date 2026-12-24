@@ -38,12 +38,13 @@ test('a live figure\'s chains: at rest till a frame is drawn, then going with he
     }
     // Hidden by an editor, they go on with her.
     const leaned = chains()
+    const pose = stage.getPose()!
     stage.previewEdits({ hidden: swinging })
     assert.equal(chains(), leaned)
     lean(-1)
     assert.notEqual(chains(), leaned)
     const live = chains()
-    stage.renderPose(stage.getPose()!)
+    assert.ok(stage.renderPose(pose), 'she is shown leaned the other way')
     assert.equal(chains(), live, 'under a pose, the live figure\'s')
     const swapping = stage as unknown as { making: boolean }
     swapping.making = true
