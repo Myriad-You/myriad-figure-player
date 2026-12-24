@@ -6,6 +6,7 @@ import type { AtlasReads } from '../bind/atlasReads'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Steps } from '../bind/steps'
 import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DPartChains } from '../clothes/partChains'
 import type { AddedLayers } from '../edit/editAddition'
 import type { Anime25DEditAddition, Anime25DEditPreview } from '../edit/editPreview'
 import type { PoseCorrectionStageSource } from '../edit/poseCorrectionStage'
@@ -39,6 +40,7 @@ import { Anime25DBodyFrames } from '../body/bodyFrames'
 import { drawOrder } from '../body/legOrder'
 import { Anime25DAccessoryGlints } from '../clothes/accessoryGlint'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from '../clothes/collarRuntime'
+import { partChainsOf } from '../clothes/partChains'
 import { playPieces } from '../clothes/piecePlay'
 import { checkAdditions, holdsPieces, placeAddedLayers } from '../edit/editAddition'
 import { checkMarks, EditMarks } from '../edit/editMarks'
@@ -559,6 +561,16 @@ export class Anime25DStage<Measured = unknown> {
    */
   armBonesOnCanvas(side: Anime25DArmSide, aim?: Anime25DArmAim): Anime25DArmBones | null {
     return this.armVariants.bones(side, aim)
+  }
+
+  /**
+   * For authoring tools (see the ./workbench entry; no stability promise): the chains of joints that the part drawn alone
+   * in the package's layer `layer` swings by now, as the package has it and on the canvas as last drawn (as
+   * armBonesOnCanvas: with the body's lean, of the live figure, not of a pose shown). Null for a layer without such a
+   * part, or whose part moves with no joints (docs/edit-record.md §7). It changes and draws nothing.
+   */
+  partChains(layer: string): Anime25DPartChains | null {
+    return this.disposed ? null : partChainsOf(this.layers, layer, this.drawn && this.renderFrame)
   }
 
   /** The canvas element's box on the page and the package canvas it shows; null with none laid out. */

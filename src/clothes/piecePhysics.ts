@@ -297,6 +297,15 @@ export class PiecePhysics {
   }
 
   /**
+   * Each chain's joints, root to tip: at rest (canvas px), and as last posed, where the layer's transform puts them,
+   * before the body's lean (null before the first frame).
+   */
+  joints(): Array<{ rest: Array<[number, number]>, now: Array<[number, number]> | null }> {
+    const pairs = (flat: Float32Array) => Array.from({ length: flat.length / 2 }, (_, i): [number, number] => [flat[i * 2]!, flat[i * 2 + 1]!])
+    return this.chains.map(({ rest, at }) => ({ rest: pairs(rest), now: Number.isFinite(this.time) ? pairs(at) : null }))
+  }
+
+  /**
    * Moves the garment's vertices (`deformed`, local px, as `transform` puts them on screen) by the chains, after
    * stepping them to `time` (s). With physics off it holds them where the garment carries them; with `wind`, idle
    * air stirs them as it does the hair. Returns whether a vertex moved.
