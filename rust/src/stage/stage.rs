@@ -945,15 +945,19 @@ impl Stage {
         // it, laid after it, as it has swung.
         let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
         let laid: Vec<bool> = self.carried_swings.iter().map(|s| if s.bridge() { shows(&playback.layers[s.layer], shown[s.layer][0]) } else { worked(s.layer) || self.riders(playback, s.layer).into_iter().any(worked) }).collect();
-        let mut swings = self.carried_swings.iter_mut().zip(laid).peekable();
+        let mut swings: Vec<_> = self.carried_swings.iter_mut().zip(laid).filter_map(|(swing, laid)| laid.then_some(swing)).collect();
         let mut carried = Vec::with_capacity(self.attachments.len());
-        for attachment in self.attachments.iter().map(Some).chain([None]) {
-            while let Some((swing, laid)) = swings.next_if(|(swing, _)| attachment.is_none_or(|a| swing.layer < a.layer())) {
-                if laid {
-                    swing.apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
+        // (A host's own carry is before those of what it holds: `Attachment::bind_all`.)
+        for attachment in &self.attachments {
+            for host in attachment.hosts().into_iter().flatten() {
+                if let Some(i) = swings.iter().position(|s| s.layer == host) {
+                    swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
                 }
             }
-            carried.extend(attachment.and_then(|a| a.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())));
+            carried.extend(attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref()));
+        }
+        for swing in swings {
+            swing.apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
         }
         self.earwear.apply(&mut self.positions, rest, &mut carried, mesh, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left

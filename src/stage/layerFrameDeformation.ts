@@ -342,50 +342,70 @@ export function settleDependentLayers(
   }
   // Hosts may be later in draw order. Resolve attachments only after all host
   // vertices include this frame's shell, breathing and hair physics.
-  for (const layer of layers) {
-    if (
-      layer.neckwearBridge &&
-      shouldDeformLayer(layer.source, layer.frameOpacity)
-    ) {
-      layer.geometryDirty = deformNeckwearBridge(
-        layer.neckwearBridge,
-        secondaryDeformationFrame,
-        layer.rest,
-        layer.deformed,
-        layer.attachmentTurn,
-      )
-      layer.layerTransform.fill(0)
-      layer.layerTransform[0] =
-        layer.layerTransform[4] =
-        layer.layerTransform[8] =
-          1
-    } else if (layer.attachment) {
-      writeAnime25DAttachmentTransform(
-        layer.attachment,
-        secondaryDeformationFrame,
-        layer.layerTransform,
-      )
-      // An ornament on the head's side turns with it; a keyed head's takes its keys.
-      if (!secondaryDeformationFrame.keyedHead) carryWithCoiffure(layer.attachment, secondaryDeformationFrame.headTurn, layer.layerTransform)
-      // A pinned ornament takes its keys first; its chains then swing from that.
-      if (layer.pinnedTurn) deformAttachmentTurn(layer.pinnedTurn.turn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0, layer.rest, layer.pinnedTurn.keyed)
-      if (layer.hangBend) hostCarry.set(layer.layerTransform)
-      layer.earwearPhysics?.apply(layer.attachment, layer.layerTransform, time, current.headYaw, current.headPitch, current.physics,
-        layer.attachmentTurn ? hostKeyRoll(layer.attachmentTurn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0) : null,
-        secondaryDeformationFrame.figure?.pitch?.headAhead)
-      if (layer.hangBend && layer.deformed) {
-        // A cut piece stays on its host at its cut and bends by its swing below.
-        layer.geometryDirty = bendHanging(layer.hangBend, hostCarry, layer.layerTransform, layer.pinnedTurn?.keyed ?? layer.rest, layer.deformed, onGpu(layer)) || layer.geometryDirty
-        layer.layerTransform.set(hostCarry)
-      }
-      if (layer.attachmentTurn && deformAttachmentTurn(layer.attachmentTurn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0, layer.rest, layer.deformed))
-        layer.geometryDirty = true
-      if (layer.earSide) layer.behindFace = earBehindFace(layer.earSide, secondaryDeformationFrame.headTurn?.sine ?? 0)
-      leanAnime25DAttachment(layer.attachment, secondaryDeformationFrame, layer.layerTransform)
-    }
-    if (layer.piecePhysics && swingsWhole(layer) && drawnFor(layer)) swingOver(layer, layer.piecePhysics, time, current)
-  }
+  laid.clear()
+  for (const layer of layers) layAttached(layer, secondaryDeformationFrame, time, current)
+  laid.clear()
   return savedUploadBytes
+}
+
+/** What settleDependentLayers has laid this frame so far. */
+const laid = new Set<Anime25DGpuLayer>()
+
+/**
+ * An attachment laid on its host, then swung by the chains it is given. A host held on another layer itself, or swinging
+ * so, is laid first, wherever it is drawn: a pin drawn behind a ribbon goes with it as it swings now, not as it did last
+ * frame.
+ */
+function layAttached(
+  layer: Anime25DGpuLayer,
+  secondaryDeformationFrame: Anime25DSecondaryDeformationFrame,
+  time: number,
+  current: Anime25DDriver,
+): void {
+  if (!(layer.neckwearBridge || layer.attachment || layer.piecePhysics) || laid.has(layer)) return
+  laid.add(layer)
+  for (const host of layer.attachmentHosts ?? []) layAttached(host, secondaryDeformationFrame, time, current)
+  if (
+    layer.neckwearBridge &&
+    shouldDeformLayer(layer.source, layer.frameOpacity)
+  ) {
+    layer.geometryDirty = deformNeckwearBridge(
+      layer.neckwearBridge,
+      secondaryDeformationFrame,
+      layer.rest,
+      layer.deformed,
+      layer.attachmentTurn,
+    )
+    layer.layerTransform.fill(0)
+    layer.layerTransform[0] =
+      layer.layerTransform[4] =
+      layer.layerTransform[8] =
+        1
+  } else if (layer.attachment) {
+    writeAnime25DAttachmentTransform(
+      layer.attachment,
+      secondaryDeformationFrame,
+      layer.layerTransform,
+    )
+    // An ornament on the head's side turns with it; a keyed head's takes its keys.
+    if (!secondaryDeformationFrame.keyedHead) carryWithCoiffure(layer.attachment, secondaryDeformationFrame.headTurn, layer.layerTransform)
+    // A pinned ornament takes its keys first; its chains then swing from that.
+    if (layer.pinnedTurn) deformAttachmentTurn(layer.pinnedTurn.turn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0, layer.rest, layer.pinnedTurn.keyed)
+    if (layer.hangBend) hostCarry.set(layer.layerTransform)
+    layer.earwearPhysics?.apply(layer.attachment, layer.layerTransform, time, current.headYaw, current.headPitch, current.physics,
+      layer.attachmentTurn ? hostKeyRoll(layer.attachmentTurn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0) : null,
+      secondaryDeformationFrame.figure?.pitch?.headAhead)
+    if (layer.hangBend && layer.deformed) {
+      // A cut piece stays on its host at its cut and bends by its swing below.
+      layer.geometryDirty = bendHanging(layer.hangBend, hostCarry, layer.layerTransform, layer.pinnedTurn?.keyed ?? layer.rest, layer.deformed, onGpu(layer)) || layer.geometryDirty
+      layer.layerTransform.set(hostCarry)
+    }
+    if (layer.attachmentTurn && deformAttachmentTurn(layer.attachmentTurn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0, layer.rest, layer.deformed))
+      layer.geometryDirty = true
+    if (layer.earSide) layer.behindFace = earBehindFace(layer.earSide, secondaryDeformationFrame.headTurn?.sine ?? 0)
+    leanAnime25DAttachment(layer.attachment, secondaryDeformationFrame, layer.layerTransform)
+  }
+  if (layer.piecePhysics && swingsWhole(layer) && drawnFor(layer)) swingOver(layer, layer.piecePhysics, time, current)
 }
 
 /**

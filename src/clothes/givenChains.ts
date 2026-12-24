@@ -75,15 +75,15 @@ export function chainedCells(layers: readonly Anime25DPlaybackLayer[], profile: 
  */
 export function withChains(profile: Readonly<Anime25DPartProfile> | undefined, layer: Readonly<Anime25DPlaybackLayer>, chains: GivenChains | null): Anime25DPartProfile | undefined {
   const parts = profile?.parts ?? []
-  const given = chains && { chains: chains.map(joints => ({ joints: joints.map(([x, y]): [number, number] => [x, y]) })) }
   const alone = (part: Readonly<Anime25DPart>) => part.layer === layer.name && part.separate
+  if (!chains) return profile && { ...profile, parts: parts.map((part) => { const { chains: _, ...rest } = part; return alone(part) ? rest : part }) }
+  const given = { chains: chains.map(joints => ({ joints: joints.map(([x, y]): [number, number] => [x, y]) })) }
   // The one that has them; else the one that moves; else the first.
   const own = parts.find(part => alone(part) && part.chains) ?? parts.find(part => alone(part) && part.motion !== 'rigid') ?? parts.find(alone)
   if (own) {
     const { chains: _, ...rest } = own
     return { ...profile!, parts: parts.map(part => part === own ? { ...rest, ...given } : part) }
   }
-  if (!given) return profile
   const earring = layer.role === 'earwear'
   const added: Anime25DPart = {
     name: layer.name.slice(layer.name.indexOf(':') + 1),

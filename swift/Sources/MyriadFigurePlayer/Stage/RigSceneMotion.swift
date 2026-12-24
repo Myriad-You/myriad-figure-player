@@ -345,7 +345,7 @@ public struct RigSceneMotion: Sendable {
         if !carrying.isEmpty {
             for (i, g) in bindings.geometry.layers.enumerated() {
                 guard let transform = carrying[g.id], frame.layers[i].id == g.id else { continue }
-                let l = frame.layers[i], own = bindings.surfaces.attachments.entries[i].swing != nil ? l.positions : g.rest
+                let l = frame.layers[i], own = bindings.surfaces.attachments.entries[i].swing.isEmpty ? g.rest : l.positions
                 frame.layers[i] = .init(id: l.id,positions: own,transform: transform,opacity: l.opacity,geometryChanged: l.geometryChanged || l.positions != own,multiply: l.multiply,behindFace: l.behindFace)
             }
         }

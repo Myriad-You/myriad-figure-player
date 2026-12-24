@@ -182,3 +182,87 @@ test('a skirt carried whole swings by chains its package gives it and by no othe
   assert.deepEqual(moved[0]!.map(v => v < 1e-3), [true, true], `left as it was: ${moved[0]}`)
   assert.ok(moved[1]!.every(v => v > 0.5), `swung: ${moved[1]}`)
 })
+
+/** The variant without its package's chains, and those chains by layer. */
+function parted(name: string): { playback: Playback, chains: Record<string, Chains> } {
+  const playback = variant(name)
+  const { parts } = playback.partProfile!
+  const chains = Object.fromEntries(parts.flatMap(part => part.chains ? [[part.layer!, part.chains.map(({ joints }) => joints.map(([x, y]): [number, number] => [x, y]))]] : []))
+  playback.partProfile = { ...playback.partProfile!, parts: parts.map(({ chains: _, ...part }) => part) }
+  return { playback, chains }
+}
+
+test('what is worn on a layer a preview gives chains goes along with it, as it would by the package\'s; and as before when they are taken back', async () => {
+  const RIDERS = ['pin-on-bow', 'charm-on-skirt']
+  for (const name of ['chains', 'chains-bust', 'chains-bust-shell-off']) {
+    const { playback, chains } = parted(name)
+    /** Where each is carried over 40 frames of her turning, after `preview`. */
+    const path = async (from: Playback, preview: (stage: Anime25DStage) => void) => {
+      const at: number[][] = []
+      await withFigure(from, ({ stage, layer, move }) => {
+        move(0, 5)
+        preview(stage)
+        move(0, 60)
+        for (let f = 0; f < 40; f++) {
+          move(1, 1)
+          at.push(RIDERS.flatMap((rider) => {
+            const { attachment, layerTransform: m } = layer(rider)
+            const { x, y } = attachment!
+            return [m[0]! * x + m[3]! * y + m[6]!, m[1]! * x + m[4]! * y + m[7]!]
+          }))
+        }
+      })
+      return at
+    }
+    const off = (a: number[][], b: number[][], rider: number) => Math.max(...a.map((at, f) => Math.hypot(at[rider * 2]! - b[f]![rider * 2]!, at[rider * 2 + 1]! - b[f]![rider * 2 + 1]!)))
+    const packaged = await path(variant(name), () => {})
+    const plain = await path(playback, () => {})
+    const previewed = await path(playback, stage => stage.previewEdits({ chains }))
+    const taken = await path(playback, (stage) => { stage.previewEdits({ chains }); stage.previewEdits(null) })
+    RIDERS.forEach((rider, i) => {
+      assert.ok(off(packaged, plain, i) > 0.2, `${name} ${rider}: chains tell (${off(packaged, plain, i)})`)
+      assert.ok(off(previewed, packaged, i) < 0.2 * off(packaged, plain, i) + 0.05, `${name} ${rider}: ${off(previewed, packaged, i)} of ${off(packaged, plain, i)} off`)
+      assert.ok(off(taken, plain, i) < 0.2 * off(packaged, plain, i) + 0.05, `${name} ${rider} taken back: ${off(taken, plain, i)} off`)
+    })
+  }
+})
+
+test('a piece added on what swings by a preview\'s chains rides it, whatever comes of its mesh', async () => {
+  const { playback, chains } = parted('chains')
+  const addition: Anime25DEditAddition = { name: 'objects:gem', image: { width: 10, height: 10, pixels: new Uint8ClampedArray(400).fill(255) }, x: 184, y: 50, mount: 'headwear:bow', above: 'headwear:bow' }
+  await withFigure(playback, ({ stage, layer, move }) => {
+    const given = { 'headwear:bow': chains['headwear:bow']! }
+    const steps = [{ added: [addition] }, { added: [addition], chains: given }, { added: [addition] }, { chains: given }, { added: [addition], chains: given }, { added: [addition] }]
+    for (const preview of steps) {
+      stage.previewEdits(preview)
+      for (const to of [1, -1]) move(to, 8)
+      if (!('added' in preview)) continue
+      const [bow, gem] = [layer('headwear:bow'), layer('objects:gem')]
+      const { mesh } = gem.attachment!.meshSamples![0]
+      assert.deepEqual([mesh.rest === bow.rest, mesh.deformed === bow.deformed, mesh.indices === bow.indices], [true, true, true])
+      assert.ok(gem.layerTransform.every(Number.isFinite))
+    }
+  })
+})
+
+test('a preview whose meshes cannot be made throws, and leaves every layer as it was, to be given them later', async () => {
+  const { playback, chains } = parted('chains')
+  for (let made = 0; made < 3; made++) {
+    await withFigure(playback, ({ stage, layer, move, ledger }) => {
+      const names = Object.keys(chains)
+      const before = names.map(name => ({ ...layer(name) }))
+      const live = JSON.stringify(ledger.live)
+      let left = made
+      ledger.refuse = kind => kind === 'VertexArray' && left-- <= 0
+      assert.throws(() => stage.previewEdits({ chains }))
+      ledger.refuse = undefined
+      names.forEach((name, i) => {
+        for (const field of ['rest', 'indices', 'deformed', 'vao', 'vertexBuffer', 'indexCount', 'piecePhysics'] as const) assert.equal(layer(name)[field], before[i]![field], `${name}.${field}`)
+      })
+      assert.equal(JSON.stringify(ledger.live), live)
+      stage.previewEdits({ chains })
+      for (const name of names) assert.deepEqual(stage.partChains(name)!.rest.length, chains[name]!.length)
+      move(1)
+    })
+  }
+})

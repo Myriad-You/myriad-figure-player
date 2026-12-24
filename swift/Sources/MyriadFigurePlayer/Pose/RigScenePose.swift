@@ -4,14 +4,14 @@ import Foundation
 /// rust/src/pose/stage_pose.rs): the frame drawn for a pose is made beside her, and nothing of her is touched, so she goes on
 /// from where she was.
 extension RigSceneMotion {
-    /// Whether a layer's vertices move (`moves`): worked out by its own deformation, turned by a key or bent by its swing
-    /// where it is held on something, raised flat, or a bust's hung with its arm; any other is carried whole by its transform, its vertices as they
+    /// Whether a layer's vertices move (`moves`): worked out by its own deformation, turned by a key or bent by its swing,
+    /// that of chains it is given too, where it is held on something, raised flat, or a bust's hung with its arm; any other is carried whole by its transform, its vertices as they
     /// rest. (The neck drawn through a collar's opening has none of its own.)
     private func moves(_ i: Int) -> Bool {
         let g = bindings.geometry.layers[i], s = g.entry.source
         if collar != nil && s.renderKind == .neck { return false }
         let held = bindings.surfaces.attachments.entries[i]
-        return bindings.layers[i].policy.localDynamic || held.bridge != nil || held.turn != nil || held.hangBend != nil || gestures.raises(g.id) || modelled.hangs(g.id)
+        return bindings.layers[i].policy.localDynamic || held.bridge != nil || held.turn != nil || held.hangBend != nil || !held.swing.isEmpty || gestures.raises(g.id) || modelled.hangs(g.id)
     }
 
     /// `frame`, as it was presented last, as a pose, drawn at `time` with `driver`.
