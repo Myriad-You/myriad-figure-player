@@ -208,7 +208,7 @@ fn put(model: &mut Map<String, Value>, pose: ArmPose, joint: ArmJoint, at: P2) -
     hangs.write(&rest, model, "rest");
     lifts.write(&raised, model, "raised");
     // (Joints that each have a place can lie further apart than a length may be.)
-    ["upper", "fore", "restFore", "bareShift", "restReach"].iter().filter_map(|key| model.get(*key)).all(held)
+    ["upper", "fore", "restFore", "bareShift", "foreShift", "restReach"].iter().filter_map(|key| model.get(*key)).all(held)
 }
 
 /// Whether the format has room for every number of `value`.
@@ -225,12 +225,41 @@ fn measured_raised(model: &mut Map<String, Value>, was: &Joints, is: &Joints) {
     if (was.e, was.w) == (is.e, is.w) {
         return;
     }
-    let ends = to.place(from.at(cuff)).1.clamp(0.0, MOST_ALONG);
+    // Off the bone its sleeve is worn less as the forearm turns toward the viewer: `flat`, how much of its length the
+    // picture has.
+    let flat = |arm: &Joints| across(arm.e, arm.w) / length(arm.e, arm.w);
+    // Its end is the sleeve's own: beside the bone where the sleeve is.
+    let aside = model.get("foreShift").and_then(Value::as_array).and_then(|shifts| shifts.last()?.as_f64()).unwrap_or(0.0);
+    let ends = to.place(from.off(cuff, aside * flat(was))).1.clamp(0.0, MOST_ALONG);
     model.insert("cuff".into(), number(ends));
     if let (true, Some(shift)) = (model.contains_key("bare"), model.get("bareShift").and_then(Value::as_f64)) {
         let (off, _) = to.place(from.off((cuff + 1.0) / 2.0, shift));
         model.insert("bareShift".into(), number(off));
     }
+    let Some(widths) = model.get("radius").and_then(Value::as_array).map(Vec::len) else { return };
+    let Some(shifts) = model.get_mut("foreShift").and_then(Value::as_array_mut) else { return };
+    // Its middle as drawn, from the elbow on: how far along the bone as it is now, and how far off it.
+    let along = |i: usize| 2.0 * ((widths / 2 + i) as f64 / widths.saturating_sub(1).max(1) as f64) - 1.0;
+    let drawn: Vec<(f64, f64)> = std::iter::once((0.0, 0.0))
+        .chain(shifts.iter().enumerate().map(|(i, shift)| (along(i) * cuff, shift.as_f64().unwrap_or(0.0) * flat(was))))
+        .map(|(share, off)| to.place(from.off(share, off)))
+        .map(|(off, share)| (share, off))
+        .collect();
+    // (The elbow's own, the first, is none.)
+    for (i, shift) in shifts.iter_mut().enumerate().skip(1) {
+        *shift = number(off_at(&drawn, along(i) * ends) / flat(is));
+    }
+}
+
+/// How far off `share` of the way is on the line through `points` (how far along, how far off), past its ends as at them.
+fn off_at(points: &[(f64, f64)], share: f64) -> f64 {
+    for pair in points.windows(2) {
+        let [(a, from), (b, to)] = [pair[0], pair[1]];
+        if share < b {
+            return if share <= a { from } else { from + (to - from) * ((share - a) / (b - a)) };
+        }
+    }
+    points.last().map_or(0.0, |&(_, off)| off)
 }
 
 /// The same of the hanging arm: a standing figure's cuff, and how far the drawn arm reaches either side of its bones.

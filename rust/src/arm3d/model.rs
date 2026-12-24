@@ -38,6 +38,8 @@ pub(crate) struct ArmModel {
     #[serde(default)]
     pub(crate) bare: Option<f64>,
     pub(crate) bare_shift: f64,
+    #[serde(default, deserialize_with = "given")]
+    pub(crate) fore_shift: Option<Vec<f64>>,
     pub(crate) rest_end: f64,
     #[serde(default)]
     pub(crate) rest_band: Option<[f64; 2]>,
@@ -70,10 +72,16 @@ impl ArmModel {
             && model.radius.len() >= 4
             && model.radius.len().is_multiple_of(2)
             && model.rest_reach.len() == model.radius.len()
+            && model.fore_shift.as_ref().is_none_or(|s| s.len() == model.radius.len() / 2 && s[0] == 0.0)
             && model.upper > 0.0
             && model.fore > 0.0;
         whole.then_some(model)
     }
+}
+
+/// A field that may be left out, but where the key is given is what it is: null is refused (format §2.6).
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 /// Fingers by their numbers, each a whole number however it is written (`isAnime25DPlayback`).
@@ -105,6 +113,9 @@ pub(crate) struct Shape {
     pub(crate) cuff: f64,
     pub(crate) bare: Option<f64>,
     pub(crate) bare_shift: f64,
+    /// How far the forearm's sleeve lies off its bone at each of `radius`'s places from the elbow to the cuff, across it
+    /// on screen as `bare_shift` is; none lies on it.
+    pub(crate) fore_shift: Option<Vec<f64>>,
     pub(crate) rest_end: f64,
     pub(crate) rest_band: Option<[f64; 2]>,
     pub(crate) rest_reach: Vec<Option<[f64; 2]>>,
@@ -158,6 +169,7 @@ impl Shape {
             cuff: m.cuff,
             bare: m.bare,
             bare_shift: m.bare_shift,
+            fore_shift: m.fore_shift,
             rest_end: m.rest_end,
             rest_band: m.rest_band,
             rest_reach: m.rest_reach,

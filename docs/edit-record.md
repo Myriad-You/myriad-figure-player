@@ -720,7 +720,7 @@ Moving a point alone would pull the arm out of shape, so the step works out agai
   and `restFore` is the length.
 - **What was measured from them.** What the drawing has beside a bone stays where it is drawn, as the bone goes from under
   it: where the sleeve ends (`cuff`; hanging `restCuff` and `cuffFrom`), the middle of the bare forearm (`bareShift`, where
-  there is `bare`), and how far the hanging arm reaches either side (`restReach`).
+  there is `bare`), how far off the bone its sleeve is (`foreShift`, where it has one: at each place as far as its middle was drawn there, none at the elbow still), and how far the hanging arm reaches either side (`restReach`).
 
 The rest stays as it is: `radius` and the other widths, which are the sleeve's own; the places told as shares of the arm
 (`shortSleeve`, `restEnd`, `restBand`), which go with the bones; the hand, whose points are where they are drawn; the outlines

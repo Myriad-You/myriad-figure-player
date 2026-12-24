@@ -28,6 +28,8 @@ export interface Anime25DDrawnArmPose {
   /** The sleeve as worn this frame. */
   cuff: number
   radius: number[]
+  /** How far that sleeve's forearm stands off its bone (`Anime25DArmModel.foreShift`); absent where it lies on it. */
+  foreShift?: number[]
   restEnd: number
   ink: number | null
   joints: { s: number[]; e: number[]; w: number[]; hand: number[][] }

@@ -1,7 +1,7 @@
 //! The modelled gesture arm, and her body's answer to it, against the TypeScript player's own runtime on the same
 //! inputs (`rust/scripts/arm3d-oracle.ts`; `fixtures/arm3d-oracle.json`).
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::math::V3;
 use super::model::{ArmModel, Bones, Shape};
@@ -98,7 +98,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             near(motion.upper(), &f["upper"], &format!("{what} upper"));
             assert_eq!(motion.resting(), f["resting"] == true, "{what} resting");
             near_pose(&lift_forearm(&shape, &pose), &f["lifted"], &format!("{what} lifted"));
-            let (from, to, r) = forearm_over(&shape.radius, &pose);
+            let (from, to, r) = forearm_over(&shape.radius, shape.fore_shift.as_deref(), &pose);
             near(from[0], &f["over"]["from"][0], &what);
             near(from[1], &f["over"]["from"][1], &what);
             near(to[0], &f["over"]["to"][0], &what);
@@ -319,7 +319,7 @@ fn a_share_or_a_step_that_is_nan_stays_nan_as_on_the_web() {
     assert!(same(&turn_wear(&[0.2, 0.8], 0, nan), &[nan, nan]));
     assert!(same(&turn_wear(&[nan, 0.8], 0, 0.1), &[nan, 0.0]));
     assert!(same(&turn_wear(&[0.2, nan], 0, 0.1), &[0.30000000000000004, nan]));
-    let wears = [Wear { radius: vec![10.0, 9.0, 8.0, 7.0], rest_end: 0.4, ink: 0.2 }, Wear { radius: vec![12.0, 11.0, 9.0, 8.0], rest_end: 0.5, ink: 0.4 }];
+    let wears = [Wear { radius: vec![10.0, 9.0, 8.0, 7.0], rest_end: 0.4, fore_shift: None, ink: 0.2 }, Wear { radius: vec![12.0, 11.0, 9.0, 8.0], rest_end: 0.5, fore_shift: None, ink: 0.4 }];
     // A share that is NaN leaves the sum NaN: the shown gesture's own.
     let w = mixed_wear(&wears, &[nan, 0.5], 0, 1, 0.0);
     assert!(same(&w.radius, &wears[0].radius) && w.rest_end == 0.4 && w.ink == 0.2, "{w:?}");
@@ -371,7 +371,7 @@ fn one_look_wears_and_swings_are_the_webs() {
             near(*s, &oracle["turnWear"][k][i], "turn wear");
         }
     }
-    let wears = [Wear { radius: vec![10.0, 9.0, 8.0, 7.0], rest_end: 0.4, ink: 0.2 }, Wear { radius: vec![12.0, 11.0, 9.0, 8.0], rest_end: 0.5, ink: 0.4 }, Wear { radius: vec![8.0, 7.0], rest_end: 0.6, ink: 0.1 }];
+    let wears = [Wear { radius: vec![10.0, 9.0, 8.0, 7.0], rest_end: 0.4, fore_shift: None, ink: 0.2 }, Wear { radius: vec![12.0, 11.0, 9.0, 8.0], rest_end: 0.5, fore_shift: None, ink: 0.4 }, Wear { radius: vec![8.0, 7.0], rest_end: 0.6, fore_shift: None, ink: 0.1 }];
     for (k, (shares, of, lead, hung)) in [(vec![0.3, 0.7, 0.4], 0, 1, 0.25), (vec![0.0, 0.0, 1.0], 0, 1, 0.0), (vec![0.6, 0.4, 0.0], 1, 0, 1.0)].into_iter().enumerate() {
         let w = mixed_wear(&wears, &shares, of, lead, hung);
         let e = &oracle["mixedWear"][k];
@@ -381,6 +381,20 @@ fn one_look_wears_and_swings_are_the_webs() {
             near(*r, &e["radius"][i], "mixed radius");
         }
     }
+    let aside = [
+        Wear { fore_shift: Some(vec![0.0, -6.0]), ..wears[0].clone() },
+        wears[1].clone(),
+        Wear { radius: vec![13.0, 12.0, 9.0, 7.0], fore_shift: Some(vec![0.0, 4.0]), rest_end: 0.3, ink: 0.3 },
+    ];
+    for (k, (shares, of, lead, hung)) in [([0.3, 0.5, 0.4], 0, 1, 0.25), ([0.0, 1.0, 0.0], 1, 0, 0.6), ([0.0, 0.0, 1.0], 2, 1, 0.0), ([0.0, 0.0, 0.0], 1, 2, 0.5)].into_iter().enumerate() {
+        let w = mixed_wear(&aside, &shares, of, lead, hung);
+        let e = &oracle["mixedAside"][k];
+        near(w.rest_end, &e["restEnd"], "mixed rest end, a sleeve aside");
+        for (i, s) in w.fore_shift.expect("one of them is off its bone").iter().enumerate() {
+            near(*s, &e["foreShift"][i], "mixed aside");
+        }
+    }
+    assert!(mixed_wear(&wears, &[0.5, 0.5, 0.0], 0, 1, 0.4).fore_shift.is_none(), "none of them off its bone");
     let drawn_cases: [(Vec<f64>, usize, i64, f64); 6] =
         [(vec![0.5, 0.5, 0.0], 0, 1, 0.3), (vec![0.45, 0.55, 0.0], 1, 0, 0.0), (vec![0.1, 0.3, 0.6], 2, 0, 0.5), (vec![0.0, 1.0, 0.0], 0, -1, 1.0), (vec![1.0, 0.0, 0.0], 0, 0, 0.4), (vec![0.2, 0.2, 0.6], 1, 2, 0.0)];
     for (k, (shares, drawn, lead, hung)) in drawn_cases.into_iter().enumerate() {
@@ -466,11 +480,48 @@ fn how_far_an_arm_is_from_its_drawing_is_as_on_the_web() {
     }
 }
 
+/// How far off its bone the oracle's shifted sleeves lie.
+const SHIFT: [f64; 12] = [0.0, -4.0, -13.0, -20.0, -22.0, -24.0, -25.0, -26.0, -28.0, -29.0, -30.0, -14.0];
+
+#[test]
+fn a_sleeve_off_its_bone_is_touched_where_it_lies() {
+    use super::touch::{Part, touched};
+    let oracle = oracle();
+    for (m, name) in ["bust", "shifted", "shiftedBare"].into_iter().enumerate() {
+        let shape = Shape::of(&ArmModel::read(&oracle["meshModels"][name]).unwrap(), 100.0, 50.0);
+        let pose = Motion::new(&shape, false, 0.0, false, None, 0.0).key_pose(1, shape.rest.s);
+        for (k, rest) in [0.0, 0.4].into_iter().enumerate() {
+            let got: String = (0..27 * 23)
+                .map(|i| match touched(&shape, &pose, [220.0 + (i % 27) as f64 * 12.0, 480.0 + (i / 27) as f64 * 14.0], rest) {
+                    Some(Part::Fore) => 'f',
+                    Some(Part::Upper) => 'u',
+                    None => '-',
+                })
+                .collect();
+            assert_eq!(got, oracle["touched"][m][k].as_str().unwrap(), "{name} at {rest}");
+        }
+    }
+}
+
+#[test]
+fn a_sleeve_off_its_bone_is_read_as_the_web_checks_it() {
+    let model = &oracle()["meshModels"]["shifted"];
+    let with = |shift: Value| {
+        let mut m = model.clone();
+        m["foreShift"] = shift;
+        ArmModel::read(&m).is_some()
+    };
+    assert!(with(json!(SHIFT)));
+    for bad in [json!(null), json!([]), json!(SHIFT[..11]), json!(SHIFT.map(|s| s + 1.0)), json!(SHIFT.map(|s| s.to_string())), json!(3)] {
+        assert!(!with(bad.clone()), "{bad}");
+    }
+}
+
 #[test]
 fn every_kind_of_arm_is_meshed_as_on_the_web() {
     use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};
     let oracle = oracle();
-    for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
+    for name in ["bust", "figure", "short", "worn", "bare", "lined", "shifted", "shiftedBare", "shiftedFigure", "palmed"] {
         let model = ArmModel::read(&oracle["meshModels"][name]).unwrap_or_else(|| panic!("{name} reads"));
         let mut shape = Shape::of(&model, 100.0, 50.0);
         shape.worn = name == "worn";
@@ -773,7 +824,7 @@ fn a_hand_of_no_size_is_made_without_failing() {
 #[test]
 fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     use super::mesh::hand_mesh;
-    use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_sides, ink, project, ring_fill, spread_fill, upper_arm_alone, wrist_tone};
+    use super::prepare::{PortraitOn, Rect, bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_sides, ground_clip, ink, project, ring_fill, split, spread_fill, upper_arm_alone, wrist_tone};
     let oracle = oracle();
     let ring = unhex(&oracle["ringIn"]);
     let mut filled = ring.clone();
@@ -801,8 +852,11 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     let mut small = model(&oracle, "bust");
     small.raised = super::model::Joints { shoulder: [30.0, 10.0, 0.0], elbow: [20.0, 40.0, 10.0], wrist: [35.0, 70.0, 20.0] };
     small.radius = small.radius.iter().map(|r| r / 6.0).collect();
-    for (name, still) in [("upper", false), ("upperStill", true)] {
-        let u = upper_arm_alone(&gesture, &portrait, &front, aw, ah, &small, 1.3, &arm, still);
+    let mut off = small.clone();
+    off.raised.wrist[2] = 48.0;
+    off.fore_shift = Some(SHIFT.iter().map(|s| s / 6.0).collect());
+    for (name, still, small) in [("upper", false, &small), ("upperStill", true, &small), ("upperAside", false, &off), ("upperAsideStill", true, &off)] {
+        let u = upper_arm_alone(&gesture, &portrait, &front, aw, ah, small, 1.3, &arm, still);
         let e = &oracle[name];
         same_pixels(&u.over, &e["over"], &format!("{name} over"));
         same_pixels(&u.beside, &e["beside"], &format!("{name} beside"));
@@ -813,6 +867,28 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
             }
             _ => assert!(e["fore"].is_null() && e["foreFront"].is_null()),
         }
+    }
+    let ground = [vec![[0.0, 0.0], [aw as f64, 0.0], [aw as f64, ah as f64], [0.0, ah as f64]]];
+    let on = |at: [f64; 3]| [at[0], at[1]];
+    for (k, model) in [&small, &off].into_iter().enumerate() {
+        let joints = &model.raised;
+        let clear = |rect: Rect| vec![0u8; (rect.w * rect.h) as usize * 4];
+        let (cut, _) = ground_clip(&ground, on(joints.shoulder), on(joints.elbow), on(joints.wrist), 40.0, 6.0, &clear, false, Some(model)).unwrap();
+        same_pixels(&cut, &oracle["groundAside"][k], &format!("cut away {k}"));
+    }
+    for (k, name) in ["shifted", "shiftedFigure"].into_iter().enumerate() {
+        let shape = Shape::of(&ArmModel::read(&oracle["meshModels"][name]).unwrap(), 100.0, 50.0);
+        let raised = Motion::new(&shape, false, 1.0, false, None, 1.0).key_pose(1, shape.rest.s);
+        let ((from, to, r), e) = (forearm_over(&shape.radius, shape.fore_shift.as_deref(), &raised), &oracle["overAside"][k]);
+        for (got, wanted) in [(from[0], &e["from"][0]), (from[1], &e["from"][1]), (to[0], &e["to"][0]), (to[1], &e["to"][1]), (r, &e["r"])] {
+            near(got, wanted, &format!("{name} over"));
+        }
+    }
+    let none = vec![0u8; portrait.len()];
+    for (k, model) in [&small, &off].into_iter().enumerate() {
+        let model = ArmModel { hand: model.hand.iter().map(|[x, y]| [x / 6.0, y / 6.0]).collect(), ..model.clone() };
+        let made = split(&gesture, aw, ah, &model, 1.3, &PortraitOn { whole: &portrait, arm: &none, near: &front }, false);
+        same_pixels(&made.arm, &oracle["split"][k], &format!("split {k}"));
     }
     let mut disk = vec![0u8; 200 * 200 * 4];
     for y in 0..200 {

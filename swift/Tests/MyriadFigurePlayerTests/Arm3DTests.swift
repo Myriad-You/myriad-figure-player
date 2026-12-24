@@ -79,7 +79,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
             near(motion.upper, f["upper"], "\(what) upper")
             #expect(motion.resting == (f["resting"] == .bool(true)), "\(what) resting")
             nearPose(Arm3D.liftForearm(shape, pose), f["lifted"], "\(what) lifted")
-            let over = Arm3D.forearmOver(shape.radius, pose)
+            let over = Arm3D.forearmOver(shape.radius, shape.foreShift, pose)
             near(over.from.x, f["over"]["from"][0], what)
             near(over.from.y, f["over"]["from"][1], what)
             near(over.to.x, f["over"]["to"][0], what)
@@ -310,8 +310,8 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         #expect(got.count == oracle["turnWear"][k].array.count, "turn wear \(k)")
         for (i, s) in got.enumerated() { near(s, oracle["turnWear"][k][i], "turn wear") }
     }
-    let wears = [Arm3D.Wear(radius: [10, 9, 8, 7], restEnd: 0.4, ink: 0.2), Arm3D.Wear(radius: [12, 11, 9, 8], restEnd: 0.5, ink: 0.4),
-                 Arm3D.Wear(radius: [8, 7], restEnd: 0.6, ink: 0.1)]
+    let wears = [Arm3D.Wear(radius: [10, 9, 8, 7], foreShift: nil, restEnd: 0.4, ink: 0.2), Arm3D.Wear(radius: [12, 11, 9, 8], foreShift: nil, restEnd: 0.5, ink: 0.4),
+                 Arm3D.Wear(radius: [8, 7], foreShift: nil, restEnd: 0.6, ink: 0.1)]
     let mixes: [([Double], Int, Int, Double)] = [([0.3, 0.7, 0.4], 0, 1, 0.25), ([0, 0, 1], 0, 1, 0), ([0.6, 0.4, 0], 1, 0, 1)]
     for (k, (shares, of, lead, hung)) in mixes.enumerated() {
         let w = Arm3D.mixedWear(wears, shares: shares, of: of, lead: lead, hung: hung)
@@ -321,6 +321,18 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         #expect(w.radius.count == e["radius"].array.count, "mixed radius \(k)")
         for (i, r) in w.radius.enumerated() { near(r, e["radius"][i], "mixed radius") }
     }
+    var aside = wears
+    aside[0].foreShift = [0, -6]
+    aside[2] = Arm3D.Wear(radius: [13, 12, 9, 7], foreShift: [0, 4], restEnd: 0.3, ink: 0.3)
+    let asideMixes: [([Double], Int, Int, Double)] = [([0.3, 0.5, 0.4], 0, 1, 0.25), ([0, 1, 0], 1, 0, 0.6), ([0, 0, 1], 2, 1, 0), ([0, 0, 0], 1, 2, 0.5)]
+    for (k, (shares, of, lead, hung)) in asideMixes.enumerated() {
+        let w = Arm3D.mixedWear(aside, shares: shares, of: of, lead: lead, hung: hung)
+        let e = oracle["mixedAside"][k]
+        near(w.restEnd, e["restEnd"], "mixed rest end, a sleeve aside")
+        let shift = try #require(w.foreShift, "one of them is off its bone")
+        for (i, s) in shift.enumerated() { near(s, e["foreShift"][i], "mixed aside") }
+    }
+    #expect(Arm3D.mixedWear(wears, shares: [0.5, 0.5, 0], of: 0, lead: 1, hung: 0.4).foreShift == nil, "none of them off its bone")
     let drawnCases: [([Double], Int, Int, Double)] = [([0.5, 0.5, 0], 0, 1, 0.3), ([0.45, 0.55, 0], 1, 0, 0), ([0.1, 0.3, 0.6], 2, 0, 0.5),
                                                       ([0, 1, 0], 0, -1, 1), ([1, 0, 0], 0, 0, 0.4), ([0.2, 0.2, 0.6], 1, 2, 0)]
     for (k, (shares, drawn, lead, hung)) in drawnCases.enumerated() {
@@ -752,8 +764,48 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     }
 }
 
+/// How far off its bone the reference's shifted sleeves lie.
+private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -29, -30, -14]
+
+@Test func aSleeveOffItsBoneIsTouchedWhereItLies() throws {
+    for (m, name) in ["bust", "shifted", "shiftedBare"].enumerated() {
+        let shape = Arm3D.Shape.of(try #require(Arm3D.ArmModel.read(oracle["meshModels"][name])), x: 100, y: 50)
+        let pose = Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0).keyPose(1, shape.rest.s)
+        for (k, rest) in [0.0, 0.4].enumerated() {
+            let got = (0..<(27 * 23)).map { i -> String in
+                let at = Arm3D.P2(220 + Double(i % 27) * 12, 480 + Double(i / 27) * 14)
+                switch Arm3D.touched(shape, pose, at: at, rest: rest) {
+                case .fore: return "f"
+                case .upper: return "u"
+                case nil: return "-"
+                }
+            }
+            #expect(got.joined() == oracle["touched"][m][k].string, "\(name) at \(rest)")
+        }
+    }
+}
+
+@Test func aSleeveOffItsBoneIsReadAsTheReferenceChecksIt() throws {
+    func reads(_ shift: JSONValue) -> Bool {
+        var fields = oracle["meshModels"]["shifted"].object
+        fields["foreShift"] = shift
+        return Arm3D.ArmModel.read(.object(fields)) != nil
+    }
+    func list(_ of: [Double]) -> JSONValue { .array(of.map { .number($0) }) }
+    #expect(reads(list(sleeveShift)))
+    let bad: [JSONValue] = [.null, .array([]), list(Array(sleeveShift.dropLast())), list(sleeveShift.map { $0 + 1 }), .array(sleeveShift.map { .string("\($0)") }), .number(3)]
+    for shift in bad { #expect(!reads(shift), "\(shift)") }
+    // Of no widths, or one, half as many are none.
+    for widths in [[], [20.0]] {
+        var fields = oracle["meshModels"]["shifted"].object
+        fields["radius"] = list(widths)
+        fields["foreShift"] = list([])
+        #expect(Arm3D.ArmModel.read(.object(fields)) == nil)
+    }
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
-    for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
+    for name in ["bust", "figure", "short", "worn", "bare", "lined", "shifted", "shiftedBare", "shiftedFigure", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
         var shape = Arm3D.Shape.of(model, x: 100, y: 50)
         shape.worn = name == "worn"
@@ -877,7 +929,10 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
     var small = try model("bust")
     small.raised = Arm3D.Joints(shoulder: V3(30, 10, 0), elbow: V3(20, 40, 10), wrist: V3(35, 70, 20))
     small.radius = small.radius.map { $0 / 6 }
-    for (name, still) in [("upper", false), ("upperStill", true)] {
+    var off = small
+    off.raised.wrist.z = 48
+    off.foreShift = sleeveShift.map { $0 / 6 }
+    for (name, still, small) in [("upper", false, small), ("upperStill", true, small), ("upperAside", false, off), ("upperAsideStill", true, off)] {
         let u = Arm3D.upperArmAlone(gesture, portrait, front, aw, ah, small, 1.3, arm, still: still)
         let e = oracle[name]
         samePixels(u.over, e["over"], "\(name) over")
@@ -888,6 +943,28 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
         } else {
             #expect(u.fore == nil && u.foreFront == nil && e["fore"] == .null && e["foreFront"] == .null, "\(name) fore")
         }
+    }
+    let ground = [[Arm3D.P2(0, 0), Arm3D.P2(60, 0), Arm3D.P2(60, 80), Arm3D.P2(0, 80)]]
+    let nothing = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
+    let s = Arm3D.P2(30, 10), elbow = Arm3D.P2(20, 40), wrist = Arm3D.P2(35, 70)
+    for (k, of) in [small, off].enumerated() {
+        let cut = try #require(Arm3D.groundClip(ground, s: s, e: elbow, w: wrist, reach: 40, foreReach: 6, portraitOn: nothing, past: false, sleeve: of))
+        samePixels(cut.pixels, oracle["groundAside"][k], "cut away \(k)")
+    }
+    for (k, name) in ["shifted", "shiftedFigure"].enumerated() {
+        let shape = Arm3D.Shape.of(try #require(Arm3D.ArmModel.read(oracle["meshModels"][name])), x: 100, y: 50)
+        let raised = Arm3D.Motion(shape, wave: false, out: 1, keepHand: false, hang: nil, away: 1).keyPose(1, shape.rest.s)
+        let over = Arm3D.forearmOver(shape.radius, shape.foreShift, raised), e = oracle["overAside"][k]
+        near(over.from.x, e["from"][0], "\(name) over"); near(over.from.y, e["from"][1], "\(name) over")
+        near(over.to.x, e["to"][0], "\(name) over"); near(over.to.y, e["to"][1], "\(name) over")
+        near(over.r, e["r"], "\(name) over")
+    }
+    let none = [UInt8](repeating: 0, count: portrait.count)
+    for (k, of) in [small, off].enumerated() {
+        var model = of
+        model.hand = model.hand.map { Arm3D.P2($0.x / 6, $0.y / 6) }
+        let made = Arm3D.split(gesture, aw, ah, model, 1.3, Arm3D.PortraitOn(whole: portrait, arm: none, near: front), portraitOnly: false)
+        samePixels(made.arm, oracle["split"][k], "split \(k)")
     }
     var disk = [UInt8](repeating: 0, count: 200 * 200 * 4)
     for y in 0..<200 {

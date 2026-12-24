@@ -2,7 +2,7 @@
 //! about them, as seen. (Where it is drawn exactly is known only to the GPU; a finger on a screen asks for no more.)
 
 use super::math::V3;
-use super::mesh::WRIST;
+use super::mesh::{WRIST, sleeve_aside};
 use super::model::Shape;
 use super::motion::Pose;
 
@@ -48,7 +48,7 @@ pub(crate) fn touched_at(draws: &[super::arms::Draw], p: [f64; 2], opacities: &m
             }
             continue;
         }
-        let part = in_picture(&frame.foot, frame.sides, p).then(|| touched(&draw.bound.shape, &frame.pose, p)).flatten();
+        let part = in_picture(&frame.foot, frame.sides, p).then(|| touched(&draw.bound.shape, &frame.pose, p, frame.hanging)).flatten();
         let [upper, lower] = &*draw.carried;
         let front = if part == Some(Part::Upper) { draw.front.to_vec() } else { Vec::new() };
         let upper = if part == Some(Part::Fore) && super::carry::folded(&frame.pose) { Vec::new() } else { upper.clone() };
@@ -64,8 +64,8 @@ fn to_line([x, y]: [f64; 2], a: V3, b: V3) -> (f64, f64) {
     ((x - a[0] - ux * along).hypot(y - a[1] - uy * along), along)
 }
 
-/// `arm3DTouched`: what of the arm of `shape` at `pose` is at `p` of the canvas; none for none.
-pub(crate) fn touched(shape: &Shape, Pose { s, e, w, hand }: &Pose, p: [f64; 2]) -> Option<Part> {
+/// `arm3DTouched`: what of the arm of `shape` at `pose` (`rest`, how much of it hangs) is at `p` of the canvas; none for none.
+pub(crate) fn touched(shape: &Shape, Pose { s, e, w, hand }: &Pose, p: [f64; 2], rest: f64) -> Option<Part> {
     let radius = &shape.radius;
     let last = radius.len() - 1;
     // The sleeve's radius at `v` (the shoulder 0, the elbow 0.5, its end 1).
@@ -78,8 +78,13 @@ pub(crate) fn touched(shape: &Shape, Pose { s, e, w, hand }: &Pose, p: [f64; 2])
         let d = [0, 1, 2].map(|k| hand[9][k] - hand[0][k]);
         d[0].hypot(d[1]).hypot(d[2])
     };
-    let (from, on) = to_line(p, *e, *w);
-    if from <= if on <= shape.cuff { sleeve(0.5 + 0.5 * on / shape.cuff.max(1e-6)) } else { (palm * WRIST).min(radius[last]) } {
+    let (mut from, on) = to_line(p, *e, *w);
+    let down = 0.5 + 0.5 * on / shape.cuff.max(1e-6);
+    if shape.fore_shift.is_some() && on <= shape.cuff {
+        let aside = sleeve_aside(shape, *e, *w, down, rest);
+        from = to_line([p[0] - aside[0], p[1] - aside[1]], *e, *w).0;
+    }
+    if from <= if on <= shape.cuff { sleeve(down) } else { (palm * WRIST).min(radius[last]) } {
         return Some(Part::Fore);
     }
     if FINGERS.iter().any(|chain| chain.windows(2).any(|k| to_line(p, hand[k[0]], hand[k[1]]).0 <= palm * FINGER)) {
