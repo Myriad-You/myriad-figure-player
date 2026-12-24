@@ -72,6 +72,7 @@ impl ArmModel {
             && model.radius.len() >= 4
             && model.radius.len().is_multiple_of(2)
             && model.rest_reach.len() == model.radius.len()
+            && model.drawn_radius.as_ref().is_none_or(|r| r.len() == model.radius.len())
             && model.fore_shift.as_ref().is_none_or(|s| s.len() == model.radius.len() / 2 && s[0] == 0.0)
             && model.upper > 0.0
             && model.fore > 0.0;

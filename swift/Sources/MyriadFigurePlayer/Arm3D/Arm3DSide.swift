@@ -952,7 +952,7 @@ extension Arm3D {
             // Coming in or going, her drawn arm stays whole under it.
             if !own { return }
             if oneLook, let led {
-                for (i, g) in gestures.enumerated() { set(g.layer, i == led ? 1 : 0) }
+                for (i, g) in gestures.enumerated() { set(g.layer, i == led ? kept : 0) }
             } else if let left = leaving?.gesture {
                 let over = gestures[now].order > gestures[left].order
                 let share = switched()

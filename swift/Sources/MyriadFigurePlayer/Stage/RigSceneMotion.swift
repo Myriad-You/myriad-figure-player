@@ -287,9 +287,9 @@ public struct RigSceneMotion: Sendable {
         modelled.applyOpacity(time: visible.time,&opacities)
         gestures.applyOpacity(time: visible.time,&opacities,free: modelled.leaves)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
-        // Worked out this frame (`worked`, deformLayers): shown, or followed by a modelled arm (its shoulder, the
-        // picture's foot and cut sides) whether shown or not. Required: those and what they are held on.
-        let worked = visibleIDs.union(modelled.followed)
+        // Worked out this frame (`worked`, deformLayers): shown, or others cut to its drawing whatever its own opacity
+        // (clipMasks.ts), or followed by a modelled arm (its shoulder, the picture's foot and cut sides), shown or not. Required: those and what they are held on.
+        let worked = visibleIDs.union(modelled.followed).union(geometry.cutsOthers)
         let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
         var dirty = Set<Int>(), evaluated = Set<Int>()
@@ -394,7 +394,7 @@ public struct RigSceneMotion: Sendable {
         defer { bindings.layers[i] = layer }
         // A rigid layer's carry, hidden or not (deformLayers): what follows it (a modelled arm's cut at the picture's
         // edge, the gesture's drawing laid under the arm) reads where it is drawn this frame. (A hidden layer's own
-        // vertices stay as last drawn, unless a modelled arm follows them: `worked`.)
+        // vertices stay as last drawn, unless a modelled arm follows them or others are cut to it: `worked`.)
         if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
             transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,pitch: layer.local.secondary.input.figurePitch,driver: e)
             // What rides it reads that carry through its mesh, whose transform is the layer's own (layerAttachment.ts).

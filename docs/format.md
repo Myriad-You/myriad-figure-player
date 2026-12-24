@@ -1868,8 +1868,11 @@ versions.
 
 **Layer pose**: `transform` (f32, 9 values, a 3×3 matrix in column order), `opacity` (number), `multiply` (f32 of 3, or
 `null`), `behindFace` (number), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move;
-a modelled gesture arm's layer may have `null`, as every pose written up to 0.5.1 does, and is then drawn as it rests. A
-player of 0.5.1 or before refuses a bust's pose that has them).
+a gesture arm's layer on a side with a modelled arm may have `null`, as a pose written up to 0.5.1 does, and is then
+drawn as it rests. A player of 0.5.1 or before refuses a pose that has them there: a bust's, and a standing figure's with
+a gesture drawn flat on the same side). A layer has as many vertices as the player that wrote it meshes it with, and a
+pose of another number is refused. After 0.5.1 a standing figure's back hair keyed for the turn and the nod is meshed
+finer, and what is worn finer where its package gives it `chains`: poses of either are not read across the two.
 
 **Arm pose**: `side` (`"L"` or `"R"`), `now` and `leaving` (drawn arm or `null`), `cloths` (array, each `null` or
 `{nodes: f32, under: u16, front: u16}`).

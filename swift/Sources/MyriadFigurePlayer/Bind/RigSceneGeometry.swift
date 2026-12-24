@@ -18,6 +18,8 @@ public struct RigSceneGeometry: Sendable {
     public let artwork: RigPreparedArtwork, layers: [Layer], collar: Collar?, crowns: [Int:Crown]
     public let armsLinked, handTouchesHead: Bool, linkedArmAnchorX: Double?
     public let headSilhouette: RigHeadTurn.Silhouette?, turnFeatures: [Int:RigHeadTurn.Feature]
+    /// The layers the package's clips cut others to: their vertices are worked out every frame, shown or not.
+    let cutsOthers: Set<Int>
     public init(artwork: RigPreparedArtwork) throws {
         let document = artwork.document, sources = document.layers, entries = artwork.plan.renderSources, images = artwork.images, anchors = document.anchors
         func bounds(_ l: RigPlaybackDocument.Layer) -> RigLayerBounds { .init(x: l.x,y: l.y,w: l.w,h: l.h,side: l.side) }
@@ -101,6 +103,8 @@ public struct RigSceneGeometry: Sendable {
         }
         guard artwork.neckLayout.drawOrder.count == compiled.count, artwork.neckLayout.drawOrder.allSatisfy({ compiled[$0] != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneDrawOrderMesh", defaultValue: "场景绘制顺序与编译网格不一致")) }
         self.artwork = artwork; layers = artwork.neckLayout.drawOrder.map { compiled[$0]! }; self.collar = collar; self.crowns = crowns
+        let clips = document.drawing?.bound(to: layers.map { ($0.id, $0.entry.source.packageName) }).clips ?? []
+        cutsOthers = clips.reduce(into: []) { $0.formUnion($1.inside ?? []); $0.formUnion($1.outside) }
     }
 }
 extension RigPreviewAsset {
