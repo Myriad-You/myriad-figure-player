@@ -628,11 +628,11 @@ fn same_pixels(a: &[u8], b: &Value, what: &str) {
 #[test]
 fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_outline_along_it() {
     use super::prepare::{Rect, ground_clip};
-    let clip = |elbow: f64| {
-        let ground = [vec![[0.0, 0.0], [20.0, 0.0], [20.0, elbow], [40.0, elbow], [40.0, 0.0], [60.0, 0.0], [60.0, 80.0], [0.0, 80.0]]];
+    let cut = |ring: Vec<[f64; 2]>| {
         let clear = |rect: Rect| vec![0u8; (rect.w * rect.h) as usize * 4];
-        ground_clip(&ground, [30.0, 20.0], [30.0, 60.0], [30.0, 20.0], 40.0, 6.0, &clear, false, None).unwrap()
+        ground_clip(&[ring], [30.0, 20.0], [30.0, 60.0], [30.0, 20.0], 40.0, 6.0, &clear, false, None).unwrap()
     };
+    let clip = |elbow: f64| cut(vec![[0.0, 0.0], [20.0, 0.0], [20.0, elbow], [40.0, elbow], [40.0, 0.0], [60.0, 0.0], [60.0, 80.0], [0.0, 80.0]]);
     let (pixels, rect) = clip(73.0);
     let at = |x: usize, y: usize| [pixels[(y * 60 + x) * 4], pixels[(y * 60 + x) * 4 + 1]];
     assert!((rect.x, rect.y, rect.w, rect.h) == (0.0, 0.0, 60.0, 80.0));
@@ -646,6 +646,11 @@ fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_ou
     for y in 60..80 {
         assert_eq!(whole[(y * 60 + 30) * 4], 0, "{y}");
     }
+    // What comes to the foot aslant keeps its slant, coming in as going out.
+    let (out, _) = cut(vec![[0.0, 0.0], [10.0, 0.0], [50.0, 80.0], [0.0, 80.0]]);
+    assert!(out[(60 * 50 + 33) * 4] > 200, "{}", out[(60 * 50 + 33) * 4]);
+    let (into, _) = cut(vec![[0.0, 0.0], [50.0, 0.0], [10.0, 80.0], [0.0, 80.0]]);
+    assert_eq!(into[(75 * 50 + 17) * 4..(75 * 50 + 17) * 4 + 2], [0, 0]);
 }
 
 #[test]

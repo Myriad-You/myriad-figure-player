@@ -180,9 +180,17 @@ export function* arm3DGroundClipSteps(
   const rect = { x: x0, y: y0, w: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[0]))) - x0), h: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[1]))) - y0) }
   // Softened and taken well inside: the held arm still sways a few pixels off where it was drawn. Where the box's foot
   // cuts it (its outline runs along there) it goes on below, so that it is not softened there.
+  // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant.)
   const foot = Math.max(...points.map((q) => q[1])) - 1
-  const cutAt = (ring: ReadonlyArray<readonly number[]>, i: number) => ring[i][1] >= foot && (ring[(i + 1) % ring.length][1] >= foot || ring[(i + ring.length - 1) % ring.length][1] >= foot)
-  const field = coverage(ground.map((ring) => ring.map(([x, y], i) => [x - rect.x, cutAt(ring, i) ? rect.h + BORDER * 3 : y - rect.y] as [number, number])), rect.w, rect.h, 1, 3)
+  const below = rect.h + BORDER * 3
+  const field = coverage(ground.map((ring) => ring.flatMap(([x, y], i): Array<[number, number]> => {
+    const at: [number, number] = [x - rect.x, y - rect.y]
+    const last = ring[(i + ring.length - 1) % ring.length][1] >= foot
+    const next = ring[(i + 1) % ring.length][1] >= foot
+    if (y < foot || !(last || next)) return [at]
+    const under: [number, number] = [at[0], below]
+    return last && next ? [under] : next ? [at, under] : [under, at]
+  })), rect.w, rect.h, 1, 3)
   const portrait = yield* portraitOn(rect)
   // Red: how far it is cut away; green: its edge. Opaque, so neither is lost to premultiplying.
   const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)

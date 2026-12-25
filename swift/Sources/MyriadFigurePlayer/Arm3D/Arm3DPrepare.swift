@@ -185,14 +185,25 @@ extension Arm3D {
         let rect = Rect(x: x0, y: y0, w: fmax(x1 - x0, 1), h: fmax(y1 - y0, 1))
         let rw = asIndex(rect.w), rh = asIndex(rect.h)
         // Where the box's foot cuts it (its outline runs along there) it goes on below, so that it is not softened there.
+        // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant.)
         let foot = points.reduce(-Double.infinity) { fmax($0, $1.y) } - 1
         let below = rect.h + Double(groundBorder * 3)
-        let moved = ground.map { ring in
-            ring.indices.map { i -> P2 in
-                let next = ring[(i + 1) % ring.count].y, last = ring[(i + ring.count - 1) % ring.count].y
-                let cutAt = ring[i].y >= foot && (next >= foot || last >= foot)
-                return P2(ring[i].x - rect.x, cutAt ? below : ring[i].y - rect.y)
+        var moved: [[P2]] = []
+        for ring in ground {
+            var out: [P2] = []
+            for (i, q) in ring.enumerated() {
+                let at = P2(q.x - rect.x, q.y - rect.y), under = P2(q.x - rect.x, below)
+                let last = ring[(i + ring.count - 1) % ring.count].y >= foot
+                let next = ring[(i + 1) % ring.count].y >= foot
+                if !(q.y >= foot) || !(last || next) {
+                    out.append(at)
+                } else if last && next {
+                    out.append(under)
+                } else {
+                    out += next ? [at, under] : [under, at]
+                }
             }
+            moved.append(out)
         }
         let field = coverage(moved, rw, rh, 1, 3)
         let portrait = portraitOn(rect)

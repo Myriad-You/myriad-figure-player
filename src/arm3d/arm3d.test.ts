@@ -753,7 +753,8 @@ test('a bust\'s held arm is cut where its gesture draws none and what is under i
 test('a held arm is cut away under an elbow drawn a few pixels off the picture\'s foot, and has no outline along that foot', () => {
   const page = installPaintPage()
   try {
-    const clip = (elbow: number) => arm3DGroundClip([[[0, 0], [20, 0], [20, elbow], [40, elbow], [40, 0], [60, 0], [60, 80], [0, 80]]], [30, 20], [30, 60], [30, 20], 40, 6, rect => new Uint8ClampedArray(rect.w * rect.h * 4))!
+    const cut = (ring: Array<[number, number]>) => arm3DGroundClip([ring], [30, 20], [30, 60], [30, 20], 40, 6, rect => new Uint8ClampedArray(rect.w * rect.h * 4))!
+    const clip = (elbow: number) => cut([[0, 0], [20, 0], [20, elbow], [40, elbow], [40, 0], [60, 0], [60, 80], [0, 80]])
     const { pixels, rect } = clip(73)
     const at = (x: number, y: number) => [...pixels.slice((y * rect.w + x) * 4, (y * rect.w + x) * 4 + 2)]
     assert.deepEqual(rect, { x: 0, y: 0, w: 60, h: 80 })
@@ -763,6 +764,11 @@ test('a held arm is cut away under an elbow drawn a few pixels off the picture\'
     // Down to the foot, the elbow has no ground under it.
     const whole = clip(80).pixels
     for (let y = 60; y < 80; y += 1) assert.equal(whole[(y * 60 + 30) * 4], 0, `${y}`)
+    // What comes to the foot aslant keeps its slant, coming in as going out.
+    const out = cut([[0, 0], [10, 0], [50, 80], [0, 80]])
+    assert.ok(out.pixels[(60 * out.rect.w + 33) * 4] > 200)
+    const into = cut([[0, 0], [50, 0], [10, 80], [0, 80]])
+    assert.deepEqual([...into.pixels.slice((75 * into.rect.w + 17) * 4, (75 * into.rect.w + 17) * 4 + 2)], [0, 0])
   } finally {
     page.restore()
   }

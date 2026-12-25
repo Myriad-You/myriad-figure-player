@@ -192,9 +192,27 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
     let rect = Rect { x: x0, y: y0, w: (max(0).ceil() - x0).max(1.0), h: (max(1).ceil() - y0).max(1.0) };
     let (rw, rh) = (rect.w as usize, rect.h as usize);
     // Where the box's foot cuts it (its outline runs along there) it goes on below, so that it is not softened there.
+    // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant.)
     let foot = max(1) - 1.0;
-    let cut_at = |ring: &[[f64; 2]], i: usize| ring[i][1] >= foot && (ring[(i + 1) % ring.len()][1] >= foot || ring[(i + ring.len() - 1) % ring.len()][1] >= foot);
-    let moved: Vec<Vec<[f64; 2]>> = ground.iter().map(|ring| (0..ring.len()).map(|i| [ring[i][0] - rect.x, if cut_at(ring, i) { rect.h + (BORDER * 3) as f64 } else { ring[i][1] - rect.y }]).collect()).collect();
+    let below = rect.h + (BORDER * 3) as f64;
+    let moved: Vec<Vec<[f64; 2]>> = ground
+        .iter()
+        .map(|ring| {
+            let mut out = Vec::with_capacity(ring.len() + 2);
+            for (i, [x, y]) in ring.iter().enumerate() {
+                let (at, under) = ([x - rect.x, y - rect.y], [x - rect.x, below]);
+                let last = ring[(i + ring.len() - 1) % ring.len()][1] >= foot;
+                let next = ring[(i + 1) % ring.len()][1] >= foot;
+                match (*y >= foot, last, next) {
+                    (true, true, true) => out.push(under),
+                    (true, false, true) => out.extend([at, under]),
+                    (true, true, false) => out.extend([under, at]),
+                    _ => out.push(at),
+                }
+            }
+            out
+        })
+        .collect();
     let field = coverage(&moved, rw, rh, 1.0, 3.0);
     let portrait = portrait_on(rect);
     let mut pixels = vec![0u8; rw * rh * 4];

@@ -1174,11 +1174,13 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
 
 /// A held arm is cut away under an elbow drawn a few pixels off the picture's foot, and has no outline along that foot.
 @Test func aHeldArmIsCutAwayUnderAnElbowAFewPixelsOffTheFootAndHasNoOutlineAlongIt() throws {
-    func clip(_ elbow: Double) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
-        let ring: [Arm3D.P2] = [Arm3D.P2(0, 0), Arm3D.P2(20, 0), Arm3D.P2(20, elbow), Arm3D.P2(40, elbow), Arm3D.P2(40, 0), Arm3D.P2(60, 0), Arm3D.P2(60, 80), Arm3D.P2(0, 80)]
+    func cutOf(_ ring: [Arm3D.P2]) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
         let clear = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
         let up = Arm3D.P2(30, 20)
         return try #require(Arm3D.groundClip([ring], s: up, e: Arm3D.P2(30, 60), w: up, reach: 40, foreReach: 6, portraitOn: clear, past: false))
+    }
+    func clip(_ elbow: Double) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
+        try cutOf([Arm3D.P2(0, 0), Arm3D.P2(20, 0), Arm3D.P2(20, elbow), Arm3D.P2(40, elbow), Arm3D.P2(40, 0), Arm3D.P2(60, 0), Arm3D.P2(60, 80), Arm3D.P2(0, 80)])
     }
     let cut = try clip(73)
     func at(_ x: Int, _ y: Int) -> [UInt8] { Array(cut.pixels[(y * 60 + x) * 4..<(y * 60 + x) * 4 + 2]) }
@@ -1189,6 +1191,11 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     // Down to the foot, the elbow has no ground under it.
     let whole = try clip(80)
     for y in 60..<80 { #expect(whole.pixels[(y * 60 + 30) * 4] == 0, "\(y)") }
+    // What comes to the foot aslant keeps its slant, coming in as going out.
+    let out = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(10, 0), Arm3D.P2(50, 80), Arm3D.P2(0, 80)])
+    #expect(out.pixels[(60 * 50 + 33) * 4] > 200)
+    let into = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(50, 0), Arm3D.P2(10, 80), Arm3D.P2(0, 80)])
+    #expect(Array(into.pixels[(75 * 50 + 17) * 4..<(75 * 50 + 17) * 4 + 2]) == [0, 0])
 }
 
 // MARK: One side's arm, and her two (4d): bound from her layers, stepped frame by frame.
