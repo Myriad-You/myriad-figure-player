@@ -3,6 +3,7 @@ import type { OwnCurve, OwnMouth, OwnSize, OwnVowel } from '../package/ownFace'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { MouthBox, MouthMorphState } from './mouthRuntime'
 import type { Line } from './ownCurve'
+import { mouthOpenMix } from './mouthRuntime'
 import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep } from './ownCurve'
 
 // A mouth opened as a drawn one is: one drawing (the figure's own "ah": the inside, the tongue, the upper teeth, the
@@ -50,7 +51,7 @@ const MANIAC_SIZE = [1.25, 1.8] as const
 const CRY_SIZE = [0.95, 1.05] as const
 /** A round mouth at its largest, of the "ah" as drawn. */
 const ROUND_OF_DRAWN = [0.62, 0.95] as const
-/** The corners reach their width by this much of the opening; the lips go on parting. */
+/** A plain open mouth's corners reach their width by this much of the opening, a shape's by `PLAIN_BY`; the lips go on parting. */
 const CORNERS_BY = 1 / 1.6
 /** The closed line goes and the open mouth comes, over these openings. */
 const CLOSED_BY = 0.35
@@ -288,14 +289,19 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
   upper.y.fill(0)
   lower.y.fill(0)
   const middle = rest.y[CURVE_STEPS / 2]!
+  const corners = Math.min(1, open / CORNERS_BY)
+  const parted = smoothstep(open / PLAIN_BY)
+  // (By her speech's own parting: a face coming over shut lips does not purse them.)
+  const shaped = Math.max(corners, smoothstep(mouthOpenMix(driver) / PLAIN_BY))
   for (const name of SHAPE_NAMES) {
     const weight = weights[name]
     if (weight <= 0) continue
     const shape = SHAPES[name]
     const [width, height] = sizes[name]
     const centre = mix(ah.centre, ee.centre, shape.ee)
-    x0 += weight * (centre - width / 2)
-    x1 += weight * (centre + width / 2)
+    const reach = name === 'wide' || name === 'round' || name === 'narrow' ? shaped : corners
+    x0 += weight * mix(rest.x0, centre - width / 2, reach)
+    x1 += weight * mix(rest.x1, centre + width / 2, reach)
     teeth += weight * mix(ah.teeth, ee.teeth, shape.ee) * height * shape.teeth
     toothed += weight * shape.teeth
     tongue += weight * mix(ah.tongue, ee.tongue, shape.ee) * height
@@ -315,10 +321,8 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
       lower.y[i]! += weight * mix(mix(stillLower, at('lower', i), up), (top + bottom) / 2 + oval, shape.oval)
     }
   }
-  const corners = Math.min(1, open / CORNERS_BY)
-  upper.x0 = lower.x0 = mix(rest.x0, x0, corners)
-  upper.x1 = lower.x1 = mix(rest.x1, x1, corners)
-  const parted = smoothstep(open / PLAIN_BY)
+  upper.x0 = lower.x0 = x0
+  upper.x1 = lower.x1 = x1
   let room = 0
   for (let i = 0; i <= CURVE_STEPS; i++) {
     const from = mix(rest.y[i]!, plain.y[i]!, parted)

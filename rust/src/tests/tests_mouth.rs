@@ -4,7 +4,9 @@
 use serde_json::Value;
 
 use crate::driver::{Driver, Key};
+use crate::face::Figure;
 use crate::frame::{FigureCore, key_named};
+use crate::mesh::Mesh;
 use crate::pose::FigurePose;
 use crate::package::Playback;
 use crate::stage::{Mouths, layers};
@@ -78,4 +80,41 @@ fn her_mouth_takes_over_from_another_where_the_typescript_players_does() {
         }
     }
     assert!(wrong.is_empty(), "{} mouths shown otherwise:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+}
+
+/// Where her mouth is and how large, however little her jaw opens and whatever shape she says (`lips`).
+#[test]
+fn her_mouth_is_where_and_as_large_as_the_typescript_players() {
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/mouth-oracle.json")).unwrap();
+    let lips = &oracle["lips"];
+    let keys: Vec<Key> = lips["numbers"].as_array().unwrap().iter().map(|n| key_named(n.as_str().unwrap()).unwrap()).collect();
+    let (mut wrong, mut compared) = (Vec::new(), 0);
+    for drawn in lips["drawn"].as_array().unwrap() {
+        let without = drawn["without"].as_array().unwrap();
+        let mut package = oracle["packages"][0].clone();
+        package["mouthProfile"]["bridges"] = lips["bridges"].clone();
+        let layers = package["layers"].as_array_mut().unwrap();
+        layers.retain(|l| !without.contains(&l["fade"]));
+        for layer in layers {
+            if let Some(at) = layer["fade"].as_str().and_then(|fade| lips["boxes"].get(fade)) {
+                for (k, name) in ["x", "y", "w", "h"].into_iter().enumerate() {
+                    layer[name] = at[k].clone();
+                }
+            }
+        }
+        let playback = Playback::read(&serde_json::to_vec(&serde_json::json!({ "anime25dPlayback": package })).unwrap()).unwrap();
+        let figure = Figure::new(&playback, &Mesh::build(&playback).unwrap());
+        for (asked, theirs) in lips["asked"].as_array().unwrap().iter().zip(drawn["lips"].as_array().unwrap()) {
+            let mut driver = Driver::default();
+            for (key, value) in keys.iter().zip(asked.as_array().unwrap()) {
+                driver[*key] = value.as_f64().unwrap();
+            }
+            let ours = figure.mouth(&driver).unwrap().numbers();
+            compared += 1;
+            if ours.iter().zip(theirs.as_array().unwrap()).any(|(a, b)| a.is_nan() || (a - b.as_f64().unwrap() as f32).abs() >= 1e-3) {
+                wrong.push(format!("without {without:?}, {asked}: {ours:?} for {theirs}"));
+            }
+        }
+    }
+    assert!(compared > 700 && wrong.is_empty(), "{} of {compared} elsewhere:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
 }

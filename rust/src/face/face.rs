@@ -619,6 +619,12 @@ pub struct MouthShape {
 }
 
 impl MouthShape {
+    /// Its middle, its size, what is open of it (the middle's y and the height), and how wide, round and narrow.
+    #[cfg(test)]
+    pub(crate) fn numbers(&self) -> [f32; 9] {
+        [self.center_x, self.center_y, self.width, self.height, self.open_center_y, self.open_height, self.wide, self.round, self.narrow]
+    }
+
     /// Takes `share` of a mouth in the box `[x, y, w, h]` (`readOwnMouth`).
     pub(crate) fn take(&mut self, [x, y, w, h]: [f64; 4], share: f32) {
         let mix = |own: &mut f32, to: f64| *own += (to as f32 - *own) * share;
@@ -635,6 +641,9 @@ impl MouthShape {
 pub(crate) fn covered(amount: f32) -> f32 {
     1.0 - smooth(amount * 2.0 - 1.0)
 }
+
+/// Parted this far, the open drawing has come in whole, as wide as the shape it speaks: shut, the lips are as drawn.
+pub(crate) const PARTED_BY: f32 = 0.08;
 
 pub fn open_mix(d: &Driver) -> f32 {
     let ease = d[Key::mouthEase] as f32;
@@ -687,16 +696,26 @@ impl Figure {
         let [o, w, r, n] = shape_shares(d);
         let maniac = smooth(d[Key::maniac] as f32);
         let regular = 1.0 - maniac;
-        let weights = [(1.0 - open_mix) * regular, open_mix * o * regular, open_mix * w * regular, open_mix * r * regular, open_mix * n * regular, maniac];
+        let down = [(1.0 - open_mix) * regular, open_mix * o * regular, open_mix * w * regular, open_mix * r * regular, open_mix * n * regular, maniac];
+        // Across, a shape is as drawn once the lips have parted, however little the jaw opens: a small "u" is as round as a
+        // large "o", not a slit as wide as shut lips. Only what no shape has claimed goes on widening with the opening.
+        let taken = open_mix.max(smooth(open_mix / PARTED_BY));
+        let shaped: f32 = [w, r, n].iter().zip(&self.mouths[OPEN + 1..MANIAC]).filter(|(_, b)| b.is_some()).map(|(share, _)| share).sum();
+        let along = [((1.0 - open_mix) * (1.0 - shaped).max(0.0) + (1.0 - taken) * shaped) * regular, open_mix * o * regular, taken * w * regular, taken * r * regular, taken * n * regular, maniac];
         let open_mix = open_mix.max(maniac);
-        let (mut total, mut cx, mut cy, mut across, mut down) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for (weight, b) in weights.into_iter().zip(&self.mouths).filter_map(|(weight, b)| Some((weight, (*b)?))).filter(|(weight, _)| *weight > 0.0) {
+        let (mut total, mut across, mut cx, mut cy, mut wide_sum, mut high_sum) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for ((down, along), b) in down.into_iter().zip(along).zip(&self.mouths).filter_map(|(weights, b)| Some((weights, (*b)?))) {
             let (x, y) = b.center();
-            total += weight;
-            cx += x * weight;
-            cy += y * weight;
-            across += b.w * weight;
-            down += b.h * weight;
+            if down > 0.0 {
+                total += down;
+                cy += y * down;
+                high_sum += b.h * down;
+            }
+            if along > 0.0 {
+                across += along;
+                cx += x * along;
+                wide_sum += b.w * along;
+            }
         }
         let (mut center_x, mut center_y, mut width, mut height, mut open_center_y, mut open_height);
         if total <= 0.0 {
@@ -705,7 +724,7 @@ impl Figure {
             (width, height) = ((at.x1 - at.x0).max(1.0), at.height().max(1.0));
             (open_center_y, open_height) = (center_y, height);
         } else {
-            (center_x, center_y, width, height) = (cx / total, cy / total, (across / total).max(1.0), (down / total).max(1.0));
+            (center_x, center_y, width, height) = (cx / across, cy / total, (wide_sum / across).max(1.0), (high_sum / total).max(1.0));
             (open_center_y, open_height) = (center_y, height);
             if let Some(close) = self.mouths[CLOSE] {
                 if open_mix > 0.0 {

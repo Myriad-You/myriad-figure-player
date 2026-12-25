@@ -119,6 +119,45 @@ test('a speaking mouth opens from a parted slit instead of popping to full heigh
   assert.ok(Math.abs(full.openCenterY - full.centerY) < 1e-9)
 })
 
+test('a shape is as wide as it is drawn from the moment the lips part, not from a wide-open jaw', () => {
+  const layer = (fade: string, x: number, w: number, h: number) => ({ fade, x, y: 564, w, h }) as Anime25DPlaybackLayer
+  const closed = layer('mouthClose', 500, 70, 24)
+  const drawn = { mouthWide: layer('mouthWide', 496, 80, 19), mouthRound: layer('mouthRound', 522, 29, 39), mouthNarrow: layer('mouthNarrow', 512, 46, 16) }
+  const sources = compileAnime25DMouthMorphSources([closed, layer('mouthOpen', 514, 42, 31), ...Object.values(drawn)])
+  const mouth = { x0: 502, y0: 566, x1: 571, y1: 587, cx: 537, cy: 578 }
+  const face = { x0: 347, y0: 225, x1: 688, y1: 646, cx: 521, cy: 416 }
+  const morph = {
+    centerX: 0, centerY: 0, width: 1, height: 1, openMix: 0, wide: 0, round: 0, narrow: 0,
+    openCenterY: 0, openHeight: 1,
+  }
+  const sample = (change: Partial<typeof IDENTITY_DRIVER>) => {
+    resolveMouthMorph(sources, { ...IDENTITY_DRIVER, ...change }, mouth, face, morph)
+    return { ...morph }
+  }
+  for (const [shape, { x, w }] of Object.entries(drawn)) {
+    assert.equal(sample({ [shape]: 1 }).width, closed.w, `${shape}: shut lips are as drawn`)
+    let last = closed.w
+    for (let step = 1; step <= 100; step++) {
+      const { width, centerX } = sample({ [shape]: 1, jaw: step / 100 })
+      // (Past the first parting it no longer goes with the jaw at all.)
+      if (step >= 18) {
+        assert.ok(Math.abs(width - w) < 0.05 && Math.abs(centerX - x - w / 2) < 0.05, `${shape} ${step}: ${width} at ${centerX}`)
+      }
+      assert.ok(w > closed.w ? width >= last - 1e-9 : width <= last + 1e-9, `${shape} ${step}: ${width} after ${last}`)
+      last = width
+    }
+    // The jaw still says how high it is.
+    assert.ok(sample({ [shape]: 1, jaw: 0.2 }).openHeight < sample({ [shape]: 1, jaw: 0.5 }).openHeight * 0.6)
+  }
+  // Half a shape is half as far from a plain mouth, which goes on widening with the opening.
+  const [plain, half, round] = [0, 0.5, 1].map(mouthRound => sample({ mouthRound, jaw: 0.25 }).width) as [number, number, number]
+  assert.ok(Math.abs(half - (plain + round) / 2) < 0.05, `${plain} ${half} ${round}`)
+  // Without a drawing of its own a shape asks nothing of the width.
+  const bare = compileAnime25DMouthMorphSources([closed, layer('mouthOpen', 514, 42, 31)])
+  resolveMouthMorph(bare, { ...IDENTITY_DRIVER, mouthRound: 1, jaw: 0.2 }, mouth, face, morph)
+  assert.equal(morph.width, closed.w)
+})
+
 test('the closed line hands over to the parting slit instead of cutting to it', () => {
   const closed = { fade: 'mouthClose' } as Anime25DPlaybackLayer
   const open = { fade: 'mouthOpen' } as Anime25DPlaybackLayer

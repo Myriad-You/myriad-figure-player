@@ -18,7 +18,7 @@ struct RigOwnMouth: Sendable {
         .init(ee: 0,oval: 0,teeth: 1,corner: 0.33,lift: 0), .init(ee: 1,oval: 0,teeth: 1,corner: 0.42,lift: 0), .init(ee: 0,oval: 0.85,teeth: 0,corner: 0.5,lift: 0),
         .init(ee: 0.7,oval: 0.2,teeth: 0,corner: 0.45,lift: 0), .init(ee: 0.45,oval: 0,teeth: 1,corner: 0,lift: 0), .init(ee: 0.35,oval: 0,teeth: 0,corner: 0.92,lift: 0.2),
     ]
-    private static let maniacShape = 4, cryShape = 5
+    private static let spokenShapes = 1...3, maniacShape = 4, cryShape = 5
     /// How square a still mouth is: its lips fall to the corners by this power of the way out from the middle.
     private static let stillSquare = 2.5
     /// The corners are up as drawn from this much of a smile.
@@ -35,7 +35,7 @@ struct RigOwnMouth: Sendable {
     private static let maniacSize = SIMD2(1.25,1.8), crySize = SIMD2(0.95,1.05)
     /// A round mouth at its largest, of the "ah" as drawn.
     private static let roundOfDrawn = SIMD2(0.62,0.95)
-    /// The corners reach their width by this much of the opening; the lips go on parting.
+    /// A plain open mouth's corners reach their width by this much of the opening, a shape's by `plainBy`; the lips go on parting.
     private static let cornersBy = 1 / 1.6
     /// The closed line goes and the open mouth comes, over these openings.
     private static let closedBy = 0.35, openFrom = 0.02, swap = 0.16
@@ -143,16 +143,18 @@ struct RigOwnMouth: Sendable {
                      talk.narrow,self.maniac,SIMD2(talk.wide.x * Self.crySize.x,talk.open.y * Self.crySize.y)]
         // The lips' lines, the shapes mixed by how much of each there is.
         var x0 = 0.0, x1 = 0.0, teeth = 0.0, toothed = 0.0, tongue = 0.0, upper = Line(x0: 0,x1: 1), lower = upper
+        let corners = min(1,open / Self.cornersBy), parted = smooth(open / Self.plainBy)
+        // (By her speech's own parting: a face coming over shut lips does not purse them.)
+        let shaped = max(corners,smooth(RigMouthRuntime.openMix(d.mouthRuntimeDriver) / Self.plainBy))
         for k in weights.indices where weights[k] > 0 {
             let shape = Self.shapes[k], weight = weights[k], width = sizes[k].x, height = sizes[k].y, centre = mix(ah.centre,ee.centre,shape.ee)
-            x0 += weight * (centre - width / 2); x1 += weight * (centre + width / 2)
+            let reach = Self.spokenShapes.contains(k) ? shaped : corners
+            x0 += weight * mix(rest.x0,centre - width / 2,reach); x1 += weight * mix(rest.x1,centre + width / 2,reach)
             teeth += weight * mix(ah.teeth,ee.teeth,shape.ee) * height * shape.teeth; toothed += weight * shape.teeth
             tongue += weight * mix(ah.tongue,ee.tongue,shape.ee) * height
             add(shape,weight: weight,height: height,up: k == Self.maniacShape ? 1 : k == Self.cryShape ? 0 : smile,to: &upper.y,&lower.y)
         }
-        let corners = min(1,open / Self.cornersBy)
-        upper.x0 = mix(rest.x0,x0,corners); upper.x1 = mix(rest.x1,x1,corners); lower.x0 = upper.x0; lower.x1 = upper.x1
-        let parted = smooth(open / Self.plainBy)
+        upper.x0 = x0; upper.x1 = x1; lower.x0 = upper.x0; lower.x1 = upper.x1
         var room = 0.0
         for i in 0...Line.steps {
             let from = mix(rest.y[i],plain.y[i],parted)

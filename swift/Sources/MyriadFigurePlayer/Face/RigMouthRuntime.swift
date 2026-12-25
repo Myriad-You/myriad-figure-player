@@ -49,25 +49,36 @@ public enum RigMouthRuntime {
             return Sample(transition: t, morph: morph, opacity: opacity)
         }
     }
+    /// Parted this far, the open drawing has come in whole, as wide as the shape it speaks: shut, the lips are as drawn.
+    static let partedBy = 0.08
     static func openMix(_ d: Driver) -> Double { RigShell.smooth((d.mouthOpen - (0.02 + d.mouthEase * 0.08)) / (0.53 + d.mouthEase * 0.17)) * (1 - RigShell.smooth(d.mouthSeal)) }
     public static func morph(sources s: Sources, driver d: Driver, fallback: RigFacialAnchor, face: RigFacialAnchor) -> RigMouthMorph {
         let openMix = openMix(d), shapeTotal = d.mouthWide + d.mouthRound + d.mouthNarrow, shapeScale = shapeTotal > 1 ? 1 / shapeTotal : 1
         let articulation = 1 - RigShell.smooth(d.mouthSeal)
         let wide = d.mouthWide * shapeScale * articulation, round = d.mouthRound * shapeScale * articulation, narrow = d.mouthNarrow * shapeScale * articulation
         let open = max(0,1 - wide - round - narrow), maniac = RigShell.smooth(d.maniac), regular = 1 - maniac
-        var m = RigMouthMorph(centerX: 0, centerY: 0, width: 0, height: 0, openMix: max(openMix,maniac), wide: wide, round: round, narrow: narrow, openCenterY: 0, openHeight: 0), total = 0.0
-        let weights = [(1 - openMix) * regular,openMix * open * regular,openMix * wide * regular,openMix * round * regular,openMix * narrow * regular,maniac]
+        var m = RigMouthMorph(centerX: 0, centerY: 0, width: 0, height: 0, openMix: max(openMix,maniac), wide: wide, round: round, narrow: narrow, openCenterY: 0, openHeight: 0), total = 0.0, across = 0.0
+        let down = [(1 - openMix) * regular,openMix * open * regular,openMix * wide * regular,openMix * round * regular,openMix * narrow * regular,maniac]
+        // Across, a shape is as drawn once the lips have parted, however little the jaw opens: a small "u" is as round as a
+        // large "o", not a slit as wide as shut lips. Only what no shape has claimed goes on widening with the opening.
+        let taken: Double = max(openMix,RigShell.smooth(openMix / partedBy)) * regular
+        let shaped: Double = (s[.mouthWide] == nil ? 0 : wide) + (s[.mouthRound] == nil ? 0 : round) + (s[.mouthNarrow] == nil ? 0 : narrow)
+        let shut: Double = (1 - openMix) * max(0,1 - shaped) * regular + (regular - taken) * shaped
+        let along: [Double] = [shut,openMix * open * regular,taken * wide,taken * round,taken * narrow,maniac]
         for (i,material) in RigMouthMaterial.allCases.enumerated() {
-            guard let layer = s[material], weights[i] > 0 else { continue }
-            let weight = weights[i]
-            m.centerX += (layer.x + layer.w / 2) * weight; m.centerY += (layer.y + layer.h / 2) * weight
-            m.width += layer.w * weight; m.height += layer.h * weight; total += weight
+            guard let layer = s[material] else { continue }
+            if down[i] > 0 {
+                m.centerY += (layer.y + layer.h / 2) * down[i]; m.height += layer.h * down[i]; total += down[i]
+            }
+            if along[i] > 0 {
+                m.centerX += (layer.x + layer.w / 2) * along[i]; m.width += layer.w * along[i]; across += along[i]
+            }
         }
         guard total > 0 else {
             m.centerX = fallback.cx; m.centerY = fallback.cy; m.width = max(1,fallback.x1 - fallback.x0); m.height = max(1,fallback.y1 - fallback.y0)
             m.openCenterY = m.centerY; m.openHeight = m.height; return m
         }
-        m.centerX /= total; m.centerY /= total; m.width = max(1,m.width / total); m.height = max(1,m.height / total)
+        m.centerX /= across; m.centerY /= total; m.width = max(1,m.width / across); m.height = max(1,m.height / total)
         if let closed = s[.mouthClose], m.openMix > 0 {
             let top = m.centerY - m.height / 2, bottom = m.centerY + m.height / 2, neutralBottom = closed.y + closed.h
             let anchored = closed.y + (top - closed.y) * (0.32 + maniac * 0.68)
@@ -148,7 +159,7 @@ public enum RigMouthRuntime {
             if continuousMouth && mouthPrevious != .mouthClose && mouthPrevious != .mouthManiac { mouthPrevious = .mouthOpen }
             mouthHandoff = handoff?.handoff ?? 1; self.continuousMouth = continuousMouth
             closedLinger = 1 - RigShell.smooth(RigMouthRuntime.openMix(d) / 0.3)
-            partingReveal = RigShell.smooth(RigMouthRuntime.openMix(d) / 0.08)
+            partingReveal = RigShell.smooth(RigMouthRuntime.openMix(d) / RigMouthRuntime.partedBy)
         }
         public func opacity(fade: String?, side: String?) -> Double {
             guard let fade, !fade.isEmpty else { return 1 }
