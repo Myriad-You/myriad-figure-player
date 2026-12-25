@@ -1367,6 +1367,85 @@ fn a_piece_taken_out_of_a_package_is_what_an_addition_takes() {
 }
 
 #[test]
+fn a_piece_taken_out_brings_the_chains_it_swings_by() {
+    let (manifest, atlas) = package();
+    let taken_with = |change: &dyn Fn(&mut Value), target: &str| {
+        let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+        change(&mut manifest["anime25dPlayback"]);
+        extract(&serde_json::to_vec(&manifest).unwrap(), &atlas, target).unwrap().unwrap()
+    };
+    let earring = "earwear:birdcage@l";
+    assert_eq!(taken_with(&|_| (), earring).chains, None, "the player's own");
+    // Two parts of the layer have some: the first is what the player swings it by, though another part comes before.
+    let given = json!([{ "joints": [[128, 124], [127.5, 128], [128, 132]] }, { "joints": [[128, 124], [130, 131]] }]);
+    let two = |playback: &mut Value| {
+        let parts = playback["partProfile"]["parts"].as_array_mut().unwrap();
+        let mut own = parts[0].clone();
+        own["stiffness"] = json!(0.2);
+        own["chains"] = given.clone();
+        let mut later = own.clone();
+        later["stiffness"] = json!(0.9);
+        later["chains"] = json!([{ "joints": [[1, 1], [2, 2]] }]);
+        parts.extend([own, later]);
+    };
+    let taken = taken_with(&two, earring);
+    let chains = vec![vec![[128.0, 124.0], [127.5, 128.0], [128.0, 132.0]], vec![[128.0, 124.0], [130.0, 131.0]]];
+    assert_eq!(taken.chains.as_ref(), Some(&chains));
+    assert_eq!(taken.motion.as_ref().unwrap().stiffness, 0.2, "it moves as the same part says");
+    // Put on another figure as they are, it gives them back.
+    let mut store = images();
+    store.insert(taken.image.clone(), taken.png.clone());
+    let steps = json!([
+        { "op": "remove", "target": "topwear:bow" },
+        { "op": "add", "target": "earwear:birdcage-b@l", "label": "b", "image": taken.image, "x": taken.x, "y": taken.y, "mount": "front-hair", "above": earring,
+          "motion": serde_json::to_value(taken.motion.as_ref().unwrap()).unwrap() },
+        { "op": "chain", "target": "earwear:birdcage-b@l", "chains": taken.chains }
+    ]);
+    let edited = apply_with_images(&manifest, &atlas, &record(steps), BASE, &store).unwrap();
+    assert_eq!(edited.outcomes, [Outcome::Done; 3]);
+    let again = extract(&edited.manifest, edited.atlas.as_deref().unwrap(), "earwear:birdcage-b@l").unwrap().unwrap();
+    assert_eq!((again.chains, again.motion), (taken.chains, taken.motion));
+    // Of several layers, the first with some: here the second drawn. A piece split out of a garment is one from version 9 on.
+    let knot = |playback: &mut Value| {
+        let layers = playback["layers"].as_array_mut().unwrap();
+        let mut knot = layers.iter().find(|layer| layer["name"] == "topwear:bow").unwrap().clone();
+        knot["name"] = json!("topwear:bow.knot");
+        knot["piece"] = json!("topwear:bow");
+        layers.push(knot);
+        let mut part = playback["partProfile"]["parts"][0].clone();
+        part["layer"] = json!("topwear:bow.knot");
+        part["chains"] = given.clone();
+        playback["partProfile"]["parts"].as_array_mut().unwrap().push(part);
+    };
+    assert_eq!(taken_with(&knot, "topwear:bow").chains.as_ref(), Some(&chains));
+    let older = |playback: &mut Value| {
+        knot(playback);
+        playback["version"] = json!(8);
+    };
+    assert_eq!(taken_with(&older, "topwear:bow.knot").chains, None);
+    // As many as the format takes, and one more of each.
+    let many = |chains: usize, joints: usize| {
+        let chain = json!({ "joints": (0..joints).map(|at| json!([128, 124 + at])).collect::<Vec<_>>() });
+        taken_with(&|playback| playback["partProfile"]["parts"][0]["chains"] = json!(vec![chain.clone(); chains]), earring).chains
+    };
+    assert_eq!(many(8, 16).map(|chains| (chains.len(), chains[7].len())), Some((8, 16)));
+    assert_eq!((many(9, 2), many(1, 17)), (None, None));
+    // Chains the player takes no notice of are none: a part drawn with other things, a layer that swings by none.
+    let shared = |playback: &mut Value| playback["partProfile"]["parts"][1]["chains"] = given.clone();
+    assert_eq!(taken_with(&shared, "neckwear").chains, None);
+    let blouse = |playback: &mut Value| {
+        playback["partProfile"]["parts"][0]["layer"] = json!("topwear");
+        playback["partProfile"]["parts"][0]["chains"] = given.clone();
+    };
+    assert_eq!(taken_with(&blouse, "topwear").chains, None);
+    // Nor are any a `chain` step would refuse: too few joints, a joint that is not a point.
+    for bad in [json!([]), json!([{ "joints": [[1, 1]] }]), json!([{ "joints": [[1, 1], [2]] }]), json!([{ "joints": [[1, 1], [2, 20000]] }]), json!("none")] {
+        let broken = |playback: &mut Value| playback["partProfile"]["parts"][0]["chains"] = bad.clone();
+        assert_eq!(taken_with(&broken, earring).chains, None, "{bad}");
+    }
+}
+
+#[test]
 fn a_piece_of_several_layers_is_drawn_together_at_their_scales() {
     // The bow as two layers: its own, and a second drawn twice its cut's size half over it, from (156, 100).
     let two = |manifest: &mut Value| {
