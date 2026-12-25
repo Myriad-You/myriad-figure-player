@@ -27,6 +27,7 @@ import type { Anime25DInspection } from '../player/playerInspection'
 import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from '../player/touchVisibility'
 import type { Anime25DPose } from '../pose/pose'
 import type { PresentedFigure } from '../pose/posePresenter'
+import type { AtlasDensity } from '../render/atlasSampling'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
 import type { DrawnFrame } from './drawnFrame'
 import type { LayerDeformationContext } from './layerFrameDeformation'
@@ -116,6 +117,8 @@ export class Anime25DStage<Measured = unknown> {
   private atlasTexture: WebGLTexture | null = null
   /** Atlas pixels per canvas unit of the live atlas: with the drawing buffer's size, how large an atlas pixel is drawn. */
   private atlasTexelsPerUnit = 1
+  /** The atlas, when it has layers packed finer than the rest of it. */
+  private finerAtlas: AtlasDensity | undefined
   private readonly sampling: AtlasSamplingProgram
   private touchAtlas: TouchAtlas | null = null
   private touchLayers: TouchPaintLayer[] = []
@@ -326,6 +329,7 @@ export class Anime25DStage<Measured = unknown> {
     this.previewed = next.previewed
     this.atlasTexture = prepared.texture
     this.atlasTexelsPerUnit = next.texelsPerUnit
+    this.finerAtlas = next.finerAtlas
     this.updateAtlasSampling()
     this.layers = compiled.layers
     this.collarClip = compiled.collarClip
@@ -1047,7 +1051,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
    */
   private updateAtlasSampling(): void {
     const { viewWidth } = this.renderFrame
-    if (!this.disposed && viewWidth > 1) this.sampling.update(this.gl.drawingBufferWidth / (viewWidth * this.atlasTexelsPerUnit))
+    if (!this.disposed && viewWidth > 1) this.sampling.update(this.gl.drawingBufferWidth / (viewWidth * this.atlasTexelsPerUnit), this.finerAtlas)
   }
 
   private draw(work?: Anime25DFrameWork): void {

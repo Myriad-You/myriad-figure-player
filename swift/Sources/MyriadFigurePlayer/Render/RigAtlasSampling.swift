@@ -18,6 +18,32 @@ public enum RigAtlasSampling {
         return lean > 1e-9 ? (2, Float(-lean)) : (0, 0)
     }
 
+    /// From how many times as fine as the rest a layer counts as finer (FINER_FROM).
+    static let finerFrom = 1.9
+    /// Drawn up to this many buffer pixels per atlas pixel of the layers at the atlas's own density, a finer layer is read
+    /// a level down (FINER_MIX_FROM).
+    public static let finerMixFrom = 1.4
+    /// From this many it is read at its full size alone; between the two, a mix of both (FINER_FULL_FROM).
+    public static let finerFullFrom = 1.95
+
+    /// Whether a layer is packed at about twice the atlas's own density or more, both ways (atlasLayerFiner).
+    public static func isFiner(width: Double, height: Double, atlasW: Double, atlasH: Double, atlas: (width: Double, height: Double), texelsPerUnit: Double) -> Bool {
+        isFiner(width: width,height: height,texels: (atlas.width * atlasW,atlas.height * atlasH),texelsPerUnit: texelsPerUnit)
+    }
+
+    /// The same of a layer whose drawing is so many texels across and down, wherever they are kept (texelsFiner).
+    static func isFiner(width: Double, height: Double, texels: (across: Double, down: Double), texelsPerUnit: Double) -> Bool {
+        let from = finerFrom * texelsPerUnit
+        return width > 0 && height > 0 && texels.across >= from * width && texels.down >= from * height
+    }
+
+    /// The level a finer layer is read at, or a mix of the two between 0 and 1; never past 1, whose reads the gutter still
+    /// covers (atlasFinerLevel).
+    public static func finerLevel(magnification m: Double) -> Float {
+        guard m > finerMixFrom else { return 1 }
+        return Float(max(log2(finerFullFrom / m) / log2(finerFullFrom / finerMixFrom), 0))
+    }
+
     /// Atlas pixels per canvas unit, from the widest drawing (the least rounded by packing); 1 for none
     /// (atlasTexelsPerUnit).
     public static func texelsPerUnit(layers: [(w: Double, atlasW: Double)], atlasWidth: Double) -> Double {

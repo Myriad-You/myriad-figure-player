@@ -18,6 +18,7 @@ import { buildAnime25DLayerBinding } from '../mesh/layerBinding'
 import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
 import { MAX_RIG_PARTS } from '../package/manifest/contract'
 import { MAX_PIECES, PIECES_VERSION } from '../package/pieces'
+import { atlasTexelsPerUnit } from '../render/atlasSampling'
 import { readLayerPixels } from '../render/webglRuntime'
 import { packageLayerOf } from './editPreview'
 
@@ -169,7 +170,7 @@ function buildAddedLayer(
   }
   const layer = buildGpuLayer(source, build)
   try {
-    layer.cutTexture = layer.ownTexture = createCutTexture(gl, image)
+    layer.cutTexture = layer.ownTexture = createCutTexture(gl, image, source, atlasTexelsPerUnit(playback.layers, context.atlas?.naturalWidth ?? 0))
     const alpha = new Uint8Array(image.width * image.height)
     for (let i = 0; i < alpha.length; i++) alpha[i] = image.pixels[i * 4 + 3]
     layer.touchAlpha = { alpha, width: image.width, height: image.height }

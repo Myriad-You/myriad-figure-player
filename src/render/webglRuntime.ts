@@ -370,6 +370,33 @@ export function patchAtlasTexture(gl: WebGL2RenderingContext, texture: WebGLText
   if (anime25DAtlasMaxMipLevel(ANIME25D_ATLAS_MIP_GUTTER_PX) > 0) gl.generateMipmap(gl.TEXTURE_2D)
 }
 
+/** The anisotropy asked of the atlas, and what it is set by; null where the browser has none. */
+function atlasAnisotropy(gl: WebGL2RenderingContext): { parameter: number; value: number } | null {
+  const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic')
+  if (!anisotropic) return null
+  const most = Number(gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT))
+  const value = Math.min(ATLAS_MAX_ANISOTROPY, Number.isFinite(most) ? most : 1)
+  return value > 1 ? { parameter: anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, value } : null
+}
+
+/**
+ * Reads the atlas as its texture is set to be read (createAtlasTexture), but never finer than level 1: for a layer packed
+ * twice as fine as the rest, whose level 1 is what the rest have for level 0.
+ */
+export function createFinerAtlasSampler(gl: WebGL2RenderingContext): WebGLSampler | null {
+  const sampler = gl.createSampler()
+  if (!sampler) return null
+  gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+  gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.samplerParameterf(sampler, gl.TEXTURE_MIN_LOD, 1)
+  gl.samplerParameterf(sampler, gl.TEXTURE_MAX_LOD, anime25DAtlasMaxLod(ANIME25D_ATLAS_MIP_GUTTER_PX))
+  const anisotropy = atlasAnisotropy(gl)
+  if (anisotropy) gl.samplerParameterf(sampler, anisotropy.parameter, anisotropy.value)
+  return sampler
+}
+
 export function createAtlasTexture(
   gl: WebGL2RenderingContext,
   atlas: AtlasSource,
@@ -394,12 +421,8 @@ export function createAtlasTexture(
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel)
       gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLod)
       // Drawn smaller and slanted, hair strands and outlines keep their line; without the extension, as before.
-      const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic')
-      if (anisotropic) {
-        const most = Number(gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT))
-        const anisotropy = Math.min(ATLAS_MAX_ANISOTROPY, Number.isFinite(most) ? most : 1)
-        if (anisotropy > 1) gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, anisotropy)
-      }
+      const anisotropy = atlasAnisotropy(gl)
+      if (anisotropy) gl.texParameterf(gl.TEXTURE_2D, anisotropy.parameter, anisotropy.value)
     } else {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     }

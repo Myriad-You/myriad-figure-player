@@ -147,7 +147,7 @@ export class Arm3DClothLayer {
       above = createIndexedDeformableMesh(gl, gpu.program, new Float32Array(count * 2), uv, grid.idx)
       piece = createTexture(gl, own, bw, bh)
       without = createTexture(gl, left, sw, sh)
-      return new Arm3DClothLayer(gl, host, over, mesh, above, count, grid.idx, sim, rest, on, { texture: piece, uv: [-bx / bw, -by / bh, sw / bw, sh / bh] }, { texture: without, uv: [0, 0, 1, 1] }, arm)
+      return new Arm3DClothLayer(gl, host, over, mesh, above, count, grid.idx, sim, rest, on, { texture: piece, uv: [-bx / bw, -by / bh, sw / bw, sh / bh], texels: [sw, sh] }, { texture: without, uv: [0, 0, 1, 1], texels: [sw, sh] }, arm)
     } catch (error) {
       if (mesh) disposeIndexedDeformableMesh(gl, mesh)
       if (above) disposeIndexedDeformableMesh(gl, above)

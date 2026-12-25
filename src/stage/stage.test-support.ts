@@ -33,6 +33,8 @@ export interface GlLedger {
   floats?: Array<[string, number]>
   /** The floats in each buffer, as last sent (bufferData, bufferSubData of a whole one), where a test reads them. */
   held?: Map<unknown, Float32Array>
+  /** The sampler bound (bindSampler), and the one each draw was made with, where a test reads them. */
+  sampler?: { bound: unknown, draws: unknown[] }
 }
 
 /** A ledger that also keeps what was ever made and what was deleted twice. */
@@ -80,7 +82,11 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
       if (args[8].byteLength < width * height * 4) throw new Error(`texImage2D: ${args[8].byteLength} bytes for ${width} × ${height}`)
       return undefined
     }
-    if (name === 'drawElements' || name === 'drawArrays') ledger.draws++
+    if (name === 'drawElements' || name === 'drawArrays') {
+      ledger.draws++
+      ledger.sampler?.draws.push(ledger.sampler.bound)
+    }
+    if (name === 'bindSampler' && ledger.sampler) ledger.sampler.bound = args[1]
     if ((name === 'bufferData' || name === 'bufferSubData') && ledger.sent !== undefined) ledger.sent++
     if (name === 'bindBuffer' && args[0] === constant('ARRAY_BUFFER')) bound = args[1]
     if (name === 'bufferData' && args[1] instanceof Float32Array) ledger.held?.set(bound, args[1].slice())

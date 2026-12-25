@@ -19,12 +19,16 @@ import { Anime25DBasicDriving } from '../src/motion/basicDriving'
 import { isRigManifest } from '../src/package/manifest/manifestValidation'
 import { layerCropRect } from '../src/render/webglRuntime'
 import { Anime25DStage } from '../src/stage/stage'
+import { finerHead } from './finerHead'
 
 interface Request {
   manifest: { anime25dPlayback: Anime25DPlaybackDocument }
   width: number
   height: number
 }
+
+/** Of one frame against another: how many pixels are apart by more than 2 of 255 and by more than 10, and the most any is. */
+type Apart = [some: number, much: number, most: number]
 
 export interface GlReport {
   renderer: string
@@ -45,6 +49,11 @@ export interface GlReport {
    * unlit figure's at the first size, scaled by the buffer's area.
    */
   whole: Record<string, number>
+  /**
+   * With the head packed twice as fine, how far the frame is from the one with it evenly packed: 1.3 times as large as
+   * the atlas (its level 1 alone), 1.5 (four fifths of it) and 2 (none).
+   */
+  finer: [down: Apart, mixed: Apart, whole: Apart]
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
   /**
@@ -90,6 +99,7 @@ function programName(fragment: string): string {
   if (fragment.includes('uniform float edge')) return 'bust fade'
   if (fragment.includes('atlas_uv(')) {
     if (fragment.includes('u_lod_bias')) return 'layers (LOD bias)'
+    if (fragment.includes('u_atlas_level')) return 'layers (Catmull-Rom, by level)'
     if (fragment.includes('texPos12')) return 'layers (Catmull-Rom)'
     return 'layers'
   }
@@ -226,7 +236,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, finer: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -314,8 +324,56 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
   }
   report.glError = gl.getError()
   stage.dispose()
+  await finer(report, manifest.anime25dPlayback, atlas, width, height)
   await arms(report)
   return report
+}
+
+/**
+ * The figure with its head packed twice as fine, the finer pixels a check that averages to what the head was
+ * (finerHead.ts): drawn a little larger than the atlas the check must not show, a little more so it must faintly, and
+ * drawn twice as large it must.
+ */
+async function finer(report: GlReport, figure: Anime25DPlaybackDocument, even: ImageData, width: number, height: number): Promise<void> {
+  const playback = structuredClone(figure)
+  const picture = finerHead(playback.layers, { width: even.width, height: even.height, rgba: even.data })
+  const url = await new Promise<string>((done) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = picture.width
+    canvas.height = picture.height
+    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(picture.rgba), picture.width, picture.height), 0, 0)
+    canvas.toBlob(blob => done(URL.createObjectURL(blob!)))
+  })
+  const frames = async (document_: Anime25DPlaybackDocument, atlas: string): Promise<Uint8Array[]> => {
+    const canvas = document.createElement('canvas')
+    const driving = new Anime25DBasicDriving(() => 0.5)
+    const stage = new Anime25DStage(canvas, document_, undefined, driving, driving.shared)
+    await stage.loadAtlas(atlas)
+    const gl = canvas.getContext('webgl2')!
+    const drawn = [1.3, 1.5, 2].map((ratio) => {
+      stage.resize(width, height, ratio)
+      const pose = (stage.tick(1 / 60), stage.getPose())
+      if (!pose || !stage.renderPose(pose)) throw new Error('no pose drawn')
+      const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      return pixels
+    })
+    report.glError ||= gl.getError()
+    stage.dispose()
+    return drawn
+  }
+  const [fine, plain] = [await frames(playback, url), await frames(figure, '/atlas.png')]
+  URL.revokeObjectURL(url)
+  report.finer = fine.map((pixels, index) => {
+    const apart: Apart = [0, 0, 0]
+    for (let i = 0; i < pixels.length; i += 4) {
+      const most = Math.max(...[0, 1, 2, 3].map(c => Math.abs(pixels[i + c]! - plain[index]![i + c]!)))
+      if (most > 2) apart[0] += 1
+      if (most > 10) apart[1] += 1
+      apart[2] = Math.max(apart[2], most)
+    }
+    return apart
+  }) as GlReport['finer']
 }
 
 /** The atlas's layers read by the player, on the page and in its worker, against canvases asked for here. */

@@ -3,6 +3,7 @@ import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '.
 import type { Anime25DOwnTexture } from '../render/renderer'
 import type { CroppedLayerPixels } from '../render/webglRuntime'
 import { runSteps } from '../bind/steps'
+import { texelsFiner } from '../render/atlasSampling'
 import { createPixelTexture } from '../render/pixelTexture'
 import { isSplitPiece } from './piecePlay'
 
@@ -747,14 +748,32 @@ export function* splitHangingPartSteps(
   return cut
 }
 
-/** A cut piece's pixels as a texture of its own, which its layer draws whole. */
-export function createCutTexture(gl: WebGL2RenderingContext, image: Readonly<CroppedLayerPixels>): Anime25DOwnTexture {
+/**
+ * The pixels of `layer`, a cut piece, as a texture of its own, which it draws whole. A piece packed finer than the rest
+ * of its atlas (`texelsPerUnit` its own density) has smaller levels too, of a picture made even with a clear row and
+ * column, so that a texel of level 1 is of the same two by two pixels all through; any other is as it always was.
+ */
+export function createCutTexture(
+  gl: WebGL2RenderingContext,
+  image: Readonly<CroppedLayerPixels>,
+  layer: Readonly<{ w: number; h: number }>,
+  texelsPerUnit: number,
+): Anime25DOwnTexture {
+  const { width, height } = image
+  const texels = [width, height] as const
+  const finer = texelsFiner(layer, texels, texelsPerUnit)
+  const [across, down] = finer ? [width + (width & 1), height + (height & 1)] : texels
   // Typed-array uploads are premultiplied here, as the atlas's patches are.
-  const pixels = new Uint8Array(image.pixels.length)
-  for (let i = 0; i < pixels.length; i += 4) {
-    const alpha = image.pixels[i + 3]
-    for (let c = 0; c < 3; c++) pixels[i + c] = Math.round((image.pixels[i + c] * alpha) / 255)
-    pixels[i + 3] = alpha
+  const pixels = new Uint8Array(across * down * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const from = (y * width + x) * 4
+      const to = (y * across + x) * 4
+      const alpha = image.pixels[from + 3]
+      for (let c = 0; c < 3; c++) pixels[to + c] = Math.round((image.pixels[from + c] * alpha) / 255)
+      pixels[to + 3] = alpha
+    }
   }
-  return { texture: createPixelTexture(gl, image.width, image.height, pixels), uv: [0, 0, 1, 1] }
+  const texture = createPixelTexture(gl, across, down, pixels, finer)
+  return finer ? { texture, uv: [0, 0, width / across, height / down], texels } : { texture, uv: [0, 0, 1, 1] }
 }

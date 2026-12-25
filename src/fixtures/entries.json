@@ -290,6 +290,7 @@
     "applyAnime25DStickerMouthShare",
     "applyBodyLift",
     "applyPoseCorrections",
+    "atlasLayerFiner",
     "bindAnime25DEyeFeature",
     "bindPoseCorrections",
     "blinkInterval",

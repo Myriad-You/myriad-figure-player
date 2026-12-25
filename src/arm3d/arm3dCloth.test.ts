@@ -1,6 +1,9 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DOwnTexture } from '../render/renderer'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { arm3DClothMesh, arm3DClothOver, arm3DClothPin, Arm3DClothSim, cutArm3DCloth } from './arm3dCloth'
+import { Arm3DClothLayer } from './arm3dClothLayer'
 
 /** The furthest any node of `sim` is from `to`. */
 function off(sim: Arm3DClothSim, to: Float32Array): number {
@@ -132,4 +135,31 @@ test('a cape that ends of itself is cut whole, its lowest corner with it; a coat
   assert.ok(coat)
   assert.equal(coat.piece[190 * 200 + 60], 1)
   assert.equal(coat.piece[280 * 200 + 60], 0)
+})
+
+test('the pictures of a cloth and of the layer without it say how fine the layer is', () => {
+  // The coat's cut at twice the canvas, read back off the atlas.
+  const coat = picture(200, 200, true)
+  const gl = new Proxy({}, {
+    get: (_, name: string) => {
+      if (/^[A-Z]/.test(name)) return name
+      if (name === 'checkFramebufferStatus') return () => 'FRAMEBUFFER_COMPLETE'
+      if (name === 'getAttribLocation') return () => 0
+      if (name.startsWith('create')) return () => ({})
+      if (name === 'readPixels') return (...args: unknown[]) => { (args[6] as Uint8Array).set(coat) }
+      return () => null
+    },
+  }) as unknown as WebGL2RenderingContext
+  const at = ([x, y]: readonly number[]): [number, number, number] => [x! / 2, y! / 2, 0]
+  const host = {
+    source: { x: 0, y: 0, w: 100, h: 100, atlas: { x: 0, y: 0, w: 1, h: 1 } },
+    rest: new Float32Array([0, 0, 100, 0, 0, 100, 100, 100]),
+    indices: new Uint16Array([0, 1, 2, 2, 1, 3]),
+  } as unknown as Anime25DGpuLayer
+  const gpu = { gl, program: {}, texture: {}, atlasWidth: 200, atlasHeight: 200 } as unknown as Parameters<typeof Arm3DClothLayer.bind>[0]
+  const arm = { s: at(S), e: at(E), w: at([E[0]!, E[1]! + 60]), upper: 15, fore: 12, side: -1 } as unknown as Parameters<typeof Arm3DClothLayer.bind>[3]
+  const cloth = Arm3DClothLayer.bind(gpu, host, [], arm)
+  assert.ok(cloth)
+  assert.deepEqual(cloth.without.texels, [200, 200])
+  assert.deepEqual((cloth as unknown as { piece: Anime25DOwnTexture }).piece.texels, [200, 200])
 })

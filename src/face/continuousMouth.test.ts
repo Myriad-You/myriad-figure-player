@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IDENTITY_DRIVER } from '../motion/driver'
 import { paintContinuousLipMouth, paintContinuousMouth } from './continuousMouth'
-import { prepareContinuousMouth } from './continuousMouthTexture'
+import { ContinuousMouthTexture, prepareContinuousMouth } from './continuousMouthTexture'
 import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from './mouthRuntime'
 
 const PALETTE = {
@@ -152,4 +152,10 @@ test('drawn live, the open mouth stands in for every speaking shape', () => {
   assert.ok(opacity('mouthOpen') > 0.99)
   assert.equal(opacity('mouthRound'), 0)
   assert.equal(opacity('mouthWide'), 0)
+})
+
+test('the painted mouth says how fine it is painted, its clear edge apart', () => {
+  const gl = new Proxy({}, { get: (_, name: string) => (/^[A-Z]/.test(name) ? name : name === 'createTexture' ? () => ({}) : () => null) }) as unknown as WebGL2RenderingContext
+  const setup = { layer: {} as Anime25DPlaybackLayer, regionWidth: 40, regionHeight: 24, roll: 0, lips: null, palette: PALETTE }
+  assert.deepEqual(new ContinuousMouthTexture(gl, setup).own.texels, [80, 48], 'a line mouth twice as fine as its place in the atlas')
 })

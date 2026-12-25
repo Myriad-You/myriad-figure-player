@@ -6,16 +6,16 @@ import { IDENTITY_DRIVER } from '../src/motion/driver'
 import { isAnime25DPlayback } from '../src/package/types'
 import { FigurePlayer } from '../src/player/player'
 import { fakeCanvas, installStagePage } from '../src/stage/stage.test-support'
-import { variant, VARIANTS } from './variants'
+import { NAMES, variant } from './variants'
 
 test('every variant is a package by the format, and none is the one before it', () => {
   const seen = new Set<string>()
-  for (const name of Object.keys(VARIANTS)) {
+  for (const name of NAMES) {
     const playback = variant(name)
     assert.ok(isAnime25DPlayback(playback), name)
     seen.add(JSON.stringify(playback))
   }
-  assert.equal(seen.size, Object.keys(VARIANTS).length)
+  assert.equal(seen.size, NAMES.length)
 })
 
 /**

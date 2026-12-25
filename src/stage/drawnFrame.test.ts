@@ -29,7 +29,7 @@ function drawn(said: Partial<DrawnFrame>): string[] {
   const parts = {
     gl,
     program: {},
-    bindings: new Proxy({ eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 } } as Record<string, unknown>, { get: (target, key: string) => (key in target ? target[key] : key === 'clipMasks' ? undefined : key) }),
+    bindings: new Proxy({ eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 } } as Record<string, unknown>, { get: (target, key: string) => (key in target ? target[key] : key === 'clipMasks' || key === 'atlasLevels' ? undefined : key) }),
     armVariants: { drawModelled: (_arms: unknown, _width: number, _height: number, redraw: (layers: unknown[]) => void) => { calls.push('arm'); redraw([hair, bow]) } },
     sticker: {},
     lighting: { surfaceFor: () => ({}), surfaceTarget: () => null, captureSurface: () => calls.push('captured'), paint: () => {} },

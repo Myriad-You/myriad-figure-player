@@ -14,6 +14,7 @@ import type { Anime25DDriving } from '../motion/driving'
 import type { Anime25DHandPose, Anime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
 import type { MeropeRigManifest } from '../package/manifest/types'
 import type { Anime25DPlayback } from '../package/types'
+import type { AtlasDensity } from '../render/atlasSampling'
 import type { AtlasPixelPatch } from '../render/webglRuntime'
 import { carriedPieces } from '../arms/armCarried'
 import { readAtlasOnPage } from '../bind/atlasReads'
@@ -24,7 +25,7 @@ import { armPatches, paintSources } from '../edit/editMarks'
 import { sampleDizzyEyeTint } from '../face/dizzyEye'
 import { deriveAnime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
 import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
-import { atlasTexelsPerUnit } from '../render/atlasSampling'
+import { atlasLayerFiner, atlasTexelsPerUnit } from '../render/atlasSampling'
 
 // An outfit swap in two halves: everything the next outfit needs is measured and made here, beside the live one
 // and touching nothing of it; the stage then takes it in a step that cannot fail. What that step asks of the package
@@ -54,6 +55,8 @@ export interface PreparedSwap<Measured = unknown> {
   tint: ReturnType<typeof sampleDizzyEyeTint>
   /** The atlas's pixels to one of the package's units. */
   texelsPerUnit: number
+  /** The atlas, when it has layers packed finer than the rest of it. */
+  finerAtlas: AtlasDensity | undefined
   /** How wide its face is, which its glints are sized by. */
   faceWidth: number
   /** What its drawn arms wear, for its modelled ones to carry. */
@@ -148,10 +151,12 @@ export function* prepareSwapSteps<Measured>(
           }) : [],
     })
     const sources = paintSources(compiled.layers)
+    const atlas = { width: image.naturalWidth, height: image.naturalHeight, texelsPerUnit: atlasTexelsPerUnit(playback.layers, image.naturalWidth) }
     return {
       prepared, state, arms, mouth, capabilities,
       tint: sampleDizzyEyeTint(prepared.linePixels),
-      texelsPerUnit: atlasTexelsPerUnit(playback.layers, image.naturalWidth),
+      texelsPerUnit: atlas.texelsPerUnit,
+      finerAtlas: playback.layers.some(layer => atlasLayerFiner(layer, atlas)) ? atlas : undefined,
       faceWidth: resolved.anchors.face.x1 - resolved.anchors.face.x0,
       carried: carriedPieces(compiled.layers),
       previewed: { sources, patches: armPatches(image, sources, compiled.atlasPatches ?? []), canvas: { ...resolved.pixelCanvas } },
