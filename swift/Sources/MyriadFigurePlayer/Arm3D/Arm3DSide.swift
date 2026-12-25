@@ -32,6 +32,9 @@ extension Arm3D {
         /// The pieces cut out of a layer she shared, each drawn from pixels of its own (`createCutTexture`, their
         /// `ownTexture`).
         var cutPieces: Set<Int> = []
+        /// The layers that swing on their own (`piecePhysics`, `earwearPhysics`): a split garment's piece, what hangs from
+        /// where it is held. The picture's foot is not followed by them (`arm3DFootOf`).
+        var swinging: Set<Int> = []
         /// The atlas as her renderer draws it, its patches on, the size of `atlas`: what a cloth is cut from
         /// (`Arm3DClothGpu`'s texture, arm3dClothLayer.ts:92). None: `atlas`.
         var drawn: AtlasPixels? = nil
@@ -726,13 +729,12 @@ extension Arm3D {
                 let r = layers[i].role
                 return r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !r.contains("hair")
             }
-            // The picture's foot: the layers' lowest points as they rest, followed.
+            // The picture's foot: the layers' lowest points as they rest, followed (`arm3DFootOf`).
             let drawnLayers = layers.indices.filter { layers[$0].role != "arm-variant-hand" }
             var footY = -Double.infinity
             for i in drawnLayers { for p in figure.rest[i] { footY = fmax(footY, Double(p.y)) } }
-            for i in drawnLayers {
-                for (v, p) in figure.rest[i].enumerated() where Double(p.y) >= footY - 0.5 { foot.append(Followed(layer: i, vertex: v)) }
-            }
+            let arms = Set(drawnLayers.filter { layers[$0].role == "handwear" || layers[$0].role == "arm-variant" })
+            foot = Arm3D.footOf(figure.rest, drawnLayers, footY: footY, swinging: figure.swinging, arms: arms)
             // Its side likewise where the picture's edge cuts the hanging arm; a standing figure is never cut so.
             sides = [[], []]
             if first.restFore == nil {
@@ -1292,6 +1294,38 @@ extension Arm3D {
         let hand = g.bound.shape.hand
         let size = Swift.max(1e-6, hypot(hand[9].x - hand[0].x, hand[9].y - hand[0].y))
         return 1 - smoothstep(0.5 * size, 1.5 * size, hypot3(at.x - w.x, at.y - w.y, at.z - w.z))
+    }
+
+    /// `arm3DFootOf`: the vertices the picture's foot is followed by, of the `shown` layers resting on it (`footY`): all of
+    /// them, unless a piece that swings on its own does (`swinging`: a split cardigan's front, a pendant whose box comes
+    /// down to it). Its hem goes up and down past the picture's edge as it swings, and the modelled arm, cut along the
+    /// foot, would lose its cuff or hang below. Then they are her body's there, and beyond it the outermost of her drawn
+    /// `arms`, one a side: the foot goes aslant from the one to the other, which her leaning puts at heights of their own.
+    /// With nothing else of her body there, they are the foot still.
+    static func footOf(_ rest: [[SIMD2<Float>]], _ shown: [Int], footY: Double, swinging: Set<Int>, arms: Set<Int>) -> [Followed] {
+        var all: [Followed] = []
+        for i in shown {
+            for (v, p) in rest[i].enumerated() where Double(p.y) >= footY - 0.5 { all.append(Followed(layer: i, vertex: v)) }
+        }
+        func x(_ f: Followed) -> Float { rest[f.layer][f.vertex].x }
+        var body: [Followed] = [], arm: [Followed] = []
+        for f in all where !swinging.contains(f.layer) {
+            if arms.contains(f.layer) { arm.append(f) } else { body.append(f) }
+        }
+        if body.isEmpty || body.count + arm.count == all.count { return all }
+        var left = Float.infinity, right = -Float.infinity
+        for f in body {
+            left = min(left, x(f))
+            right = max(right, x(f))
+        }
+        var outLeft: Followed?, outRight: Followed?
+        for f in arm {
+            if x(f) < (outLeft.map(x) ?? left) { outLeft = f }
+            if x(f) > (outRight.map(x) ?? right) { outRight = f }
+        }
+        if let outLeft { body.append(outLeft) }
+        if let outRight { body.append(outRight) }
+        return body
     }
 
     /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

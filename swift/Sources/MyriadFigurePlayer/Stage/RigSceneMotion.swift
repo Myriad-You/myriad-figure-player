@@ -133,9 +133,10 @@ public struct RigSceneMotion: Sendable {
     public init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
         // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
         // from it as her renderer uploads it (read only when one does). Bound out here, before the rest of her: binding them
-        // goes deepest of all that makes her, and a debug build holds all of the other `init`'s temporaries while in it.
+        // goes deepest of all that makes her, and a debug build holds all of the other `init`'s temporaries while in it. Its
+        // picture's foot is not followed by what swings on its own (`arm3DFootOf`).
         let atlas = bindings.geometry.artwork.atlas
-        try self.init(bindings: bindings,outfit: outfit,modelled: try Arm3D.Arms.bind(geometry: bindings.geometry,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) }))
+        try self.init(bindings: bindings,outfit: outfit,modelled: try Arm3D.Arms.bind(geometry: bindings.geometry,swinging: bindings.swingingOnTheirOwn,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) }))
     }
     private init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?, modelled: Arm3D.Arms) throws {
         self.bindings = bindings; self.outfit = outfit; self.modelled = modelled

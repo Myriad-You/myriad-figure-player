@@ -65,6 +65,8 @@ extension Arm3D {
             var indices: [UInt32]
             /// A piece cut out of a layer she shared (`RigArtworkPlan.cutPixels`).
             var cut = false
+            /// It swings on its own (`piecePhysics`, `earwearPhysics`; `RigSceneBindings.Layer.swingsOnItsOwn`).
+            var swings = false
         }
 
         /// Her sides, as a package names them.
@@ -102,6 +104,7 @@ extension Arm3D {
             let regions = layers.map { inPixels(SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h), width: atlas.width, height: atlas.height) }
             let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
                                 ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }),
+                                swinging: Set(layers.indices.filter { layers[$0].swings }),
                                 // (A `drawn` not the atlas's size is dropped: her cloths then cut from `atlas`.)
                                 drawn: drawn.flatMap { $0.width == atlas.width && $0.height == atlas.height && $0.pixels.count == atlas.pixels.count ? $0 : nil }).withoutCarried()
             for (i, code) in codes.enumerated() {
@@ -124,13 +127,15 @@ extension Arm3D {
         /// atlas as her renderer uploads it, its patches on, what her cloths are cut from (arm3dClothLayer.ts:92). Asked
         /// for only when a gesture arm carries a model. A piece cut out of a layer is read where it was drawn in its host
         /// (its own `atlas`, partSplit.ts:728), not from the texture of its own that her renderer draws it from.
-        static func bind(geometry: RigSceneGeometry, atlas: () throws -> (asRead: Data, drawn: Data)) rethrows -> Arms {
+        /// `swinging`: the layers (by id) that swing on their own (`RigSceneBindings.swingingOnTheirOwn`).
+        static func bind(geometry: RigSceneGeometry, swinging: Set<Int> = [], atlas: () throws -> (asRead: Data, drawn: Data)) rethrows -> Arms {
             let artwork = geometry.artwork
             let width = artwork.atlas.straight.width, height = artwork.atlas.straight.height
             let canvas = P2(artwork.document.pixelCanvas.width, artwork.document.pixelCanvas.height)
             let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0) })
             let layers = artwork.plan.renderSources.compactMap { byID[$0.id] }.map { g in
-                Layer(id: g.id, source: g.entry.source, rest: g.rest, indices: g.indices.map(UInt32.init), cut: artwork.plan.cutPixels[g.id] != nil)
+                Layer(id: g.id, source: g.entry.source, rest: g.rest, indices: g.indices.map(UInt32.init), cut: artwork.plan.cutPixels[g.id] != nil,
+                      swings: swinging.contains(g.id))
             }
             guard carriesModel(layers.lazy.map(\.source)) else { return bind(layers, canvas: canvas, atlas: nil) }
             let (asRead, drawn) = try atlas()

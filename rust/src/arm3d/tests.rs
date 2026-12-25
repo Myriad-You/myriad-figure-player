@@ -1216,7 +1216,7 @@ fn what_is_drawn_over_a_modelled_arm_again_is_what_the_web_draws_as_an_ordinary_
     layers.push(arm);
     let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
-    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas, |_| false);
     assert_eq!(arms.modelled(), [true, false]);
     let front: Vec<&str> = arms.fronts()[0].unwrap().iter().map(|&i| rig.playback.layers[i].name.as_str()).collect();
     let web = [
@@ -1263,6 +1263,7 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
         canvas: [300.0, 360.0],
         ordinary: Vec::new(),
         carried: Default::default(),
+        swinging: Vec::new(),
     };
     let s = figure.source(0);
     assert_eq!([s.x, s.y, s.w, s.h].map(f64::to_bits), [0.1, 0.3, 10.000000000000002, 1.0].map(f64::to_bits));
@@ -1587,7 +1588,7 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     assert!(rig.playback.atlas_read_height.unwrap() < rig.atlas.height as usize, "{:?} {}", rig.playback.atlas_read_height, rig.atlas.height);
     assert!(rig.playback.layers.iter().any(|l| crate::split::cut_index(&l.name).is_some()), "the gem is cut out");
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
-    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas, |_| false);
     assert_eq!(arms.modelled(), [true, true]);
     let baked: Vec<Value> = arms
         .named_pictures(&rig.playback.layers)
@@ -1617,7 +1618,7 @@ fn a_gestures_whole_drawn_hand_is_worn_with_what_is_missing_of_it_within_its_out
     }
     let rig = crate::package::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
-    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas, |_| false);
     let pictures = arms.named_pictures(&rig.playback.layers);
     let full = pictures.iter().find(|(name, _)| name == "L:arm-variant-wave-left/full").unwrap().1;
     assert_eq!((full.width, full.height), (40, 40));
@@ -1635,7 +1636,7 @@ fn with_bake_figure(check: impl FnOnce(&super::side::Figure, &crate::package::Ri
     let (width, height, mut came) = crate::package::Atlas::straight(&png).unwrap();
     crate::package::premultiply(&mut came);
     let n = rig.playback.layers.len();
-    let figure = super::side::Figure::of(&rig.playback, &rig.atlas, vec![&[][..]; n], vec![Vec::new(); n]);
+    let figure = super::side::Figure::of(&rig.playback, &rig.atlas, vec![&[][..]; n], vec![Vec::new(); n], vec![false; n]);
     check(&figure, &rig, &came, width as usize, height as usize);
 }
 
@@ -2113,4 +2114,28 @@ fn a_busts_plain_sleeve_goes_over_into_its_gestures_and_one_trimmed_there_does_n
     assert_eq!(band(None, false), [0.0; 3]);
     assert_eq!(band(Some([0.3, 0.62]), true), [0.3, 0.62, 2.0]);
     assert_eq!(band(Some([0.3, 0.62]), false), [0.3, 0.62, 1.0]);
+}
+
+/// `arm3DFootOf`: a bust's foot is her body's, with her arms' outermost beyond it, while a piece swinging on its own rests
+/// on it.
+#[test]
+fn a_busts_foot_is_her_bodys_with_her_arms_outermost_while_a_swinging_piece_rests_on_it() {
+    use super::side::{Followed, foot_of};
+    // A bust cut at y = 100: the cardigan's body and a sleeve either side rest on it, and so does a front panel split off
+    // the cardigan that swings as it will (`piecePhysics`), and a ribbon hanging from its knot (`earwearPhysics`).
+    let sleeve = [[0.0, 0.0], [40.0, 0.0], [0.0, 100.0], [20.0, 100.0], [40.0, 100.0]];
+    let body = [[30.0, 0.0], [120.0, 0.0], [30.0, 100.0], [120.0, 100.0]];
+    let front = [[35.0, 0.0], [70.0, 0.0], [35.0, 100.0], [70.0, 100.0]];
+    let ribbon = [[80.0, 60.0], [90.0, 60.0], [80.0, 100.0], [90.0, 100.0]];
+    let other = [[110.0, 0.0], [150.0, 0.0], [110.0, 100.0], [130.0, 100.0], [150.0, 100.0]];
+    let within = [[50.0, 0.0], [60.0, 0.0], [50.0, 100.0], [60.0, 100.0]];
+    let rest: [&[[f32; 2]]; 6] = [&sleeve, &body, &front, &ribbon, &other, &within];
+    let foot = |shown: &[usize]| foot_of(&rest, shown, 100.0, |i| i == 2 || i == 3, |i| i == 0 || i >= 4);
+    let at = |of: &[[usize; 2]]| of.iter().map(|&[layer, vertex]| Followed { layer, vertex }).collect::<Vec<_>>();
+    assert_eq!(foot(&[0, 1, 2, 3, 4]), at(&[[1, 2], [1, 3], [0, 2], [4, 4]]));
+    // None swinging on it, or no body of hers there: all that rests on it.
+    assert_eq!(foot(&[0, 1, 4]), at(&[[0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [4, 2], [4, 3], [4, 4]]));
+    assert_eq!(foot(&[0, 2]), at(&[[0, 2], [0, 3], [0, 4], [2, 2], [2, 3]]));
+    // An arm within her body's width gives it nothing.
+    assert_eq!(foot(&[5, 1, 2]), at(&[[1, 2], [1, 3]]));
 }

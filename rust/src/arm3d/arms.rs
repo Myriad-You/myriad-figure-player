@@ -65,8 +65,9 @@ pub struct Arms {
 }
 
 impl Arms {
-    /// Each side whose gesture arms carry a model that binds, `L` then `R`.
-    pub fn bind(playback: &Playback, mesh: &Mesh, atlas: &Atlas) -> Arms {
+    /// Each side whose gesture arms carry a model that binds, `L` then `R`. `swings`: whether a layer swings on its own
+    /// (`piecePhysics`, `earwearPhysics`), which the picture's foot is then not followed by (`arm3DFootOf`).
+    pub fn bind(playback: &Playback, mesh: &Mesh, atlas: &Atlas, swings: impl Fn(usize) -> bool) -> Arms {
         let rest: Vec<Vec<[f32; 2]>> = mesh.ranges.iter().map(|r| r.clone().map_or_else(Vec::new, |r| mesh.rest[r].to_vec())).collect();
         let indices: Vec<Vec<u32>> = mesh
             .spans
@@ -81,7 +82,8 @@ impl Arms {
         if !playback.modelled_arms() || atlas.levels.is_empty() {
             return Arms { sides: Vec::new(), carried: Vec::new(), touch: Vec::new(), rest, indices, worn: Default::default() };
         }
-        let figure = Figure::of(playback, atlas, rest.iter().map(Vec::as_slice).collect(), indices.clone());
+        let swinging = (0..playback.layers.len()).map(swings).collect();
+        let figure = Figure::of(playback, atlas, rest.iter().map(Vec::as_slice).collect(), indices.clone(), swinging);
         let sides: Vec<_> = [(0, "L"), (1, "R")]
             .into_iter()
             .filter_map(|(i, code)| {

@@ -17,6 +17,9 @@ import { ANIME25D_PLAYBACK_VERSIONS_READ } from '../../src/package/packageFormat
 type Put = [path: Array<string | number>, value: unknown]
 interface Case { name: string, figure: string, changes: Put[], stretches: Stretch[], every: number, near?: [number, number, number, number, number] }
 
+/** How long a case may take. */
+const CASE_MINUTES = 10
+
 const TEST = 'src/fixtures/test-figure'
 const BAKE = 'rust/fixtures/bake-figure'
 /** An aim that is not numbers, which is none. */
@@ -154,6 +157,54 @@ const CASES: Case[] = [
     near: [10, 300, 330, 1290, 23],
   },
   {
+    // Her drawn sleeves come down to the picture's foot either side of her top, and so does a front split off it, which
+    // swings off it as she turns and leans fast: her modelled arms are cut along where her top and the sleeves' far edges
+    // go, not where that hem is.
+    name: 'a hem swinging off the picture\'s foot',
+    figure: BAKE,
+    changes: [
+      [['version'], 9], [['kind'], 'myriad-figure'], [['credits'], [{ name: 'Anime2.5DRig' }]],
+      ...[[1, 100], [2, 640]].flatMap(([i, x]): Put[] => [[['layers', i!, 'x'], x], [['layers', i!, 'h'], 740]]),
+      added('topwear', { name: 'topwear:front', piece: 'topwear:front', x: 220, y: 760, w: 200, h: 540 }),
+      [['pieces'], { version: 1, pieces: [{ id: 'topwear:front', label: 'Cardigan front', kind: 'garment', source: 'ai-vision' }] }],
+      [['partProfile', 'parts'], [{ name: 'front', layer: 'topwear:front', separate: true, box: [220, 760, 420, 1300], anchor: [320, 765], bone: 'chest', motion: 'sway', material: 'cotton', stiffness: 0.2, weight: 0.3 }]],
+    ],
+    stretches: [
+      { driver: { handWaveL: 1, handWaveR: 1 }, frames: 90 },
+      { driver: { torsoTurn: 1, bodyLean: 0.8 }, frames: 6 },
+      { driver: {}, frames: 6 },
+      { driver: { torsoTurn: -1, bodyLean: -0.8 }, frames: 6 },
+      { driver: {}, frames: 6 },
+      { driver: { handWaveL: 0, handWaveR: 0 }, frames: 90 },
+    ],
+    // (No pointer on her: where on a swinging piece one is drifts further between the ports than a touch is held to.)
+    every: 4000,
+  },
+  {
+    // What hangs down to it of what is worn: a ribbon, a cord by chains it is given, and a charm cut out of its layer. None
+    // is what her modelled arms are cut along, up or hanging.
+    name: 'what is worn hanging to the picture\'s foot',
+    figure: BAKE,
+    changes: [
+      [['version'], 9], [['kind'], 'myriad-figure'], [['credits'], [{ name: 'Anime2.5DRig' }]],
+      ...[[1, 100], [2, 640]].flatMap(([i, x]): Put[] => [[['layers', i!, 'x'], x], [['layers', i!, 'h'], 740]]),
+      added('neckwear', { name: 'objects:ribbon', role: 'objects', x: 300, y: 1000, w: 60, h: 300 }),
+      added('neckwear', { name: 'objects:cord', role: 'objects', x: 540, y: 1000, w: 60, h: 300 }),
+      added('neckwear', { name: 'neckwear-low', x: 400, y: 1225, w: 100, h: 75, atlas: { x: 0.234375, y: 0.8, w: 0.15625, h: 0.046875 } }),
+      [['partProfile', 'parts'], [
+        { name: 'ribbon', layer: 'objects:ribbon', separate: true, box: [300, 1000, 360, 1300], anchor: [330, 1005], bone: 'chest', motion: 'dangle', material: 'ribbon', stiffness: 0.2, weight: 0.3 },
+        { name: 'cord', layer: 'objects:cord', separate: true, box: [540, 1000, 600, 1300], anchor: [570, 1005], bone: 'chest', motion: 'flutter', material: 'ribbon', stiffness: 0.2, weight: 0.3, chains: [{ joints: [[570, 1005], [572, 1150], [568, 1298]] }] },
+        { name: 'charm', layer: 'neckwear-low', separate: false, box: [442.5, 1255, 458.75, 1300], anchor: [450, 1240], bone: 'chest', motion: 'dangle', material: 'metal', stiffness: 0.6, weight: 0.5 },
+      ]],
+    ],
+    stretches: [
+      { driver: { handWaveL: 1, handWaveR: 1, torsoTurn: 1, bodyLean: 0.8 }, frames: 40 },
+      { driver: { torsoTurn: -1, bodyLean: -0.8 }, frames: 8 },
+      { driver: { handWaveL: 0, handWaveR: 0 }, frames: 60 },
+    ],
+    every: 4000,
+  },
+  {
     // A band wider than her forearm, and one on her upper arm, touched where they are drawn on it: hanging, up, let down.
     name: 'bands worn on a modelled arm',
     figure: BAKE,
@@ -259,7 +310,7 @@ function put(playback: Record<string, any>, changes: Put[]): Record<string, any>
 async function main(): Promise<void> {
   const root = new URL('../../', import.meta.url)
   const script = (await build({ entryPoints: [new URL('host-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'HostOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
-  const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
+  const browser = await chromium.launch({ headless: true, args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader'] })
   try {
     const page = await browser.newPage()
     page.on('pageerror', error => console.error(`page: ${error.message}`))
@@ -276,7 +327,11 @@ async function main(): Promise<void> {
     for (const { name, figure, changes, stretches, every, near } of CASES) {
       const playback = put(JSON.parse(readFileSync(new URL(`${figure}/manifest.json`, root), 'utf8')).anime25dPlayback, changes)
       const asked = { playback, atlas: `/${figure}/atlas.png`, stretches, every, near } as unknown as Request
-      const { gestures, aims, after } = await page.evaluate(`HostOracle.run(${JSON.stringify(asked)})`) as Answer
+      // (A second or two a case, but minutes by a software GPU on a busy machine: said as it goes, and given up at `CASE_MINUTES`.)
+      const from = Date.now()
+      const late = new Promise<never>((_, no) => setTimeout(() => no(new Error(`${name}: not done in ${CASE_MINUTES} min`)), CASE_MINUTES * 60_000).unref())
+      const { gestures, aims, after } = await Promise.race([page.evaluate(`HostOracle.run(${JSON.stringify(asked)})`), late]) as Answer
+      console.error(`${name}: ${((Date.now() - from) / 1000).toFixed(1)} s`)
       cases.push({
         name,
         figure,

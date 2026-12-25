@@ -50,13 +50,16 @@ pub(crate) struct Figure<'a> {
     pub(crate) ordinary: Vec<bool>,
     /// What each of her arms wears that is a layer of its own (`[L, R]`).
     pub(crate) carried: [Vec<crate::carried::CarriedPiece>; 2],
+    /// Layers that swing on their own (`piecePhysics`, `earwearPhysics`): a split garment's piece, what hangs from where
+    /// it is held. The picture's foot is not followed by them (`arm3DFootOf`).
+    pub(crate) swinging: Vec<bool>,
 }
 
 impl<'a> Figure<'a> {
     /// Her figure as her arms are bound from it: `playback`'s layers at rest (`rest`, `indices`), taken from her atlas
     /// as it came where it was kept (`Playback::atlas_as_read`), as the web reads its image (`bindSteps`'s `read` and
-    /// `from`), her cloths cut from `atlas` as drawn.
-    pub(crate) fn of(playback: &'a crate::package::Playback, atlas: &'a crate::package::Atlas, rest: Vec<&'a [[f32; 2]]>, indices: Vec<Vec<u32>>) -> Figure<'a> {
+    /// `from`), her cloths cut from `atlas` as drawn; `swinging`, by layer, those that swing on their own.
+    pub(crate) fn of(playback: &'a crate::package::Playback, atlas: &'a crate::package::Atlas, rest: Vec<&'a [[f32; 2]]>, indices: Vec<Vec<u32>>, swinging: Vec<bool>) -> Figure<'a> {
         let drawn = AtlasPixels { pixels: &atlas.levels[0], width: atlas.width as usize, height: atlas.height as usize };
         let as_read = playback.atlas_as_read.as_ref().filter(|a| a.width == drawn.width && a.height <= drawn.height);
         let layers = &playback.layers;
@@ -71,6 +74,7 @@ impl<'a> Figure<'a> {
             canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
             ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
             carried: crate::carried::carried_pieces(layers),
+            swinging,
         }
         .without_carried()
     }
@@ -822,16 +826,10 @@ impl Side {
             let r = layers[i].role.as_str();
             r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !r.contains("hair")
         });
-        // The picture's foot: the layers' lowest points as they rest, followed.
+        // The picture's foot: the layers' lowest points as they rest, followed (`arm3DFootOf`).
         let shown: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role != "arm-variant-hand").collect();
         let foot_y = shown.iter().flat_map(|&i| figure.rest[i].iter()).map(|p| p[1] as f64).fold(f64::NEG_INFINITY, f64::max);
-        for &i in &shown {
-            for (v, p) in figure.rest[i].iter().enumerate() {
-                if p[1] as f64 >= foot_y - 0.5 {
-                    self.foot.push(Followed { layer: i, vertex: v });
-                }
-            }
-        }
+        self.foot = foot_of(&figure.rest, &shown, foot_y, |i| figure.swinging.get(i).copied().unwrap_or(false), |i| matches!(layers[i].role.as_str(), "handwear" | "arm-variant"));
         // Its side likewise where the picture's edge cuts the hanging arm; a standing figure is never cut so.
         self.sides = [Vec::new(), Vec::new()];
         if first.rest_fore.is_none() {
@@ -1492,6 +1490,40 @@ fn on_face(g: &Gesture, aimed: Option<&Stance>, one_look: bool) -> f64 {
     let hand = &g.bound.shape.hand;
     let size = (hand[9][0] - hand[0][0]).hypot(hand[9][1] - hand[0][1]).max(1e-6);
     1.0 - smoothstep(0.5 * size, 1.5 * size, hypot3(at[0] - w[0], at[1] - w[1], at[2] - w[2]))
+}
+
+/// `arm3DFootOf`: the vertices the picture's foot is followed by, of the `shown` layers resting on it (`foot_y`): all of
+/// them, unless a piece that swings on its own does (`swinging`: a split cardigan's front, a pendant whose box comes down
+/// to it). Its hem goes up and down past the picture's edge as it swings, and the modelled arm, cut along the foot, would
+/// lose its cuff or hang below. Then they are her body's there, and beyond it the outermost of her drawn `arms`, one a
+/// side: the foot goes aslant from the one to the other, which her leaning puts at heights of their own. With nothing else
+/// of her body there, they are the foot still.
+pub(crate) fn foot_of(rest: &[&[[f32; 2]]], shown: &[usize], foot_y: f64, swinging: impl Fn(usize) -> bool, arms: impl Fn(usize) -> bool) -> Vec<Followed> {
+    let all: Vec<Followed> = shown
+        .iter()
+        .flat_map(|&i| rest[i].iter().enumerate().filter(|(_, p)| p[1] as f64 >= foot_y - 0.5).map(move |(vertex, _)| Followed { layer: i, vertex }))
+        .collect();
+    let x = |f: &Followed| rest[f.layer][f.vertex][0];
+    let (mut body, mut arm) = (Vec::new(), Vec::new());
+    for &f in all.iter().filter(|f| !swinging(f.layer)) {
+        if arms(f.layer) { arm.push(f) } else { body.push(f) }
+    }
+    if body.is_empty() || body.len() + arm.len() == all.len() {
+        return all;
+    }
+    let (left, right) = body.iter().map(x).fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), x| (l.min(x), r.max(x)));
+    let (mut out_left, mut out_right): (Option<Followed>, Option<Followed>) = (None, None);
+    for f in &arm {
+        if x(f) < out_left.as_ref().map_or(left, x) {
+            out_left = Some(*f);
+        }
+        if x(f) > out_right.as_ref().map_or(right, x) {
+            out_right = Some(*f);
+        }
+    }
+    body.extend(out_left);
+    body.extend(out_right);
+    body
 }
 
 /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

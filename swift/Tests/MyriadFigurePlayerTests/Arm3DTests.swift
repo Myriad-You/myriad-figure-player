@@ -1242,6 +1242,29 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(Arm3D.affineFit([], []) == nil)
 }
 
+/// `arm3DFootOf`: a bust's foot is her body's, with her arms' outermost beyond it, while a piece swinging on its own rests
+/// on it.
+@Test func aBustsFootIsHerBodysWithHerArmsOutermostWhileASwingingPieceRestsOnIt() {
+    // A bust cut at y = 100: the cardigan's body and a sleeve either side rest on it, and so does a front panel split off
+    // the cardigan that swings as it will (`piecePhysics`), and a ribbon hanging from its knot (`earwearPhysics`).
+    let sleeve: [SIMD2<Float>] = [.init(0, 0), .init(40, 0), .init(0, 100), .init(20, 100), .init(40, 100)]
+    let body: [SIMD2<Float>] = [.init(30, 0), .init(120, 0), .init(30, 100), .init(120, 100)]
+    let front: [SIMD2<Float>] = [.init(35, 0), .init(70, 0), .init(35, 100), .init(70, 100)]
+    let ribbon: [SIMD2<Float>] = [.init(80, 60), .init(90, 60), .init(80, 100), .init(90, 100)]
+    let other: [SIMD2<Float>] = [.init(110, 0), .init(150, 0), .init(110, 100), .init(130, 100), .init(150, 100)]
+    let within: [SIMD2<Float>] = [.init(50, 0), .init(60, 0), .init(50, 100), .init(60, 100)]
+    let rest = [sleeve, body, front, ribbon, other, within]
+    func foot(_ shown: [Int]) -> [[Int]] {
+        Arm3D.footOf(rest, shown, footY: 100, swinging: [2, 3], arms: [0, 4, 5]).map { [$0.layer, $0.vertex] }
+    }
+    #expect(foot([0, 1, 2, 3, 4]) == [[1, 2], [1, 3], [0, 2], [4, 4]])
+    // None swinging on it, or no body of hers there: all that rests on it.
+    #expect(foot([0, 1, 4]) == [[0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [4, 2], [4, 3], [4, 4]])
+    #expect(foot([0, 2]) == [[0, 2], [0, 3], [0, 4], [2, 2], [2, 3]])
+    // An arm within her body's width gives it nothing.
+    #expect(foot([5, 1, 2]) == [[1, 2], [1, 3]])
+}
+
 /// A layer's pixels read from the premultiplied atlas as the Rust port reads them: its corner and size rounded, cut
 /// at the atlas's edge, made straight.
 @Test func aLayersPixelsAreReadStraightFromTheAtlas() throws {
