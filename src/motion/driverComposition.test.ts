@@ -90,14 +90,24 @@ test('a blink shuts fast, stays shut a moment and opens a little slower', () => 
   const shutUntil = lids.findLastIndex((open) => open === 0)
   const openedAt = lids.findIndex((open, index) => index > shutUntil && open === 1)
   // Closing and holding take a little over a tenth of a second; the whole blink about a quarter.
-  // (Either lid may trail the other by up to 10 ms, a frame here.)
-  assert.ok(shutFrom >= 7 && shutFrom <= 11, `shut at ${shutFrom}`)
+  assert.ok(shutFrom >= 7 && shutFrom <= 9, `shut at ${shutFrom}`)
   assert.ok(shutUntil - shutFrom >= 3 && shutUntil - shutFrom <= 6, `held ${shutUntil - shutFrom}`)
   assert.ok(Math.abs(openedAt / 120 - BLINK_SECONDS) < 0.036, `opened at ${openedAt / 120}`)
   // The lid drops gathering speed and lifts quick at first.
   assert.ok(1 - lids[1] < lids[3] - lids[5], `${lids.slice(0, 8)}`)
   const lift = lids.slice(shutUntil + 1, openedAt)
   assert.ok(lift[1] - lift[0] > lift.at(-1)! - lift.at(-2)!, `${lift}`)
+})
+
+test('the two lids of a blink move as one, whenever it starts', () => {
+  for (let start = 0; start < 1; start += 0.01) {
+    const state = { activeSeconds: -1, nextAtSeconds: start }
+    for (let frame = 1; frame <= 12; frame++) {
+      const target = { ...IDENTITY_DRIVER }
+      stepAnime25DBlink(target, state, start + frame / 30, 1 / 30, true, false, () => 0.5)
+      assert.equal(target.lidL, target.lidR, `from ${start}, frame ${frame}`)
+    }
+  }
 })
 
 test('a double blink leaves the eye open a moment between the two', () => {

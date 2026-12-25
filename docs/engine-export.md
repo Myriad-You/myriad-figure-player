@@ -163,9 +163,8 @@ Each clip starts from rest: the driver back at every rest, nothing moving her on
 blinks), held still at mid-breath, then run 1.5 s unrecorded so her hair and chest settle (4 s after a clip that
 breathed, as the breath fades out over about 3). Then the driver is asked for
 the clip's values, and she eases there as she does for any host, while frames are taken. So every clip but `idle`
-begins at the same pose, and a game can cut from one clip's first frame to another's. (A blink's left and right lids
-close a moment apart by the player's clock, so `blink` recorded alone and `blink` recorded after other clips can
-differ in the eyes by a few pixels; the same clips with the same options make the same frames.)
+begins at the same pose, and a game can cut from one clip's first frame to another's. (The same
+clips with the same options make the same frames.)
 
 | Clip | Loops | Seconds | What drives it |
 |---|---|---|---|

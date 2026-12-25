@@ -84,8 +84,8 @@ public struct RigIrisRebound: Codable, Sendable {
 }
 
 /// driverComposition.ts `stepAnime25DBlink`: the quarter-second blink, applied after driver response smoothing. Most
-/// blinks near three seconds apart, now and then a quick one, sometimes a long stare (`interval`); one lid trails the
-/// other by up to 0.01 s; lids already low blink slower and less often, eyes held wide less often still.
+/// blinks near three seconds apart, now and then a quick one, sometimes a long stare (`interval`); the two lids
+/// move as one; lids already low blink slower and less often, eyes held wide less often still.
 public struct RigBlinkMotion: Codable, Sendable {
     /// The lids as asked before the blink (`eyeOpenL/R`, which it closes) and how wide the eyes are held.
     public struct Eyes: Codable, Sendable {
@@ -106,16 +106,12 @@ public struct RigBlinkMotion: Codable, Sendable {
     public static let seconds = close + shut + open
     /// A double blink leaves the eye open this long between the two.
     static let doubleGap = 0.12
-    /// The two lids of one blink part by at most this: less than a frame, even at 30 fps.
-    static let lag = 0.01
     /// A drowsy blink runs up to this much slower, and comes this much less often; eyes held wide this much less often.
     static let drowsySlower = 0.8, drowsyRarer = 0.5, staringRarer = 0.6
 
     public private(set) var activeSeconds: Double
     public private(set) var nextAtSeconds: Double
-    /// This blink's: how far the right lid trails the left (negative, the left trails) and how much slower than a
-    /// waking blink it runs. Set as each blink starts.
-    public private(set) var lagSeconds: Double?
+    /// How much slower than a waking blink this one runs, set as it starts.
     public private(set) var pace: Double?
     public init(activeSeconds: Double = -1, nextAtSeconds: Double) {
         self.activeSeconds = activeSeconds; self.nextAtSeconds = nextAtSeconds
@@ -171,17 +167,13 @@ public struct RigBlinkMotion: Codable, Sendable {
             }
             if activeSeconds < 0 { return }
         }
-        if activeSeconds == 0 || pace == nil || lagSeconds == nil {
-            // Which lid trails, and by how much, from the moment: no draw of its own.
-            let phase = ((time * 7.31).truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1)
-            lagSeconds = Self.lag * (phase * 2 - 1)
+        if activeSeconds == 0 || pace == nil {
             pace = 1 + Self.drowsySlower * Self.drowsiness(target)
         }
         activeSeconds += elapsed
-        let pace = self.pace ?? 1, lag = lagSeconds ?? 0
-        let openL = Self.open(activeSeconds - max(0, -lag), pace: pace)
-        let openR = Self.open(activeSeconds - max(0, lag), pace: pace)
-        if activeSeconds >= Self.seconds * pace + abs(lag) { activeSeconds = -1 }
-        target.eyeOpenL = min(target.eyeOpenL, openL); target.eyeOpenR = min(target.eyeOpenR, openR)
+        let pace = self.pace ?? 1
+        let open = Self.open(activeSeconds, pace: pace)
+        if activeSeconds >= Self.seconds * pace { activeSeconds = -1 }
+        target.eyeOpenL = min(target.eyeOpenL, open); target.eyeOpenR = min(target.eyeOpenR, open)
     }
 }

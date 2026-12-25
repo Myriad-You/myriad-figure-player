@@ -4,24 +4,22 @@ use crate::driver::{Driver, Key};
 
 /// Blinks on its own clock (driverComposition.ts `stepAnime25DBlink`): most blinks near three seconds
 /// apart, now and then a quick one, sometimes a long stare (`blink_interval`), and 18% of the time a
-/// second one just after the first. One lid trails the other by up to 0.01 s; lids already low blink
-/// slower and less often, eyes held wide less often still.
+/// second one just after the first. The two lids move as one; lids already low blink slower and less
+/// often, eyes held wide less often still.
 #[derive(Debug, Clone)]
 pub struct Idle {
     seed: u64,
     next_blink: f64,
     /// Seconds into the blink under way; below 0, none.
     active: f64,
-    /// This blink's: how far the right lid trails the left (negative, the left trails) and how
-    /// much slower than a waking blink it runs. Set as each blink starts.
-    lag: Option<f64>,
+    /// How much slower than a waking blink this one runs, set as it starts.
     pace: Option<f64>,
 }
 
 impl Idle {
     /// Her first blink 1.8 s in, as the web's (`{ activeSeconds: -1, nextAtSeconds: 1.8 }`).
     pub fn new(seed: u64) -> Idle {
-        let mut idle = Idle { seed: seed | 1, next_blink: 1.8, active: -1.0, lag: None, pace: None };
+        let mut idle = Idle { seed: seed | 1, next_blink: 1.8, active: -1.0, pace: None };
         // The first draw from a small seed is near nought: let it go.
         idle.random();
         idle
@@ -64,22 +62,17 @@ impl Idle {
                 return;
             }
         }
-        if self.active == 0.0 || self.pace.is_none() || self.lag.is_none() {
-            // Which lid trails, and by how much, from the moment: no draw of its own, so the rest
-            // of the motion's chances stay as they were.
-            let phase = (((t * 7.31) % 1.0) + 1.0) % 1.0;
-            self.lag = Some(LAG * (phase * 2.0 - 1.0));
+        if self.active == 0.0 || self.pace.is_none() {
             self.pace = Some(1.0 + DROWSY_SLOWER * drowsiness(target));
         }
         self.active += elapsed;
-        let (s, pace, lag) = (self.active, self.pace.unwrap_or(1.0), self.lag.unwrap_or(0.0));
-        let open_l = blink_open(s - (-lag).max(0.0), pace);
-        let open_r = blink_open(s - lag.max(0.0), pace);
-        if s >= BLINK * pace + lag.abs() {
+        let pace = self.pace.unwrap_or(1.0);
+        let open = blink_open(self.active, pace);
+        if self.active >= BLINK * pace {
             self.active = -1.0;
         }
-        target[Key::eyeOpenL] = target[Key::eyeOpenL].min(open_l);
-        target[Key::eyeOpenR] = target[Key::eyeOpenR].min(open_r);
+        target[Key::eyeOpenL] = target[Key::eyeOpenL].min(open);
+        target[Key::eyeOpenR] = target[Key::eyeOpenR].min(open);
     }
 
     /// Her clock starting at `t`: the first blink no sooner than 1.6 s on (light mode's blinks).
@@ -211,8 +204,6 @@ const OPEN: f64 = 0.16;
 const BLINK: f64 = CLOSE + SHUT + OPEN;
 /// A double blink leaves the eye open this long between the two.
 const DOUBLE_GAP: f64 = 0.12;
-/// The two lids of one blink part by at most this: less than a frame, even at 30 fps.
-const LAG: f64 = 0.01;
 /// A drowsy blink runs up to this much slower, and comes this much less often; eyes held wide
 /// come this much less often.
 const DROWSY_SLOWER: f64 = 0.8;
