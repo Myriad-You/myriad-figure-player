@@ -100,7 +100,9 @@ import Testing
     func decoded<T: Decodable>(_ type: T.Type, _ value: Any?) throws -> T {
         try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: try #require(value)))
     }
-    let profile = try decoded(RigMouthProfile.self, playback["mouthProfile"])
+    var drawnProfile = try #require(playback["mouthProfile"] as? [String: Any])
+    drawnProfile["bridges"] = lips["bridges"]
+    let profile = try decoded(RigMouthProfile.self, drawnProfile)
     let mouth = try decoded(RigFacialAnchor.self, anchors["mouth"]), face = try decoded(RigFacialAnchor.self, anchors["face"])
     var wrong: [String] = [], compared = 0
     for drawn in try #require(lips["drawn"] as? [[String: Any]]) {

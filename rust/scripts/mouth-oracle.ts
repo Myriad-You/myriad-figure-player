@@ -162,6 +162,8 @@ const BOXES: Record<string, [number, number, number, number]> = { mouthClose: [1
 
 /** The place, size and shape of her mouth (`resolveMouthMorph`, `applyMouthTransitionBridge`), drawn as in `BOXES`, all of them or `without` some. */
 function lips(playback: Json): Json {
+  // (Between two mouths, bridged each pair by its own.)
+  const bridges = playback.mouthProfile.bridges.map((bridge: Json, i: number) => ({ ...bridge, widthScale: 0.9 + i / 200, heightScale: 0.84 + i / 125, neutralization: 0.3 + i / 50, centerOffsetX: i % 3 - 1, centerOffsetY: i % 4 / 2 - 0.75 }))
   const numbers = ['jaw', 'mouthWide', 'mouthRound', 'mouthNarrow', 'mouthSeal', 'mouthEase', 'maniac'] as const
   const shapes = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.4, 0], [0, 0.7, 0.6]]
   const asked = [[0, 0.25, 0], [0, 1, 0], [0.5, 0, 0], [0, 0, 0.5]].flatMap(rest => shapes.flatMap(shape => [0, 0.05, 0.09, 0.12, 0.15, 0.2, 0.3, 0.5, 1].map(jaw => [jaw, ...shape, ...rest])))
@@ -175,11 +177,11 @@ function lips(playback: Json): Json {
     return { without, lips: asked.map((values) => {
       const driver = { ...IDENTITY_DRIVER, ...Object.fromEntries(numbers.map((name, k) => [name, values[k]])) }
       resolveMouthMorph(sources, driver, playback.anchors.mouth, playback.anchors.face, morph)
-      applyMouthTransitionBridge(morph, new MouthTransitionController(playback.mouthProfile).sample(driver))
+      applyMouthTransitionBridge(morph, new MouthTransitionController({ ...playback.mouthProfile, bridges }).sample(driver))
       return [morph.centerX, morph.centerY, morph.width, morph.height, morph.openCenterY, morph.openHeight, morph.wide, morph.round, morph.narrow].map(v => Math.round(v * 1e6) / 1e6)
     }) }
   })
-  return { boxes: BOXES, numbers, asked, drawn }
+  return { boxes: BOXES, bridges, numbers, asked, drawn }
 }
 
 async function main(): Promise<void> {
@@ -217,7 +219,7 @@ async function main(): Promise<void> {
       cases.push({ name, of, shown })
     }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/mouth-oracle.ts: the TypeScript player (FigurePlayer) on `packages`, with the atlas of src/fixtures/test-figure, asked each frame for `frames` (its driver numbers off rest, by docs/driver.json name) over `dts` seconds, `switches` set. Each of `cases`: which package each frame is drawn `of` (another than the frame before\'s is taken before it), and how far each of `mouths` (by `fade`) is `shown` in it. `steps`: how far each shows by the choice alone (MouthTransitionController, writeAnime25DOpacityFrame), asked for `numbers` as `asked` at `times`, drawn each for itself and painted. `lips`: where her mouth is with the package\'s mouths drawn in `boxes` (x, y, w, h), `without` some of them, asked for `numbers` as `asked`: its middle (x, y), its size, the middle\'s y and the height of what is open of it, and how wide, round and narrow it is.',
+      about: 'rust/scripts/mouth-oracle.ts: the TypeScript player (FigurePlayer) on `packages`, with the atlas of src/fixtures/test-figure, asked each frame for `frames` (its driver numbers off rest, by docs/driver.json name) over `dts` seconds, `switches` set. Each of `cases`: which package each frame is drawn `of` (another than the frame before\'s is taken before it), and how far each of `mouths` (by `fade`) is `shown` in it. `steps`: how far each shows by the choice alone (MouthTransitionController, writeAnime25DOpacityFrame), asked for `numbers` as `asked` at `times`, drawn each for itself and painted. `lips`: where her mouth is with the package\'s mouths drawn in `boxes` (x, y, w, h) and its profile\'s `bridges` these, `without` some of them, asked for `numbers` as `asked`: its middle (x, y), its size, the middle\'s y and the height of what is open of it, and how wide, round and narrow it is.',
       mouths,
       switches,
       dts,

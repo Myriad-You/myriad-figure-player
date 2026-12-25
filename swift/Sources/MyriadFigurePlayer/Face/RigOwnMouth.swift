@@ -143,7 +143,9 @@ struct RigOwnMouth: Sendable {
                      talk.narrow,self.maniac,SIMD2(talk.wide.x * Self.crySize.x,talk.open.y * Self.crySize.y)]
         // The lips' lines, the shapes mixed by how much of each there is.
         var x0 = 0.0, x1 = 0.0, teeth = 0.0, toothed = 0.0, tongue = 0.0, upper = Line(x0: 0,x1: 1), lower = upper
-        let corners = min(1,open / Self.cornersBy), parted = smooth(open / Self.plainBy), shaped = max(corners,parted)
+        let corners = min(1,open / Self.cornersBy), parted = smooth(open / Self.plainBy)
+        // (By her speech's own parting: a face coming over shut lips does not purse them.)
+        let shaped = max(corners,smooth(RigMouthRuntime.openMix(d.mouthRuntimeDriver) / Self.plainBy))
         for k in weights.indices where weights[k] > 0 {
             let shape = Self.shapes[k], weight = weights[k], width = sizes[k].x, height = sizes[k].y, centre = mix(ah.centre,ee.centre,shape.ee)
             let reach = Self.spokenShapes.contains(k) ? shaped : corners

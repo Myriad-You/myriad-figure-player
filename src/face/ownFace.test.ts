@@ -7,7 +7,7 @@ import { layAlongLips } from '../mesh/lipMesh'
 import { IDENTITY_DRIVER } from '../motion/driver'
 import { isOwnFace, ownFaceCells } from '../package/ownFace'
 import { Anime25DFaceFrames } from './faceFrames'
-import { resolveMouthMorph } from './mouthRuntime'
+import { mouthOpenMix, resolveMouthMorph } from './mouthRuntime'
 import { CURVE_STEPS, lineAt } from './ownCurve'
 import { bindOwnEye, deformOwnEyePoint, ownEyeOpening, poseOwnEye } from './ownEye'
 import { poseOwnFace } from './ownFace'
@@ -163,7 +163,15 @@ test('a shape\'s corners are where it has them from a small opening on; shut, th
   const { talk, rest } = ownMouth()
   for (const shape of ['wide', 'round', 'narrow'] as const) {
     near(mouthAt({ openMix: 0, [shape]: 1 }).width, rest.x1 - rest.x0, 1e-9, `${shape}, shut`)
-    for (const openMix of [0.12, 0.3, 0.6, 1]) near(mouthAt({ openMix, [shape]: 1 }).width, talk[shape][0], 1e-9, `${shape}, open ${openMix}`)
+    for (const jaw of [0.2, 0.3, 0.6, 1]) near(mouthAt({ jaw, openMix: mouthOpenMix(driver({ jaw })), [shape]: 1 }).width, talk[shape][0], 1e-9, `${shape}, jaw ${jaw}`)
+    // Shut, a face coming over it takes the lips to its own width, not to the shape's on the way.
+    for (const face of ['maniac', 'cry'] as const) {
+      const [from, to] = [0, 1].map(by => mouthAt({ openMix: 0, [shape]: 1, [face]: by }).width) as [number, number]
+      for (const by of [0.1, 0.2, 0.3]) {
+        const { width } = mouthAt({ openMix: face === 'maniac' ? by : 0, [shape]: 1, [face]: by })
+        assert.ok(width > Math.min(from, to) - 16 && width < Math.max(from, to) + 1, `${shape}, ${face} ${by}: ${width}, ${from} to ${to}`)
+      }
+    }
   }
   // A plain open mouth goes on widening with the opening.
   const plain = [0, 0.12, 0.3, 0.6, 1].map(openMix => Math.abs(mouthAt({ openMix }).width - talk.open[0]))

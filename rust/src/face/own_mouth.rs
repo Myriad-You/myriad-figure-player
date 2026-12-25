@@ -6,6 +6,7 @@
 //! come from drawings that hold the mouth at some other tilt; that is taken off them first.
 
 use crate::driver::{Driver, Key};
+use crate::face::open_mix;
 use crate::own_curve::{Line, STEPS, clamp, line_at, mix, slope_at};
 use crate::own_face::{OwnCurve, OwnMouth, OwnMouthPart, OwnTalk, OwnVowel};
 use crate::shell::smooth;
@@ -252,7 +253,8 @@ impl Mouth {
         let middle = rest.y[MIDDLE];
         let corners = (open / CORNERS_BY).min(1.0);
         let parted = smooth(open / PLAIN_BY);
-        let shaped = corners.max(parted);
+        // (By her speech's own parting: a face coming over shut lips does not purse them.)
+        let shaped = corners.max(smooth(f64::from(open_mix(d)) / PLAIN_BY));
         for (k, (shape, (&weight, &[width, height]))) in SHAPES.iter().zip(weights.iter().zip(&sizes)).enumerate() {
             if weight <= 0.0 {
                 continue;

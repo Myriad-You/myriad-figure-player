@@ -323,7 +323,8 @@ const CASES: Case[] = [
   },
   {
     // A slow blink through the change for the shut line, then the same turned; shut in a smile, winking; her
-    // mouth speaking every shape, front on, part turned and turned; a laugh, a maniac's face, crying.
+    // mouth speaking every shape, front on, part turned and turned; a laugh, a maniac's face, crying; a small round and a
+    // small wide mouth, and a maniac's face coming over shut lips that still have a shape.
     name: 'of version 10, with eyes and a mouth of her own',
     figure: TEST,
     changes: OWN,
@@ -341,6 +342,9 @@ const CASES: Case[] = [
       { driver: { headYaw: 0.5, eyeSmile: 0, lipCurve: 0, jaw: 0.35, mouthNarrow: 1 }, frames: 40 },
       { driver: { jaw: 0, maniac: 1 }, frames: 30 },
       { driver: { maniac: 0, eyeCry: 0.9, jaw: 0.3 }, frames: 40 },
+      { driver: { eyeCry: 0, mouthNarrow: 0, mouthRound: 1, jaw: 0.15 }, frames: 40 },
+      { driver: { mouthRound: 0, mouthWide: 1, jaw: 0.13 }, frames: 40 },
+      { driver: { mouthWide: 0, mouthRound: 1, jaw: 0, maniac: 0.35 }, frames: 40 },
     ],
   },
 ]

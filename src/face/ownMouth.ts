@@ -3,6 +3,7 @@ import type { OwnCurve, OwnMouth, OwnSize, OwnVowel } from '../package/ownFace'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { MouthBox, MouthMorphState } from './mouthRuntime'
 import type { Line } from './ownCurve'
+import { mouthOpenMix } from './mouthRuntime'
 import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep } from './ownCurve'
 
 // A mouth opened as a drawn one is: one drawing (the figure's own "ah": the inside, the tongue, the upper teeth, the
@@ -290,7 +291,8 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
   const middle = rest.y[CURVE_STEPS / 2]!
   const corners = Math.min(1, open / CORNERS_BY)
   const parted = smoothstep(open / PLAIN_BY)
-  const shaped = Math.max(corners, parted)
+  // (By her speech's own parting: a face coming over shut lips does not purse them.)
+  const shaped = Math.max(corners, smoothstep(mouthOpenMix(driver) / PLAIN_BY))
   for (const name of SHAPE_NAMES) {
     const weight = weights[name]
     if (weight <= 0) continue

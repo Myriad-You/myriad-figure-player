@@ -210,7 +210,7 @@ function addMouthWidth(output: MouthMorphState, source: MouthBox, weight: number
   return weight
 }
 
-function mouthOpenMix(driver: Anime25DDriver): number {
+export function mouthOpenMix(driver: Readonly<Anime25DDriver>): number {
   const opening = smoothstep(
     (driver.jaw - (0.02 + driver.mouthEase * 0.08)) /
       (0.53 + driver.mouthEase * 0.17),

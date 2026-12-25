@@ -92,6 +92,7 @@ fn her_mouth_is_where_and_as_large_as_the_typescript_players() {
     for drawn in lips["drawn"].as_array().unwrap() {
         let without = drawn["without"].as_array().unwrap();
         let mut package = oracle["packages"][0].clone();
+        package["mouthProfile"]["bridges"] = lips["bridges"].clone();
         let layers = package["layers"].as_array_mut().unwrap();
         layers.retain(|l| !without.contains(&l["fade"]));
         for layer in layers {
