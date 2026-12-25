@@ -26,7 +26,7 @@ import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlai
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh, sleeveAside } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DForeAside, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DMendHandSteps, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutEdge, arm3DForeAside, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DMendHandSteps, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
@@ -399,6 +399,8 @@ export class Arm3DSide {
     // modelled hand would stand in for the drawn one across the picture, short of it at the fingers' roots.)
     this.transit.handInTime = standing
     const waiting: Waiting[] = []
+    /** The first gesture bound (`gestures` has none yet: each is made once this returns). */
+    let first: Arm3DShape | undefined
     // The portrait about the hanging arm: a side's gestures mostly hang it alike, and take the very same two pictures.
     // The whole is only read; the arm is written over as a gesture's textures are made (none is before all are bound),
     // so past the first gesture to take it each has a copy. No more is held than with two pictures apiece.
@@ -423,6 +425,7 @@ export class Arm3DSide {
       const own = arm3DShape(model, layer.source.x, layer.source.y)
       // (A bust's is its own as its picture draws it: one arm of its gestures by turning from one's into another's.)
       const shape = standing ? arm3DInLook(own, one!.look) : own
+      first ??= shape
       // Pieces of the drawings themselves are made for a standing figure's arm only (and laid on it only where it
       // has no one look, handed back to its drawn arm where it hangs). A bust's arm is the modelled one alone, wherever it is:
       // the drawing coming up over it as it reaches its gesture, and gone as it leaves, would be another arm for a moment.
@@ -730,8 +733,20 @@ export class Arm3DSide {
         this.given.push(layer)
       })
     }
-    // (What is returned would hold on to it: each gesture lets its pictures go as it is made.)
+    // Its outer side, where the picture's edge cuts the hanging arm: there the drawn arm stops, and the modelled one, a
+    // whole tube, would run on past it into the margin. A standing figure stands inside its margin, never cut.
+    // (Read here: what the pictures are drawn from is let go before what is returned is run.)
+    // (What is returned would hold on to these: each gesture lets its pictures go as it is made.)
     hung.clear()
+    this.sides = [[], []]
+    if (first && first.restFore === undefined) {
+      const x = Math.min(...bases.map((b) => b.source.x))
+      const y = Math.min(...bases.map((b) => b.source.y))
+      const rect = { x, y, w: Math.max(...bases.map((b) => b.source.x + b.source.w)) - x, h: Math.max(...bases.map((b) => b.source.y + b.source.h)) - y }
+      const out = this.out(first)
+      const cut = arm3DCutEdge(bases, yield* composeArm3DPictureSteps(from, bases.map(asSource), rect), layers.filter((layer) => !layer.source.fade), out, canvas.height)
+      this.sides[out < 0 ? 0 : 1] = cut.map(([l, i]) => ({ layer: bases[l], i }))
+    }
     return () => this.madeSteps(making, () => this.boundSteps(layers, gl, atlas, canvas, waiting, lead, standing, one, drawing))
   }
 
@@ -792,13 +807,6 @@ export class Arm3DSide {
         if (layer.rest[i * 2 + 1] >= footY - 0.5) this.foot.push({ layer, i })
       }
     }
-    // Its sides likewise, where the picture's edge cuts it: there the drawn arm stops, and the modelled one, a
-    // whole tube, would run on past it into the margin.
-    // A standing figure stands inside its margin, never cut at a side: its long hair's straight mesh edge would
-    // read as one, and cut off the arm as it swings out past it.
-    const figure = this.gestures.some((g) => g.bound.shape.restFore !== undefined)
-    const sides = figure ? [[], []] as ReturnType<typeof arm3DCutSides> : arm3DCutSides(layers, canvas.height)
-    this.sides = [sides[0].map(([l, i]) => ({ layer: layers[l], i })), sides[1].map(([l, i]) => ({ layer: layers[l], i }))]
     // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
     // gesture's is up, is still the picture's foot there, where it would be drawn now. And the drawn arm itself, which
     // the hanging one is touched by (`touchedAt`).

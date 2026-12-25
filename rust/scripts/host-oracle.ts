@@ -27,6 +27,9 @@ const SPUN = { out: 0.4, up: 0.1, forward: 0.3, swivel: 'NaN' as unknown as numb
 /** A hand as a standing figure's is drawn hanging. */
 const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
 
+/** A part of the atlas painted solid to its edges. */
+const SOLID = { x: 88 / 512, y: 320 / 640, w: 80 / 512, h: 50 / 640 }
+
 const added = (from: string, as: Record<string, unknown>): Put => [['layers', -1], { copy: from, ...as }]
 
 const CASES: Case[] = [
@@ -122,6 +125,20 @@ const CASES: Case[] = [
     changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'held'], { out: 0.1, up: 0.25 }]),
     stretches: [{ driver: { handWaveL: 1 }, frames: 90 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 6 }, { driver: { handChestL: 0 }, frames: 90 }],
     every: 97,
+  },
+  {
+    // Something of her hanging arm solid down the picture's left edge, farther out than all else of her: her modelled arm
+    // is cut where that is drawn, hanging, up and led out past it as she leans.
+    name: 'a modelled arm the picture\'s edge cuts',
+    figure: BAKE,
+    changes: [added('neckwear', { name: 'handwear-cut', role: 'handwear', group: 'body', side: 'L', x: 40, y: 700, w: 320, h: 500, atlas: SOLID })],
+    stretches: [
+      { driver: { bodyLean: -0.6 }, frames: 40 },
+      { driver: { handWaveL: 1, bodyLean: 0.5 }, frames: 60 },
+      { driver: { handWaveL: 0 }, aims: { L: { out: 0.9, up: 0.2, forward: 0 } }, frames: 60 },
+    ],
+    every: 47,
+    near: [10, 300, 330, 1290, 23],
   },
   {
     // A band wider than her forearm, and one on her upper arm, touched where they are drawn on it: hanging, up, let down.

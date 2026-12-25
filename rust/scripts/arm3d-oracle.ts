@@ -13,7 +13,7 @@ import { arm3DTouched } from './arm3d/arm3dTouch'
 import { arm3DAway } from './arm3d/arm3dGap'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
 import { runSteps } from './bind/steps'
-import { arm3DCutSides, arm3DForeAside, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, splitArm3DLayer, spreadFill } from './arm3d/arm3dPrepare'
+import { arm3DCutEdge, arm3DForeAside, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, splitArm3DLayer, spreadFill } from './arm3d/arm3dPrepare'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
 import { IDENTITY_DRIVER } from './motion/driver'
 import { installPaintPage } from './arms/armFigure.test-support'
@@ -313,7 +313,11 @@ const sh = arm3DShape(bust, 100, 50)
 const handPx = new Uint8ClampedArray(picture(aw, ah, (x, y) => (x > 5 && y > 5 ? 255 : 0)))
 out.handIn = hex(handPx)
 out.wristTone = [arm3DWristTone(handPx, aw, ah, sh, (x, y) => [(x - 270) / 2, (y - 400) / 2]), arm3DWristTone(handPx, aw, ah, { ...sh, restFore: 200 } as any, (x, y) => [(x - 270) / 2, (y - 400) / 2])]
-out.cutSides = arm3DCutSides([{ rest: [0, 10, 0, 90, 50, 50, 99.8, 40] }, { rest: [100, 0, 100, 100, 3, 3] }], 100)
+// An arm solid within three pixels of its box's edge over eleven rows of twenty on the left, ten on the right.
+const cutPx = new Uint8ClampedArray(12 * 20 * 4)
+for (let y = 0; y < 20; y += 1) for (let x = 0; x < 12; x += 1) cutPx[(y * 12 + x) * 4 + 3] = x >= (y < 11 ? 2 : 3) && x <= (y < 10 ? 9 : 8) ? 201 : 200
+const cutLayers = [{ rest: [0, 10, 0, 90, 50, 50, 99.8, 40] }, { rest: [100, 0, 100, 100, 3, 3] }]
+out.cutEdge = { alpha: hex(cutPx), at: [[-1, 100, 0], [1, 100, 0], [1, 99, 0], [-1, 100, -3], [-1, 100, -4]].map(([to, height, body]) => arm3DCutEdge(cutLayers, { pixels: cutPx, width: 12, height: 20 }, [{ rest: [body, 50] }], to, height)) }
 const handM = arm3DHandMesh(sh, new Arm3DMotion(sh, false).keyPose(1, sh.rest.s), null)
 const [puv, pwt] = arm3DProject(handM, (x, y) => [x / 300, y / 500])
 out.project = { uv: Array.from(puv).filter((_, i) => i % 37 === 0), wt: Array.from(pwt).filter((_, i) => i % 19 === 0) }

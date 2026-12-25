@@ -13,7 +13,7 @@ import { arm3DBand, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWea
 import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DHeldClipSteps, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutEdge, arm3DHeldClipSteps, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 
@@ -342,13 +342,26 @@ test('held still, the forearm laid on beside and over what lies in front comes t
   assert.equal(foreFront![(250 * W + 280) * 4 + 3], 0)
 })
 
-test('the picture\'s sides count as cut where the figure runs straight down them, not where it ends at a point', () => {
-  // A bust cut off at the left (x 0, y 300–1000); on the right its shoulder rounds off to a single point at x 900.
-  const body = { rest: [0, 300, 0, 1000, 500, 300, 500, 1000] }
-  const shoulder = { rest: [500, 300, 900, 500, 500, 700] }
-  const [left, right] = arm3DCutSides([body, shoulder], 1000)
-  assert.deepEqual(left, [[0, 0], [0, 1]])
-  assert.deepEqual(right, [])
+test('an arm counts as cut where its own drawing runs solid down its outer edge, not by its box or where it only comes to it', () => {
+  // A left arm's box, x 40–140, y 300–700, and its drawing: solid at the edge over the rows given.
+  const box = { rest: [40, 300, 40, 700, 140, 300, 140, 700] }
+  const drawn = (from: number, to: number, inset = 0) => {
+    const pixels = new Uint8ClampedArray(100 * 400 * 4)
+    for (let y = 0; y < 400; y += 1) {
+      for (let x = y >= from && y < to ? inset : 20; x < 80; x += 1) pixels[(y * 100 + x) * 4 + 3] = 255
+    }
+    return { pixels, width: 100, height: 400 }
+  }
+  const cut = (arm: ReturnType<typeof drawn>, out = -1, body = 40) => arm3DCutEdge([box], arm, [box, { rest: [body, 300, 700, 1000] }], out, 1000)
+  assert.deepEqual(cut(drawn(0, 400)), [[0, 0], [0, 1]])
+  assert.deepEqual(cut(drawn(200, 301, 2)), [[0, 0], [0, 1]])
+  assert.deepEqual(cut(drawn(200, 300)), [])
+  assert.deepEqual(cut(drawn(0, 400, 3)), [])
+  // Straight as a cut one, but her body goes on past it: it ends inside the picture. (A layer's box is a few pixels wider.)
+  assert.deepEqual(cut(drawn(0, 400), -1, 37), [[0, 0], [0, 1]])
+  assert.deepEqual(cut(drawn(0, 400), -1, 36), [])
+  // Its inner edge is never asked for: drawn to x 80 of 100, it is clear of the other side.
+  assert.deepEqual(arm3DCutEdge([box], drawn(0, 400), [box], 1, 1000), [])
 })
 
 test('what the arm follows is where the figure draws it: a rigid layer through its own transform, the picture cut where that is drawn', () => {
