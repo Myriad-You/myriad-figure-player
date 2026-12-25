@@ -1,6 +1,6 @@
 [package]
 name = "myriad-figure-player"
-version = "0.5.1"
+version = "0.5.2"
 description = "The render layer of Myriad's 2.5D figure in Rust: a rig package moved frame by frame from a driver and drawn with wgpu."
 edition = "2024"
 rust-version = "1.99"
