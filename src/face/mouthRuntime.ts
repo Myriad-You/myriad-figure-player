@@ -111,6 +111,11 @@ export function resolveMouthMorph(
   output.narrow = narrow
 
   let total = 0
+  // Across, a shape is as drawn once the lips have parted, however little the jaw opens: a small "u" is as round as a
+  // large "o", not a slit as wide as shut lips. Only what no shape has claimed goes on widening with the opening.
+  const taken = Math.max(openMix, smoothstep(openMix / PARTING_REVEAL_OPENING))
+  let across = 0
+  let shaped = 0
   output.centerX = 0
   output.centerY = 0
   output.width = 0
@@ -121,22 +126,20 @@ export function resolveMouthMorph(
   const roundLayer = sources.round
   const narrowLayer = sources.narrow
   const maniacLayer = sources.maniac
-  if (closed)
-    total += addMouthMorphSource(output, closed, (1 - openMix) * regular)
-  if (ordinary)
-    total += addMouthMorphSource(output, ordinary, openMix * open * regular)
-  if (wideLayer)
-    total += addMouthMorphSource(output, wideLayer, openMix * wide * regular)
-  if (roundLayer)
-    total += addMouthMorphSource(output, roundLayer, openMix * round * regular)
-  if (narrowLayer) {
-    total += addMouthMorphSource(
-      output,
-      narrowLayer,
-      openMix * narrow * regular,
-    )
+  if (wideLayer) shaped += wide
+  if (roundLayer) shaped += round
+  if (narrowLayer) shaped += narrow
+  const add = (source: MouthBox | undefined, down: number, along: number): void => {
+    if (!source) return
+    total += addMouthHeight(output, source, down)
+    across += addMouthWidth(output, source, along)
   }
-  if (maniacLayer) total += addMouthMorphSource(output, maniacLayer, maniac)
+  add(closed, (1 - openMix) * regular, ((1 - openMix) * Math.max(0, 1 - shaped) + (1 - taken) * shaped) * regular)
+  add(ordinary, openMix * open * regular, openMix * open * regular)
+  add(wideLayer, openMix * wide * regular, taken * wide * regular)
+  add(roundLayer, openMix * round * regular, taken * round * regular)
+  add(narrowLayer, openMix * narrow * regular, taken * narrow * regular)
+  add(maniacLayer, maniac, maniac)
   if (total <= 0) {
     output.centerX = fallback.cx
     output.centerY = fallback.cy
@@ -146,9 +149,9 @@ export function resolveMouthMorph(
     output.openHeight = output.height
     return
   }
-  output.centerX /= total
+  output.centerX /= across
   output.centerY /= total
-  output.width = Math.max(1, output.width / total)
+  output.width = Math.max(1, output.width / across)
   output.height = Math.max(1, output.height / total)
   if (closed && output.openMix > 0) {
     const blendedTop = output.centerY - output.height / 2
@@ -193,16 +196,17 @@ export function resolveMouthMorph(
   }
 }
 
-function addMouthMorphSource(
-  output: MouthMorphState,
-  source: MouthBox,
-  weight: number,
-): number {
+function addMouthHeight(output: MouthMorphState, source: MouthBox, weight: number): number {
+  if (weight <= 0) return 0
+  output.centerY += (source.y + source.h / 2) * weight
+  output.height += source.h * weight
+  return weight
+}
+
+function addMouthWidth(output: MouthMorphState, source: MouthBox, weight: number): number {
   if (weight <= 0) return 0
   output.centerX += (source.x + source.w / 2) * weight
-  output.centerY += (source.y + source.h / 2) * weight
   output.width += source.w * weight
-  output.height += source.h * weight
   return weight
 }
 
@@ -469,7 +473,7 @@ export function covered(amount: number): number {
 
 /** Opening over which the closed line fades out above a parting mouth. */
 const CLOSED_LINGER_OPENING = 0.3
-/** Opening over which the parting slit fades in over that line. */
+/** Opening over which the parting slit fades in over that line, and comes to be as wide as the shape it speaks. */
 const PARTING_REVEAL_OPENING = 0.08
 
 function closedLinger(driver: Readonly<Anime25DDriver>): number {

@@ -32,6 +32,8 @@ const SHAPES: [Shape; 6] = [
     Shape { ee: 0.45, oval: 0.0, teeth: 1.0, corner: 0.0, lift: 0.0 },
     Shape { ee: 0.35, oval: 0.0, teeth: 0.0, corner: 0.92, lift: 0.2 },
 ];
+const WIDE: usize = 1;
+const NARROW: usize = 3;
 const MANIAC: usize = 4;
 const CRY: usize = 5;
 /// How square a still mouth is: its lips fall to the corners by this power of the way out from the middle.
@@ -53,7 +55,7 @@ const MANIAC_SIZE: [f64; 2] = [1.25, 1.8];
 const CRY_SIZE: [f64; 2] = [0.95, 1.05];
 /// A round mouth at its largest, of the "ah" as drawn.
 const ROUND_OF_DRAWN: [f64; 2] = [0.62, 0.95];
-/// The corners reach their width by this much of the opening; the lips go on parting.
+/// A plain open mouth's corners reach their width by this much of the opening, a shape's by `PLAIN_BY`; the lips go on parting.
 const CORNERS_BY: f64 = 1.0 / 1.6;
 /// The closed line goes and the open mouth comes, over these openings.
 const CLOSED_BY: f64 = 0.35;
@@ -248,13 +250,17 @@ impl Mouth {
         let (mut x0, mut x1, mut teeth, mut toothed, mut tongue) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let (mut upper, mut lower) = (Line::NONE, Line::NONE);
         let middle = rest.y[MIDDLE];
+        let corners = (open / CORNERS_BY).min(1.0);
+        let parted = smooth(open / PLAIN_BY);
+        let shaped = corners.max(parted);
         for (k, (shape, (&weight, &[width, height]))) in SHAPES.iter().zip(weights.iter().zip(&sizes)).enumerate() {
             if weight <= 0.0 {
                 continue;
             }
             let centre = mix(ah.centre, ee.centre, shape.ee);
-            x0 += weight * (centre - width / 2.0);
-            x1 += weight * (centre + width / 2.0);
+            let reach = if (WIDE..=NARROW).contains(&k) { shaped } else { corners };
+            x0 += weight * mix(rest.x0, centre - width / 2.0, reach);
+            x1 += weight * mix(rest.x1, centre + width / 2.0, reach);
             teeth += weight * mix(ah.teeth, ee.teeth, shape.ee) * height * shape.teeth;
             toothed += weight * shape.teeth;
             tongue += weight * mix(ah.tongue, ee.tongue, shape.ee) * height;
@@ -276,10 +282,8 @@ impl Mouth {
                 lower.y[i] += weight * mix(mix(still_lower, at(&ah.lower, &ee.lower, i), up), (top + bottom) / 2.0 + oval, shape.oval);
             }
         }
-        let corners = (open / CORNERS_BY).min(1.0);
-        (upper.x0, upper.x1) = (mix(rest.x0, x0, corners), mix(rest.x1, x1, corners));
+        (upper.x0, upper.x1) = (x0, x1);
         (lower.x0, lower.x1) = (upper.x0, upper.x1);
-        let parted = smooth(open / PLAIN_BY);
         let mut room: f64 = 0.0;
         for i in 0..=STEPS {
             let from = mix(rest.y[i], plain.y[i], parted);

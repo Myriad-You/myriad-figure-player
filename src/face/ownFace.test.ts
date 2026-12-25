@@ -159,6 +159,17 @@ test('a mouth speaks at the size it had, however loud, and opens as drawn only f
   assert.equal(ownMouthFull({ jaw: 0.5, eyeSmile: 1, eyeWide: 1 }), 0)
 })
 
+test('a shape\'s corners are where it has them from a small opening on; shut, the lips are as drawn', () => {
+  const { talk, rest } = ownMouth()
+  for (const shape of ['wide', 'round', 'narrow'] as const) {
+    near(mouthAt({ openMix: 0, [shape]: 1 }).width, rest.x1 - rest.x0, 1e-9, `${shape}, shut`)
+    for (const openMix of [0.12, 0.3, 0.6, 1]) near(mouthAt({ openMix, [shape]: 1 }).width, talk[shape][0], 1e-9, `${shape}, open ${openMix}`)
+  }
+  // A plain open mouth goes on widening with the opening.
+  const plain = [0, 0.12, 0.3, 0.6, 1].map(openMix => Math.abs(mouthAt({ openMix }).width - talk.open[0]))
+  for (let i = 1; i < 4; i++) assert.ok(plain[i]! < plain[i - 1]! - 1e-6, plain.join(' '))
+})
+
 test('on a face drawn tilted the mouth keeps the face\'s tilt, whatever it says and however its vowels were drawn', () => {
   const roll = -0.15
   const slanted = (x0: number, x1: number, y: number[], by: number) => y.map((v, i) => v + by * (x1 - x0) * (i / (y.length - 1) - 0.5))

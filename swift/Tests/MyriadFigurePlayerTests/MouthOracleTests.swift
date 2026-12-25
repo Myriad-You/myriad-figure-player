@@ -83,3 +83,40 @@ import Testing
     }
     #expect(asked.count > 1500 && wrong.isEmpty, "\(wrong.count) shown otherwise: \(wrong.prefix(20))")
 }
+
+/// Where her mouth is and how large, however little her jaw opens and whatever shape she says (`lips`).
+@Test func herMouthIsWhereAndAsLargeAsTheTypeScriptPlayers() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    func read(_ path: String) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: path))) as? [String: Any])
+    }
+    let oracle = try read("rust/fixtures/mouth-oracle.json"), lips = try #require(oracle["lips"] as? [String: Any])
+    let fields = try #require(try read("docs/driver.json")["numbers"] as? [[String: Any]])
+    let keys = try #require(lips["numbers"] as? [String]).map { name in
+        try #require(RigDriver.Key(rawValue: fields.first { $0["name"] as? String == name }?["poseV1Key"] as? String ?? name), "\(name)")
+    }
+    let boxes = try #require(lips["boxes"] as? [String: [Double]]), asked = try #require(lips["asked"] as? [[Double]])
+    let playback = try #require((oracle["packages"] as? [[String: Any]])?.first), anchors = try #require(playback["anchors"] as? [String: Any])
+    func decoded<T: Decodable>(_ type: T.Type, _ value: Any?) throws -> T {
+        try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: try #require(value)))
+    }
+    let profile = try decoded(RigMouthProfile.self, playback["mouthProfile"])
+    let mouth = try decoded(RigFacialAnchor.self, anchors["mouth"]), face = try decoded(RigFacialAnchor.self, anchors["face"])
+    var wrong: [String] = [], compared = 0
+    for drawn in try #require(lips["drawn"] as? [[String: Any]]) {
+        let without = try #require(drawn["without"] as? [String]), theirs = try #require(drawn["lips"] as? [[Double]])
+        let layers: [RigFeatureLayer] = boxes.filter { !without.contains($0.key) }.map { fade, at in
+            RigFeatureLayer(role: fade, fade: fade, side: nil, x: at[0], y: at[1], w: at[2], h: at[3])
+        }
+        for (values, there) in zip(asked, theirs) {
+            var driver = RigDriver()
+            for (key, value) in zip(keys, values) { driver[keyPath: key.path] = value }
+            var state = try RigMouthRuntime.PlaybackState(profile: profile, layers: layers, mouth: mouth, face: face)
+            let m = state.sample(driver: driver.mouthRuntimeDriver).morph
+            let ours: [Double] = [m.centerX, m.centerY, m.width, m.height, m.openCenterY, m.openHeight, m.wide, m.round, m.narrow]
+            compared += 1
+            if zip(ours, there).contains(where: { !(abs($0 - $1) < 1e-4) }) { wrong.append("without \(without), \(values): \(ours) for \(there)") }
+        }
+    }
+    #expect(compared > 700 && wrong.isEmpty, "\(wrong.count) of \(compared) elsewhere: \(wrong.prefix(10))")
+}

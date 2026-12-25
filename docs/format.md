@@ -1652,7 +1652,7 @@ drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`),
 | the size of a maniac's | 1.25 `wide`'s width, at most 1.1 of the wider vowel's; 1.8 `open`'s height, at most `ah`'s |
 | the size of a crying one | 0.95 `wide`'s width, 1.05 `open`'s height |
 | a round one in a laugh | 0.62 of `ah`'s width, 0.95 of its height |
-| the corners reach their width | by 0.625 of the opening |
+| the corners reach their width | `open`'s by 0.625 of the opening; `wide`'s, `round`'s and `narrow`'s by 0.12 |
 | the closed drawing goes, the four flats come | from 0.19 to 0.35 of the opening; from 0.02 to 0.18 |
 | the closed line leaves its own wobbles for its plain curve | over 0.12 of the opening |
 | the teeth come in | while the lips are 7 to 14 `lineWidth`s apart, and are then no less than 2.6 of them deep |

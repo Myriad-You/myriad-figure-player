@@ -16,7 +16,7 @@ use crate::chest::Chest;
 use crate::driver::{Driver, Key};
 use crate::earwear::{Earwear, Pieces};
 use crate::envelope::Profile;
-use crate::face::{CLOSE, FaceFrame, Figure, MANIAC, MATERIALS, OPEN, Stickers, covered, head_point, head_roll, mouth_scores, open_mix, regular_mouth, smooth, strongest};
+use crate::face::{CLOSE, FaceFrame, Figure, MANIAC, MATERIALS, OPEN, PARTED_BY, Stickers, covered, head_point, head_roll, mouth_scores, open_mix, regular_mouth, smooth, strongest};
 use crate::figure::Body;
 use crate::hair::{Hair, HairFrame};
 use crate::arm3d::reach::Aim;
@@ -126,7 +126,7 @@ impl Mouths {
         // at once, an open one as her lips part, and the shut one lingers as they do.
         let handing = h < 1.0 && under != CLOSE && previous != under && previous != CLOSE && previous != MANIAC;
         let mix = open_mix(d);
-        let parting = smooth(mix / 0.08);
+        let parting = smooth(mix / PARTED_BY);
         let mut out = [0.0; 5];
         if under == CLOSE {
             out[CLOSE] = 1.0;

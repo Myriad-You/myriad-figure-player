@@ -2,7 +2,8 @@
 // speaking one, stays half way and goes down, her lips parting and shutting and the shape she says changing all the
 // while, and as her silly mouth and her crying one come over it: with her speaking mouths drawn each for itself, and
 // painted as they move. And the choice alone (`steps`), asked step after step about where one mouth takes over from
-// another, two are called for alike and a handoff is half done. rust/src/tests/tests_mouth.rs and swift/Tests/MyriadFigurePlayerTests/MouthOracleTests.swift hold the
+// another, two are called for alike and a handoff is half done. And where her mouth is and how large (`lips`), however
+// little her jaw opens and whatever shape she says. rust/src/tests/tests_mouth.rs and swift/Tests/MyriadFigurePlayerTests/MouthOracleTests.swift hold the
 // native players to it. Run from the repository root, with Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/mouth-oracle.ts > rust/fixtures/mouth-oracle.json
@@ -13,7 +14,8 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { IDENTITY_DRIVER } from '../../src/motion/driver'
 import { ANIME25D_MOUTH_MATERIALS } from '../../src/face/mouthProfile'
-import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from '../../src/face/mouthRuntime'
+import type { MouthMorphState } from '../../src/face/mouthRuntime'
+import { applyMouthTransitionBridge, compileAnime25DMouthMorphSources, createAnime25DOpacityFrame, fadeOpacityFromFrame, resolveMouthMorph, writeAnime25DOpacityFrame } from '../../src/face/mouthRuntime'
 import { MouthTransitionController } from '../../src/face/mouthTransition'
 
 type Json = any
@@ -155,6 +157,31 @@ function steps(mouths: string[]): Json {
   return { numbers: ASKED, asked, times, drawn: shown[0], painted: shown[1] }
 }
 
+/** Where her mouths are drawn (x, y, w, h), each of its own size: a round one narrow and high, a wide one low. */
+const BOXES: Record<string, [number, number, number, number]> = { mouthClose: [115, 181, 70, 24], mouthOpen: [128, 180, 42, 31], mouthWide: [112, 183, 76, 19], mouthRound: [136, 176, 29, 39], mouthNarrow: [127, 184, 46, 16], mouthManiac: [102, 170, 96, 65] }
+
+/** The place, size and shape of her mouth (`resolveMouthMorph`, `applyMouthTransitionBridge`), drawn as in `BOXES`, all of them or `without` some. */
+function lips(playback: Json): Json {
+  const numbers = ['jaw', 'mouthWide', 'mouthRound', 'mouthNarrow', 'mouthSeal', 'mouthEase', 'maniac'] as const
+  const shapes = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.4, 0], [0, 0.7, 0.6]]
+  const asked = [[0, 0.25, 0], [0, 1, 0], [0.5, 0, 0], [0, 0, 0.5]].flatMap(rest => shapes.flatMap(shape => [0, 0.05, 0.09, 0.12, 0.15, 0.2, 0.3, 0.5, 1].map(jaw => [jaw, ...shape, ...rest])))
+  const drawn = [[], ['mouthRound'], ['mouthClose']].map((without) => {
+    const layers = playback.layers.filter((l: Json) => !(without as string[]).includes(l.fade)).map((l: Json) => {
+      const [x, y, w, h] = BOXES[l.fade] ?? [l.x, l.y, l.w, l.h]
+      return { ...l, x, y, w, h }
+    })
+    const sources = compileAnime25DMouthMorphSources(layers)
+    const morph = {} as MouthMorphState
+    return { without, lips: asked.map((values) => {
+      const driver = { ...IDENTITY_DRIVER, ...Object.fromEntries(numbers.map((name, k) => [name, values[k]])) }
+      resolveMouthMorph(sources, driver, playback.anchors.mouth, playback.anchors.face, morph)
+      applyMouthTransitionBridge(morph, new MouthTransitionController(playback.mouthProfile).sample(driver))
+      return [morph.centerX, morph.centerY, morph.width, morph.height, morph.openCenterY, morph.openHeight, morph.wide, morph.round, morph.narrow].map(v => Math.round(v * 1e6) / 1e6)
+    }) }
+  })
+  return { boxes: BOXES, numbers, asked, drawn }
+}
+
 async function main(): Promise<void> {
   const atlas = readFileSync(new URL('atlas.png', DIR))
   const script = (await build({ entryPoints: [new URL('mouth-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'MouthOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
@@ -190,7 +217,7 @@ async function main(): Promise<void> {
       cases.push({ name, of, shown })
     }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/mouth-oracle.ts: the TypeScript player (FigurePlayer) on `packages`, with the atlas of src/fixtures/test-figure, asked each frame for `frames` (its driver numbers off rest, by docs/driver.json name) over `dts` seconds, `switches` set. Each of `cases`: which package each frame is drawn `of` (another than the frame before\'s is taken before it), and how far each of `mouths` (by `fade`) is `shown` in it. `steps`: how far each shows by the choice alone (MouthTransitionController, writeAnime25DOpacityFrame), asked for `numbers` as `asked` at `times`, drawn each for itself and painted.',
+      about: 'rust/scripts/mouth-oracle.ts: the TypeScript player (FigurePlayer) on `packages`, with the atlas of src/fixtures/test-figure, asked each frame for `frames` (its driver numbers off rest, by docs/driver.json name) over `dts` seconds, `switches` set. Each of `cases`: which package each frame is drawn `of` (another than the frame before\'s is taken before it), and how far each of `mouths` (by `fade`) is `shown` in it. `steps`: how far each shows by the choice alone (MouthTransitionController, writeAnime25DOpacityFrame), asked for `numbers` as `asked` at `times`, drawn each for itself and painted. `lips`: where her mouth is with the package\'s mouths drawn in `boxes` (x, y, w, h), `without` some of them, asked for `numbers` as `asked`: its middle (x, y), its size, the middle\'s y and the height of what is open of it, and how wide, round and narrow it is.',
       mouths,
       switches,
       dts,
@@ -198,6 +225,7 @@ async function main(): Promise<void> {
       packages,
       cases,
       steps: steps(mouths),
+      lips: lips(packages[0]),
     })}\n`)
   }
   finally {
