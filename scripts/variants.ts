@@ -21,7 +21,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { finerHead } from './finerHead'
+import { finerHead, finerPendant } from './finerHead'
 import { readPng, writePng } from './parity'
 
 type Json = any
@@ -388,6 +388,8 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
 const ATLASES: Record<string, (p: Json, atlas: Picture) => Picture> = {
   // Her head packed twice as fine as the rest of her: each layer is read at its own density.
   'finer-head': (p, atlas) => finerHead(p.layers, atlas),
+  // A pendant cut out of that head's headwear, with a picture of its own (`createCutTexture`).
+  'finer-pendant': (p, atlas) => finerPendant(p, atlas),
 }
 
 /** Every variant's name. */

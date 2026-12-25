@@ -160,10 +160,17 @@ export function atlasLayerFiner(
   layer: Readonly<{ w: number; h: number; atlas: Readonly<{ w: number; h: number }> }>,
   atlas: Readonly<AtlasDensity>,
 ): boolean {
-  const from = FINER_FROM * atlas.texelsPerUnit
-  return layer.w > 0 && layer.h > 0
-    && atlas.width * layer.atlas.w >= from * layer.w
-    && atlas.height * layer.atlas.h >= from * layer.h
+  return texelsFiner(layer, [atlas.width * layer.atlas.w, atlas.height * layer.atlas.h], atlas.texelsPerUnit)
+}
+
+/** The same of a layer whose drawing is so many texels across and down, wherever they are kept. */
+export function texelsFiner(
+  layer: Readonly<{ w: number; h: number }>,
+  [across, down]: readonly [across: number, down: number],
+  texelsPerUnit: number,
+): boolean {
+  const from = FINER_FROM * texelsPerUnit
+  return layer.w > 0 && layer.h > 0 && across >= from * layer.w && down >= from * layer.h
 }
 
 /**

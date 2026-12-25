@@ -1731,12 +1731,22 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
   When the atlas is drawn larger than it is, the player samples level 0 with a Catmull-Rom filter, which reads up to
   2 pixels beyond a cut; the same gutter covers that.
 - **Density.** The atlas's own density is its pixels per canvas unit across the widest layer (`w`). A layer may be packed
-  finer: the layer that is the widest must not be, or the rest are taken for coarse. One packed at 1.9 times that
-  density or more both ways is read no finer than mipmap level 1 (with Catmull-Rom, up to 6 pixels beyond its cut) until
-  the figure is drawn more than 1.4 times as large as the atlas's own density; from there its full size is mixed in little
-  by little, until at 1.95 times it alone is read, so that
-  its fine lines do not shimmer where its pixels are drawn smaller than the screen's. A player that does not do so (before
-  this rule) draws such a package all the same, shimmering at those sizes.
+  finer: the layer that is the widest must not be, or the rest are taken for coarse. How a layer packed at 1.9 times that
+  density or more both ways is read goes by `m`, the width of the player's drawing buffer in pixels over the canvas's
+  width times the atlas's own density. That is not how large the figure looks on the page: the buffer has at most 2
+  pixels to a canvas unit, however large she is shown and however fine the screen (`runtimePolicy.ts`), so on a screen of
+  one pixel to a CSS pixel `m` is never over 1 for an atlas of density 1.
+  - Up to `m` 1.4 the layer is read no finer than mipmap level 1 (with Catmull-Rom, up to 6 pixels beyond its cut): its
+    fine lines would shimmer where its pixels are drawn smaller than the buffer's.
+  - From 1.95 it is read at its full size, level 0, alone.
+  - Between them the two are mixed, level 1's share being log2(1.95 ÷ `m`) ÷ log2(1.95 ÷ 1.4): 0.504 at 1.65.
+  - The pictures the player itself makes of such a layer are read by the same rule: a piece it cuts out of one to hang,
+    and a layer's cloth on a modelled arm. So is the mouth it paints as she speaks, by the density it is painted at. In
+    an atlas with no such layer all of these, that mouth among them, are read as they were before the rule.
+  - Not by it, having no smaller levels: a glint, and what is left of a layer whose drawn arm a modelled one takes the
+    place of. They are read at their full size.
+
+  A player without the rule draws such a package all the same, shimmering at those sizes.
 - **Size.** The player enforces no atlas size limit of its own, beyond what the browser and GPU can load; the server
   stores atlases of 256 to 8192 pixels on each side (§1.1).
 

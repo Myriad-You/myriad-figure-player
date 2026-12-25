@@ -33,23 +33,29 @@ export class AtlasSamplingProgram {
         this.gl.uniform1f(requiredUniform(this.gl, this.program, 'u_lod_bias'), plan.lodBias)
         this.lodBias = plan.lodBias
       }
-      this.bindings.atlasLevels = finer && {
-        atlas: finer,
-        uniform: this.variant === 'catmullRomLevels' ? requiredUniform(this.gl, this.program, 'u_atlas_level') : null,
-        level: atlasFinerLevel(magnification),
-      }
-      if (finer) this.bindings.finerSampler ??= createFinerAtlasSampler(this.gl)
+      this.levels(magnification, finer)
     }
     catch {
       this.failed.add(plan.variant)
       this.bindings.atlasLevels = undefined
       try {
         this.link('default')
+        this.levels(magnification, finer)
       }
       catch {
         // Only a lost context fails here, and nothing is drawn on it.
       }
     }
+  }
+
+  /** What level each layer is read at, by the program as it is linked now. */
+  private levels(magnification: number, finer?: Readonly<AtlasDensity>): void {
+    this.bindings.atlasLevels = finer && {
+      atlas: finer,
+      uniform: this.variant === 'catmullRomLevels' ? requiredUniform(this.gl, this.program, 'u_atlas_level') : null,
+      level: atlasFinerLevel(magnification),
+    }
+    if (finer) this.bindings.finerSampler ??= createFinerAtlasSampler(this.gl)
   }
 
   private link(variant: AtlasShaderVariant): void {

@@ -49,6 +49,7 @@ import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
 import { layAlongLips } from '../mesh/lipMesh'
 import { drawingOf } from '../package/drawing'
 import { ownFaceCells } from '../package/ownFace'
+import { atlasTexelsPerUnit } from '../render/atlasSampling'
 import { disposeIndexedDeformableMesh } from '../render/webglRuntime'
 import { shadeHiddenBackHair } from '../skin/hiddenHair'
 import { trimHiddenNeck } from '../skin/hiddenNeck'
@@ -435,7 +436,8 @@ export function* compileAnime25DGpuLayerSteps(
     }
     for (const layer of layers) {
       const cut = cuts.find((piece) => piece.source.name === layer.source.name)
-      if (cut) layer.cutTexture = layer.ownTexture = createCutTexture(gl, cut.pixels)
+      // (Its place is a share of the atlas, and as many of its pixels as it has: so the atlas's width.)
+      if (cut) layer.cutTexture = layer.ownTexture = createCutTexture(gl, cut.pixels, cut.source, atlasTexelsPerUnit(playback.layers, cut.pixels.width / cut.source.atlas.w))
     }
     yield
     // A piece cut out of a layer it shared draws pixels of its own, which the atlas does not hold: it does not glint.

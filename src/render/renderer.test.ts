@@ -8,6 +8,7 @@ import type {
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createAnime25DFrameWork } from '../player/performanceTelemetry'
+import { fakeGl as countingGl } from '../stage/stage.test-support'
 import { anime25DLayerUsesOwnGeometry, drawAnime25DFrame, redrawAnime25DLayers } from './renderer'
 
 test('renderer preserves collar stencil and eye mask order while skipping hidden art', () => {
@@ -555,6 +556,24 @@ test('a clipped layer drawn again over a modelled arm is cut there too', () => {
   assert.deepEqual(calls.filter(call => /^(?:draw:|uniform2f:eyeMaskChannel)/.test(call)), [
     'draw:hair:12', 'uniform2f:eyeMaskChannel:1:0', 'draw:bow:6', 'uniform2f:eyeMaskChannel:0:0',
   ])
+})
+
+test('drawn again over a modelled arm, a finer layer is read a level down from the atlas and from a texture of its own, and no sampler is left bound', () => {
+  const sampler = { bound: null as unknown, draws: [] as unknown[] }
+  const gl = countingGl({ live: {}, draws: 0, sampler }, {})
+  const own = (texels?: [number, number]) => ({ texture: {} as WebGLTexture, uv: [0, 0, 1, 1] as const, ...(texels ? { texels } : {}) })
+  const layer = (across: number, texture?: ReturnType<typeof own>): Anime25DRenderableLayer => {
+    const made = renderLayer('bow', 'headwear', 1, 6)
+    return { ...made, source: { ...made.source, w: 100, h: 50, atlas: { x: 0, y: 0, w: across * 0.1, h: across * 0.1 } }, ...(texture ? { ownTexture: texture } : {}) }
+  }
+  const finerSampler = { finer: true } as unknown as WebGLSampler
+  const bindings = { ...fakeBindings(), finerSampler, atlasLevels: { atlas: { width: 1000, height: 500, texelsPerUnit: 1 }, uniform: null, level: 1 } }
+  const frame = { viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0 }
+  // From the atlas, even and finer; from a texture of its own, finer with a level 1, finer with none, and even.
+  const layers = [layer(1), layer(2), layer(2, own([200, 100])), layer(2, own()), layer(2, own([100, 50]))]
+  redrawAnime25DLayers(gl, {} as WebGLProgram, bindings, layers, {} as WebGLTexture, frame)
+  assert.deepEqual(sampler.draws, [null, finerSampler, finerSampler, null, null])
+  assert.equal(sampler.bound, null)
 })
 
 test('a clipped layer seen from behind the face is cut there too', () => {

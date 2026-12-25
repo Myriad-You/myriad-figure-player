@@ -99,6 +99,7 @@ export class ContinuousMouthTexture {
     this.own = {
       texture,
       uv: [PAD / this.width, PAD / this.height, this.innerWidth / this.width, this.innerHeight / this.height],
+      texels: [this.innerWidth, this.innerHeight],
     }
     try {
       gl.bindTexture(gl.TEXTURE_2D, texture)

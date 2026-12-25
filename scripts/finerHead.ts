@@ -50,3 +50,23 @@ export function finerHead(layers: Layer[], atlas: FinerPicture): FinerPicture {
   for (const { layer, left, top, w, h } of places) layer.atlas = { x: left / across, y: top / down, w: 2 * w / across, h: 2 * h / down }
   return { width: across, height: down, rgba }
 }
+
+/** A pendant hanging from a finer headwear, drawn over its cut in the picture `finerHead` gives, for the player to cut out: two finer pixels to one of the check's colours. */
+export function finerPendant(playback: { layers: (Layer & { name: string, x: number, y: number })[], partProfile: { parts: unknown[] } }, atlas: FinerPicture): FinerPicture {
+  const picture = finerHead(playback.layers, atlas)
+  const host = playback.layers.find(layer => layer.name === 'headwear')!
+  const [left, top, w, h] = [host.atlas.x * picture.width, host.atlas.y * picture.height, host.atlas.w * picture.width, host.atlas.h * picture.height].map(Math.round) as [number, number, number, number]
+  // A band across it, and a block of another colour hanging free from that: an odd number of pixels across.
+  const [x0, x1, y0, y1] = [80, 121, 24, 74]
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const hung = x >= x0 && x < x1 && y >= y0 && y < y1
+      const lit = (x + y) % 2 === 0 ? CHECK : -CHECK
+      const colour = hung ? [200 + lit, 150 + lit, 50 + lit, 255] : y < y0 ? [90, 90, 160, 255] : [0, 0, 0, 0]
+      for (let c = 0; c < 4; c++) picture.rgba[((top + y) * picture.width + left + x) * 4 + c] = colour[c]!
+    }
+  }
+  const at = (x: number, y: number): [number, number] => [host.x + x / 2, host.y + y / 2]
+  playback.partProfile.parts.push({ name: 'pendant', layer: 'headwear', separate: false, box: [...at(x0, y0), ...at(x1, y1)], anchor: at((x0 + x1) / 2, y0), bone: 'head', motion: 'dangle', material: 'metal', stiffness: 0.6, weight: 0.5 })
+  return picture
+}

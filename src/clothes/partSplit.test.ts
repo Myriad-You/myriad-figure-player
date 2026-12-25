@@ -2,7 +2,7 @@ import type { Anime25DPart, Anime25DPlaybackLayer } from '../package/types'
 import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { partOfLayer, splitHangingParts, splitLayerName } from './partSplit'
+import { createCutTexture, partOfLayer, splitHangingParts, splitLayerName } from './partSplit'
 
 const PINK = [240, 170, 190]
 const GOLD = [210, 160, 40]
@@ -68,4 +68,37 @@ test('a piece found outside where its part may be, on a layer drawn at another s
   assert.equal(cutAt(1, 30).length, 1, 'one to one, it is cut')
   assert.equal(cutAt(20, 30).length, 1, 'stretched, it is cut where its box is')
   assert.equal(cutAt(20, 9).length, 0, 'found past its window, it is not the part')
+})
+
+test('a cut piece is a texture as it always was; one packed finer than the rest has smaller levels, of an even picture', () => {
+  const calls: [string, ...unknown[]][] = []
+  const gl = new Proxy({}, {
+    get: (_, name: string) => /^[A-Z]/.test(name) ? name : (...args: unknown[]) => {
+      calls.push([name, ...args])
+      return name === 'createTexture' ? {} : null
+    },
+  }) as unknown as WebGL2RenderingContext
+  const image = { width: 5, height: 4, pixels: new Uint8ClampedArray(5 * 4 * 4).fill(200) }
+  const uploaded = () => calls.filter(([name]) => name === 'texImage2D').at(-1)!
+  const min = () => calls.find(([name, , parameter]) => name === 'texParameteri' && parameter === 'TEXTURE_MIN_FILTER')![3]
+
+  const even = createCutTexture(gl, image, { w: 5, h: 4 }, 1)
+  assert.deepEqual(even.uv, [0, 0, 1, 1])
+  assert.equal(even.texels, undefined)
+  assert.deepEqual(uploaded().slice(4, 6), [5, 4])
+  assert.deepEqual([...new Set(uploaded()[9] as Uint8Array)], [157, 200])
+  assert.equal(min(), 'LINEAR')
+  assert.ok(!calls.some(([name]) => name === 'generateMipmap'))
+
+  calls.length = 0
+  const finer = createCutTexture(gl, image, { w: 2.5, h: 2 }, 1)
+  assert.deepEqual(finer.uv, [0, 0, 5 / 6, 1])
+  assert.deepEqual(finer.texels, [5, 4])
+  assert.deepEqual(uploaded().slice(4, 6), [6, 4])
+  const pixels = uploaded()[9] as Uint8Array
+  assert.deepEqual([...pixels.slice(16, 28)], [157, 157, 157, 200, 0, 0, 0, 0, 157, 157, 157, 200])
+  assert.equal(min(), 'LINEAR_MIPMAP_LINEAR')
+  assert.ok(calls.findIndex(([name]) => name === 'generateMipmap') > calls.findIndex(([name]) => name === 'texImage2D'))
+  // An atlas packed as fine all through has nothing finer.
+  assert.equal(createCutTexture(gl, image, { w: 2.5, h: 2 }, 2).texels, undefined)
 })

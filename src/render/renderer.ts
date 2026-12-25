@@ -7,7 +7,7 @@ import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { NeckSurfaceContour } from '../skin/neckSurfaceContour'
 import type { AtlasDensity } from './atlasSampling'
 import { bodyPitchUniform } from '../body/bodyLift'
-import { atlasLayerFiner } from './atlasSampling'
+import { atlasLayerFiner, texelsFiner } from './atlasSampling'
 import { ClipMasks } from './clipMasks'
 import { requiredUniform } from './webglRuntime'
 
@@ -60,6 +60,11 @@ export interface Anime25DOwnTexture {
   texture: WebGLTexture
   /** Offset and scale of the drawing within that texture, in its UVs. */
   uv: readonly [x: number, y: number, width: number, height: number]
+  /**
+   * How many texels the drawing is across and down, where the texture has a level 1: a drawing finer than the rest of
+   * the atlas is then read as such a layer of the atlas is. Without, it is read whole.
+   */
+  texels?: readonly [across: number, down: number]
 }
 
 export type Anime25DRenderKind = 'ordinary' | 'neck' | 'eyewhite' | 'iris'
@@ -98,7 +103,7 @@ export interface Anime25DRendererBindings {
   /**
    * Set while the atlas has layers packed finer than the rest: the atlas, and the finest level those are read at
    * (atlasFinerLevel): by the shader ('catmullRomLevels' has a uniform for it), or by `finerSampler` where the level is
-   * the GPU's to choose. The others, and a layer with a texture of its own, are read as if there were none.
+   * the GPU's to choose. The others are read as if there were none.
    */
   atlasLevels?: { atlas: Readonly<AtlasDensity>; uniform: WebGLUniformLocation | null; level: number }
   /** Reads the atlas no finer than level 1 (createFinerAtlasSampler); made once an atlas has finer layers. */
@@ -651,7 +656,11 @@ function bindLayerUniforms(
   if (contour) gl.uniform2fv(bindings.neckSurfaceContour, contour.bands)
   const levels = bindings.atlasLevels
   if (levels) {
-    const level = !layer.ownTexture && atlasLayerFiner(layer.source, levels.atlas) ? levels.level : 0
+    const own = layer.ownTexture
+    const finer = own
+      ? own.texels !== undefined && texelsFiner(layer.source, own.texels, levels.atlas.texelsPerUnit)
+      : atlasLayerFiner(layer.source, levels.atlas)
+    const level = finer ? levels.level : 0
     if (levels.uniform) gl.uniform1f(levels.uniform, level)
     gl.bindSampler(0, level >= 1 ? bindings.finerSampler ?? null : null)
   }
