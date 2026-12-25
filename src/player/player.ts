@@ -81,6 +81,14 @@ export class FigurePlayer {
     this.stage.setBustFade(on)
   }
 
+  /**
+   * Makes a figure held in a pose come round whole in `seconds`, for a recording that is to loop; null, as at first,
+   * does not. A whole number of breaths (3.4 s each), asked before what is recorded (see Anime25DStage.setLoop).
+   */
+  setLoop(seconds: number | null): void {
+    this.stage.setLoop(seconds)
+  }
+
   /** Blinks now, then goes on blinking at its own pace. */
   blinkNow(): void {
     this.driving.blinkNow(this.stage.animationTime())

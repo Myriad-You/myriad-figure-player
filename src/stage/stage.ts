@@ -52,6 +52,7 @@ import { Anime25DFaceFrames } from '../face/faceFrames'
 import { SpinnerSticker } from '../face/spinnerSticker'
 import { bindPoseCorrections, isPoseCorrections } from '../head/poseCorrections'
 import { FigureLighting } from '../light/lightPass'
+import { loopLength } from '../motion/loopRate'
 import { Anime25DPoseInertia } from '../motion/poseInertia'
 import { drawingOf } from '../package/drawing'
 import { FigureError } from '../package/errors'
@@ -88,6 +89,8 @@ export class Anime25DStage<Measured = unknown> {
   private readonly spinnerSticker = new SpinnerSticker()
   private readonly fade = new BustFade()
   private fadeAsked = false
+  /** The loop asked for (setLoop), seconds; 0 for none. */
+  private loop = 0
   private readonly lighting = new FigureLighting()
   /** Counts the light atlases asked for, so one loading is dropped when another is asked for meanwhile. */
   private lightAtlasAsked = 0
@@ -821,6 +824,18 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.fadeAsked = on === true
   }
 
+  /**
+   * Makes a figure held in a pose come round whole in `seconds`, for a recording that is to loop: the sway of a modelled
+   * arm held up, its wave, and the air in the hair and clothes (`hairWind`) each run at the rate nearest their own that
+   * goes a whole number of times into it. Null, as at first, lets each run at its own. The breath and the breathing
+   * body come round every 3.4 s: ask for a whole number of those. The idle sway (`idle`), crying, the
+   * thinking sticker and a light's atmosphere keep their own rates. The hand and the air jump to where the new rates
+   * have them, so ask before what is recorded.
+   */
+  setLoop(seconds: number | null): void {
+    this.loop = loopLength(seconds)
+  }
+
   private bustFade(): BustFade | null {
     return this.fadeAsked && this.playback?.anchors.groundY === undefined ? this.fade : null
   }
@@ -848,7 +863,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
       for (let step = 0; step < substeps; step += 1) {
         this.time += dt
         this.smoothDriver(dt)
-        this.body.updateSprings(dt, this.layers, this.time)
+        this.body.updateSprings(dt, this.layers, this.time, this.loop)
       }
       this.deform()
       this.glints?.update(this.time)
@@ -866,7 +881,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
       const driverStarted = performance.now()
       this.smoothDriver(dt)
       const driverFinished = performance.now()
-      this.body.updateSprings(dt, this.layers, this.time)
+      this.body.updateSprings(dt, this.layers, this.time, this.loop)
       const springsFinished = performance.now()
       driverMs += driverFinished - driverStarted
       springsMs += springsFinished - driverFinished
@@ -958,7 +973,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     faceInput.headTurn = body.secondaryDeformationFrame.headTurn ?? null
     const deformationChanges = this.face.prepare(faceInput, this.layers)
     this.armVariants.follow(this.current)
-    this.armVariants.applyOpacity(this.time)
+    this.armVariants.applyOpacity(this.time, this.loop)
     const collarMotion = body.prepareCollarMotion()
     if (this.collarClip) {
       deformCollarClipMesh(this.collarClip, collarMotion, body.neckDepth)
@@ -981,6 +996,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     context.anchors = this.playback.anchors
     context.current = e
     context.time = t
+    context.loop = this.loop
     context.deformationFrame = this.face.deformationFrame
     context.ownFace = this.face.own
     context.secondaryDeformationFrame = secondaryDeformationFrame
@@ -998,6 +1014,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
       secondaryDeformationFrame,
       t,
       e,
+      this.loop,
     )
     this.armVariants.applyLift(t, secondaryDeformationFrame, this.renderFrame)
     if (work) work.savedUploadBytes += settledBytes

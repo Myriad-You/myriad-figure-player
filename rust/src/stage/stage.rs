@@ -21,6 +21,7 @@ use crate::figure::Body;
 use crate::hair::{Hair, HairFrame};
 use crate::arm3d::reach::Aim;
 use crate::hit::{Hit, Region};
+use crate::loop_rate::Air;
 use crate::mesh::Mesh;
 use crate::mouth::{ContinuousMouth, MouthTexture};
 use crate::own_features::Covering;
@@ -200,6 +201,9 @@ pub struct StageFrame<'a> {
     /// Her physics (the driver's `physics`): off, her hair, her chest's volume, her soft parts,
     /// her arms' swing, her standing body's give and her earrings hold still as she is posed.
     pub physics: bool,
+    /// The loop a modelled arm's held sway and wave and the breeze come round in, seconds; 0 for none
+    /// (`FigurePlayer::set_loop`).
+    pub loop_seconds: f64,
 }
 
 /// Nothing of her body directed: each control at rest, its weight none.
@@ -208,7 +212,7 @@ static NO_DIRECTION: std::sync::LazyLock<Driver> = std::sync::LazyLock::new(Driv
 impl<'a> StageFrame<'a> {
     /// A frame that draws `driver` as it is: followed, aimed and drawn the same, nothing directed,
     /// her jaw as her mouth asks, her sticker faces still, no thinking sticker, her own silly mouth
-    /// drawn, idle and breathing. Set the other fields on it as a driving has them.
+    /// drawn, idle and breathing, in no loop. Set the other fields on it as a driving has them.
     pub fn new(t: f64, elapsed: f64, driver: &'a Driver) -> StageFrame<'a> {
         StageFrame {
             t,
@@ -226,6 +230,7 @@ impl<'a> StageFrame<'a> {
             breathing: true,
             breath: true,
             physics: true,
+            loop_seconds: 0.0,
         }
     }
 }
@@ -675,7 +680,7 @@ impl Stage {
         let yaw = self.torso.step(own, responded[Key::body], elapsed, follow, standing, directed_turn);
         // Held for a picture, she is not idle (the Mac's `idle`): no breath lifts her, no breeze
         // stirs her hair.
-        let idle = frame.idle;
+        let air = Air { wind: frame.idle, loop_seconds: frame.loop_seconds };
         let breath = self.breathe(frame.breath, elapsed);
         self.posture.step(responded, t, elapsed, frame.breathing, breath);
         let posture = self.posture.field(playback, d, frame.authority[Key::bodyLift].clamp(0.0, 1.0), frame.authority[Key::bodyPitch].clamp(0.0, 1.0));
@@ -801,7 +806,7 @@ impl Stage {
             self.modelled.request(&asked);
             // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
             self.modelled.make_way(self.gestures.calls());
-            self.modelled.apply_opacity(t, &mut shown);
+            self.modelled.apply_opacity(t, frame.loop_seconds, &mut shown);
             self.gestures.step(t, self.modelled.leaves());
             self.gestures.apply_opacity(t, &mut shown);
             shown
@@ -863,7 +868,7 @@ impl Stage {
                 if !visible {
                     continue;
                 }
-                swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
+                swing.apply(t, frame.physics, air, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
             }
         }
         self.base.clone_from(&self.positions);
@@ -879,7 +884,7 @@ impl Stage {
             activation: self.activation,
             amplitude: [d[Key::fhAmp], d[Key::physAmp] / 0.5],
             softness: [d[Key::fhSoft], d[Key::soft]],
-            idle,
+            air,
             physics: frame.physics,
             bangs: [d[Key::bangL], d[Key::bangC], d[Key::bangR]],
         };
@@ -956,7 +961,7 @@ impl Stage {
         for attachment in &self.attachments {
             for host in attachment.hosts().into_iter().flatten() {
                 if let Some(i) = swings.iter().position(|s| s.layer == host) {
-                    swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
+                    swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, air);
                 }
             }
             let mut carry = attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
@@ -966,7 +971,7 @@ impl Stage {
             carried.extend(carry);
         }
         for swing in swings {
-            swing.apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
+            swing.apply(mesh, &mut self.positions, &carried, t, frame.physics, air);
         }
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.

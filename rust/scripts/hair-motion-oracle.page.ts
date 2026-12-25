@@ -17,6 +17,8 @@ interface Request {
   sampled: number[]
   dt: number
   switches: Partial<Anime25DDriver>
+  /** The loop asked for (`setLoop`), seconds; none if absent. */
+  loop?: number
 }
 
 /** The stage's own driver and its pose inertia: what it draws from and what it hands back (`release`). */
@@ -37,7 +39,7 @@ function numbers(driver: Anime25DDriver): Record<string, number> {
 /** As short as still reads back to the same Float32. */
 const f32 = (v: number) => Number(Math.fround(v).toPrecision(9))
 
-export async function run({ playback, frames, sampled, dt, switches }: Request): Promise<unknown> {
+export async function run({ playback, frames, sampled, dt, switches, loop }: Request): Promise<unknown> {
   const canvas = document.createElement('canvas')
   // With no blinks, sway, breeze or pointer, nothing in it is random; seeded all the same.
   let seed = 1
@@ -45,6 +47,7 @@ export async function run({ playback, frames, sampled, dt, switches }: Request):
   const { width, height } = playback.pixelCanvas
   player.resize(width, height, 1)
   await player.loadAtlas('/atlas.png')
+  if (loop !== undefined) player.setLoop(loop)
   const stage = (player as unknown as { stage: Stage }).stage
   const drivers: unknown[] = []
   const samples: unknown[] = []

@@ -60,9 +60,9 @@ public struct RigAttachmentBindings: Sendable {
     }
     /// The pendulums' clock and pose this frame (settleDependentLayers's `time`, `current`).
     public struct Swing: Sendable {
-        public let time, yaw, nod: Double, enabled, wind: Bool
-        /// `wind`: whether idle air stirs what swings by chains it is given (`hairWind`).
-        public init(time: Double, yaw: Double, nod: Double, enabled: Bool, wind: Bool = false) { self.time = time; self.yaw = yaw; self.nod = nod; self.enabled = enabled; self.wind = wind }
+        public let time, yaw, nod: Double, enabled, wind: Bool, loop: Double
+        /// `wind`: whether idle air stirs what swings by chains it is given (`hairWind`), coming round whole in `loop` seconds (0: never).
+        public init(time: Double, yaw: Double, nod: Double, enabled: Bool, wind: Bool, loop: Double) { self.loop = loop; self.time = time; self.yaw = yaw; self.nod = nod; self.enabled = enabled; self.wind = wind }
     }
     /// What hanging physics reads at binding: the inventory, the face for pendulum scale and side, and pixels.
     public struct Hanging: Sendable {
@@ -334,7 +334,7 @@ public struct RigAttachmentBindings: Sendable {
         let id = entry.source.id
         guard var mesh = hosts[id]?.mesh, let transform = transforms[id] ?? mesh.transform else { return }
         var at = vertices[id] ?? entry.rest
-        entry.swing[0].apply(time: swing.time,physics: swing.enabled,wind: swing.wind,rest: entry.rest,deformed: &at,transform: transform)
+        entry.swing[0].apply(time: swing.time,physics: swing.enabled,wind: swing.wind,rest: entry.rest,deformed: &at,transform: transform,loop: swing.loop)
         transforms[id] = transform; vertices[id] = at; dirty.insert(id)
         try mesh.update(deformed: at,transform: transform); hosts[id]!.mesh = mesh
     }

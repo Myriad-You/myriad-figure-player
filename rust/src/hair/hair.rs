@@ -10,6 +10,7 @@ use std::f64::consts::PI;
 
 use crate::glint::js_hypot;
 use crate::hang::{Carry, Hang};
+use crate::loop_rate::Air;
 use crate::mesh::Mesh;
 use crate::package::{Playback, ShellProfile, Strand};
 use crate::shell::{self, Mode, clamp};
@@ -326,8 +327,8 @@ pub struct HairFrame<'a> {
     /// and how soft their tips are (`fhSoft`, `soft`): `[front, rear]`.
     pub amplitude: [f64; 2],
     pub softness: [f64; 2],
-    /// Idle, a breeze stirs it (the Mac's `idle`).
-    pub idle: bool,
+    /// The breeze that stirs it, idle.
+    pub air: Air,
     /// Her physics (the driver's `physics`): off, her locks hold as they are and add nothing.
     pub physics: bool,
     /// How far her fringe's left, middle and right are pushed across (`bangL`, `bangC`, `bangR`).
@@ -408,7 +409,7 @@ impl Hair {
                     y += (base[v][1] as f64 - rest[v][1] as f64) * w;
                 }
                 let [x, y] = support([x, y], lock.root);
-                let wind = if f.idle { 1.8 * (f.t * 0.8 + lock.phase).sin() + (f.t * 1.9 + lock.phase * 2.3).sin() } else { 0.0 };
+                let wind = if f.air.wind { f.air.at(f.t, lock.phase) } else { 0.0 };
                 let t = Tuning {
                     omega: tuning.omega * lock.stiffness.sqrt() * lock.frequency,
                     damping: tuning.damping * lock.damping_ratio,

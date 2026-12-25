@@ -1,5 +1,6 @@
 import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../package/types'
 import type { ChainWeights, GivenChains } from './givenChains'
+import { breezeAt } from '../motion/loopRate'
 import { alongChain, chainWeights, givenChainsOf, isGarmentPiece } from './givenChains'
 import { RestBrake } from './restBrake'
 
@@ -151,11 +152,6 @@ const TAPER = 1
 /** Where along it cloth springs as its material says: near its tip, which is what is seen to swing. */
 const TAPER_PIVOT = 0.85
 
-/** The air through a figure: the hair's wind (hairPhysics.ts), so cloth and hair stir together. */
-function windAt(time: number, phase: number): number {
-  return 1.8 * Math.sin(time * 0.8 + phase) + Math.sin(time * 1.9 + phase * 2.3)
-}
-
 /**
  * How a push grows down each kind, as a power of how far along it is: what is held at its root is pushed as a lever
  * is, the more the further out (1); a cord whips more than that (under 1), a charm swings whole (0). A skirt lies on
@@ -266,6 +262,8 @@ export class PiecePhysics {
   readonly given: boolean
   private time = Number.NaN
   private hanging = 0
+  /** The loop its air comes round in, seconds; 0 for none. */
+  private loop = 0
   private readonly phase: number
   /** The screen's linear map at rest (the first frame): which way is down as drawn. */
   private restMap: [number, number, number, number] | null = null
@@ -328,13 +326,14 @@ export class PiecePhysics {
   /**
    * Moves the garment's vertices (`deformed`, local px, as `transform` puts them on screen) by the chains, after
    * stepping them to `time` (s). With physics off it holds them where the garment carries them; with `wind`, idle
-   * air stirs them as it does the hair. Returns whether a vertex moved.
+   * air stirs them as it does the hair, coming round whole in `loop` seconds (0: never). Returns whether a vertex moved.
    */
-  apply(time: number, physics: boolean, wind: boolean, rest: Float32Array, deformed: Float32Array, transform: Float32Array): boolean {
+  apply(time: number, physics: boolean, wind: boolean, rest: Float32Array, deformed: Float32Array, transform: Float32Array, loop = 0): boolean {
     const dt = Number.isFinite(this.time) ? Math.min(1 / 15, Math.max(0, time - this.time)) : 0
     const settle = !Number.isFinite(this.time) || !physics || this.hanging > 0
     if (dt > 0 || !Number.isFinite(this.time)) this.hanging = Math.max(0, this.hanging - 1)
     this.time = time
+    this.loop = loop
     const [a, b, , c, d, , tx, ty] = transform as unknown as number[]
     this.restMap ??= [a!, b!, c!, d!]
     for (const chain of this.chains) carry(chain, rest, deformed, a!, b!, c!, d!, tx!, ty!)
@@ -504,7 +503,7 @@ export class PiecePhysics {
       const omega = brake.rate(2 * Math.PI * frequency[i]!)
       const s = chain.along[i]!
       const lever = s ** LEVER[this.kind]
-      const blown = sway ? sway * s * windAt(time, across - 0.9 * s) * omega * omega : 0
+      const blown = sway ? sway * s * breezeAt(time, across - 0.9 * s, this.loop) * omega * omega : 0
       const ux = offset[i * 2]!; const uy = offset[i * 2 + 1]!
       const vx = velocity[i * 2]!; const vy = velocity[i * 2 + 1]!
       let ax = omega * omega * (targetX - ux) - 2 * damping * omega * vx - drive * lever * carriedAcceleration[i * 2]! + blown

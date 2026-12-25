@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::frame::FigureCore;
+use crate::loop_rate::Air;
 use crate::package::{Layer, PartProfile};
 use crate::piece_swing::{PieceKind, PiecePhysics, for_layer, kind_of, material_of, soft_limit};
 
@@ -119,7 +120,7 @@ fn a_piece_swings_step_by_step_as_the_typescript_player_swings_it() {
             let [dx, dy, shear] = ["dx", "dy", "shear"].map(|k| step[k].as_f64().unwrap());
             let mut deformed: Vec<[f32; 2]> = rest.iter().map(|r| [(r[0] as f64 + dx + shear * r[1] as f64) as f32, (r[1] as f64 + dy) as f32]).collect();
             let transform: [f32; 9] = numbers(&step["transform"]).iter().map(|&v| v as f32).collect::<Vec<_>>().try_into().unwrap();
-            let moved = physics.apply(step["time"].as_f64().unwrap(), step["physics"].as_bool().unwrap(), step["wind"].as_bool().unwrap(), &rest, &mut deformed, &transform);
+            let moved = physics.apply(step["time"].as_f64().unwrap(), step["physics"].as_bool().unwrap(), Air { wind: step["wind"].as_bool().unwrap(), loop_seconds: step["loop"].as_f64().unwrap_or(0.0) }, &rest, &mut deformed, &transform);
             let Some(sample) = samples.get(next).filter(|s| s["step"].as_u64() == Some(index as u64)) else { continue };
             next += 1;
             assert_eq!(moved, sample["moved"].as_bool().unwrap(), "{name} step {index}: moved");
@@ -374,6 +375,7 @@ fn drive(mut core: FigureCore, figure: &Value) -> f32 {
         // The switches it does not read are the host's to play, and off here.
         assert!(core.set_switch(switch, on.as_bool().unwrap()) || !on.as_bool().unwrap(), "{switch}");
     }
+    core.set_loop(figure.get("loop").and_then(Value::as_f64));
     let dt = figure["dt"].as_f64().unwrap();
     let samples = figure["samples"].as_array().unwrap();
     let (mut next, mut worst) = (0, 0.0f32);
@@ -414,10 +416,11 @@ fn a_figures_piece_swings_as_the_typescript_player_swings_it() {
     // where her body carries it, and her neck as it is; the skirt with her torso's shell off, which the reference player
     // carries whole and does not swing; the collar fading in at frame 40, not swung nor stepped until it shows, unless
     // what rides it shows (a brooch, the bake figure's necklace, a gesture arm raised) or a modelled arm follows it,
-    // when it swings hidden too; not for gesture arms riding it put down.
+    // when it swings hidden too; not for gesture arms riding it put down. And the skirt in a breeze that comes round in
+    // a loop, which its own breeze would have stand elsewhere.
     let oracle = oracle();
     let figures = oracle["figures"].as_array().unwrap();
-    assert_eq!(figures.len(), 10);
+    assert_eq!(figures.len(), 11);
     for figure in figures {
         let name = figure["name"].as_str().unwrap();
         let worst = drive(package(figure, true), figure);
@@ -428,6 +431,12 @@ fn a_figures_piece_swings_as_the_typescript_player_swings_it() {
             assert!(still < PLACE, "{name}: {still} px off");
         } else {
             assert!(still > 1.0, "{name}: {still} px off without its swing");
+        }
+        if figure.get("loop").is_some() {
+            let mut own = figure.clone();
+            own.as_object_mut().unwrap().remove("loop");
+            let own = drive(package(figure, true), &own);
+            assert!(own > 0.1, "{name}: {own} px off in its own breeze");
         }
         eprintln!("{name}: worst place {worst} px; {still} px without its swing");
     }
@@ -468,7 +477,7 @@ fn a_piece_with_its_physics_off_goes_as_its_garment_carries_it_and_settles_from_
     for f in 0..10 {
         let mut deformed: Vec<[f32; 2]> = rest.iter().map(|r| [r[0] + f as f32 * 10.0, r[1]]).collect();
         let carried = deformed.clone();
-        assert!(!physics.apply(f as f64 / 30.0, false, false, &rest, &mut deformed, &identity));
+        assert!(!physics.apply(f as f64 / 30.0, false, Air { wind: false, loop_seconds: 0.0 }, &rest, &mut deformed, &identity));
         assert_eq!(deformed, carried);
     }
 }
@@ -487,4 +496,13 @@ fn a_parts_chains_are_read_within_their_limits_only() {
     for given in bad {
         assert!(!read(given.clone()), "{given}");
     }
+}
+
+#[test]
+fn a_loop_no_number_holds_a_rate_for_is_none() {
+    for seconds in [1e-308, 1e308, f64::INFINITY, f64::NAN, 0.0, -3.4] {
+        assert_eq!(crate::loop_rate::loop_rate(1.9, seconds, std::f64::consts::TAU), 1.9, "{seconds}");
+    }
+    assert_eq!((crate::loop_rate::loop_rate(1.15, 3.4, 1.0), crate::loop_rate::loop_rate(0.13, 3.4, 1.0)), (4.0 / 3.4, 1.0 / 3.4));
+    assert_eq!([None, Some(f64::NAN), Some(f64::INFINITY), Some(-3.4), Some(3.4)].map(crate::loop_rate::loop_length), [0.0, 0.0, 0.0, 0.0, 3.4]);
 }

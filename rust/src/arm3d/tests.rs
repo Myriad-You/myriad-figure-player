@@ -63,6 +63,9 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         ("bustHeld", "bust", false, 0.0, false, false, 1.0),
         ("bustWaveAway", "bust", true, 0.0, false, true, -1.0),
         ("bustCaught", "bust", false, 0.0, false, false, -1.0),
+        ("bustHeldLoop", "bust", false, 0.0, false, false, 1.0),
+        ("bustWaveLoop", "bust", true, 0.0, false, false, 0.0),
+        ("figureWaveLoop", "figure", true, 1.0, true, false, 1.0),
     ] {
         let shape = Shape::of(&model(&oracle, model_name), 100.0, 50.0);
         let hung = hang.then(|| Hang {
@@ -71,6 +74,9 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             fore: 270.0,
         });
         let mut motion = Motion::new(&shape, wave, side, keep, hung, away);
+        if name.ends_with("Loop") {
+            motion.loop_seconds = 3.4;
+        }
         let anchor = shape.rest.s;
         let expected = &oracle[name];
         near_pose(&super::carry::worn_on(&motion, &shape), &expected["worn"], &format!("{name} worn"));

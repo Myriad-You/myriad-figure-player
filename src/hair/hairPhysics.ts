@@ -1,4 +1,5 @@
 import type { HairChain, HairChainTuning } from './hairChain'
+import { breezeAt } from '../motion/loopRate'
 import { stepHairChain } from './hairChain'
 
 const COMPOSITE_TAIL_START = 0.2
@@ -78,6 +79,8 @@ export interface Anime25DHairSpringFrame {
   wind: boolean
   faceScale: number
   time: number
+  /** The loop the wind comes round in, seconds; 0 or absent for none. */
+  loop?: number
   /** Softness drivers: a softer lock bends more toward its tip. */
   frontSoft: number
   rearSoft: number
@@ -206,9 +209,7 @@ export function stepAnime25DHairLayerSprings(
     const soft = Math.max(0, layer.frontHair ? frame.frontSoft : frame.rearSoft)
     for (const spring of layer.springs) {
       const wind =
-        windAmplitude *
-        (1.8 * Math.sin(frame.time * 0.8 + spring.phase) +
-          Math.sin(frame.time * 1.9 + spring.phase * 2.3))
+        windAmplitude * breezeAt(frame.time, spring.phase, frame.loop ?? 0)
       // Longer locks swing slower, as a pendulum does.
       chainTuning.omega = base.omega * Math.sqrt(spring.stiffnessScale) * (spring.frequencyScale ?? 1)
       chainTuning.damping = base.damping * (spring.dampingRatioScale ?? 1)

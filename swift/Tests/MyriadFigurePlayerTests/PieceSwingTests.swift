@@ -86,7 +86,7 @@ private func runLayer(_ run: [String: Any]) throws -> RigPlaybackDocument.Layer 
             let dx = number(step["dx"]), dy = number(step["dy"]), shear = number(step["shear"])
             var deformed = rest.map { SIMD2(Float(Double($0.x) + dx + shear * Double($0.y)), Float(Double($0.y) + dy)) }
             let transform = try #require(step["transform"] as? [Any]).map { Float(number($0)) }
-            let moved = physics.apply(time: number(step["time"]), physics: try #require(step["physics"] as? Bool), wind: try #require(step["wind"] as? Bool), rest: rest, deformed: &deformed, transform: transform)
+            let moved = physics.apply(time: number(step["time"]), physics: try #require(step["physics"] as? Bool), wind: try #require(step["wind"] as? Bool), rest: rest, deformed: &deformed, transform: transform, loop: step["loop"].map(number) ?? 0)
             guard next < samples.count, samples[next]["step"] as? Int == index else { continue }
             let sample = samples[next]; next += 1
             #expect(moved == sample["moved"] as? Bool, "\(name) step \(index): moved")
@@ -140,7 +140,7 @@ private func runLayer(_ run: [String: Any]) throws -> RigPlaybackDocument.Layer 
     for f in 0..<10 {
         var deformed = rest.map { SIMD2($0.x + Float(f) * 10, $0.y) }
         let carried = deformed
-        #expect(!physics.apply(time: Double(f) / 30, physics: false, wind: false, rest: rest, deformed: &deformed, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1]))
+        #expect(!physics.apply(time: Double(f) / 30, physics: false, wind: false, rest: rest, deformed: &deformed, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], loop: 0))
         #expect(deformed == carried)
     }
 }
@@ -194,7 +194,9 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
             let time = Double(i) / 60, u = min(1, Double(i) / 30)
             var driver = RigDriver()
             driver.torsoTurn = 0.6 * u * u * (3 - 2 * u); driver.body = 0.4 * u; driver.idle = i <= 45; driver.hairWind = i > 45; driver.phys = i < 70 || i > 80
-            let input = RigPhysicalMotion.Input(driver: driver, time: time)
+            var input = RigPhysicalMotion.Input(driver: driver, time: time)
+            // (The breeze at its own rates, then in a loop.)
+            input.loopSeconds = i > 65 ? 3.4 : 0
             try a.step(input, elapsed: 1.0 / 60); try b.step(input, elapsed: 1.0 / 60)
             // (Her visible clock a little ahead of her physical one: the swing goes by the physical.)
             let visible = RigVisibleMotion.Input(driver: driver, time: time + 0.25, irisRebound: RigIrisRebound(), closedEyes: RigClosedEyePresentation(layers: a.document.features))
@@ -202,7 +204,7 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
             let carried = try #require(try b.present(physical: input, visible: visible).layers.first { $0.id == id })
             #expect(swung.transform == carried.transform)
             var expected = carried.positions
-            physics.apply(time: time, physics: driver.phys, wind: driver.hairWind, rest: g.rest, deformed: &expected, transform: carried.transform)
+            physics.apply(time: time, physics: driver.phys, wind: driver.hairWind, rest: g.rest, deformed: &expected, transform: carried.transform, loop: input.loopSeconds)
             #expect(swung.positions == expected, "\(name) frame \(i)")
             off = max(off, zip(swung.positions, carried.positions).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0)
         }

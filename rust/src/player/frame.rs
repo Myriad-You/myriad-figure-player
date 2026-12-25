@@ -698,6 +698,11 @@ impl FigureCore {
         self.player.pose_frame(pose)
     }
 
+    /// Makes her, held in a pose, come round whole in `seconds`, for a recording that is to loop (`FigurePlayer::set_loop`).
+    pub fn set_loop(&mut self, seconds: Option<f64>) {
+        self.player.set_loop(seconds);
+    }
+
     /// For a host that draws her modelled arms as well as her frame (this crate's `Renderer`, with `step_pose`): her
     /// body answers a hand raised on them too, as the TypeScript player's does (`gestureCarry` of every side's raised
     /// gesture, `Anime25DArmVariants.raised`). Off at first (`gesture-arms`).

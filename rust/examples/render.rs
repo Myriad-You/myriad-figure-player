@@ -16,6 +16,7 @@
 //! With `POSE_OUT` naming a file, the last frame's own pose is written to it (`FigurePlayer::get_pose`); with `POSE_IN`
 //! naming a pose's JSON, any of the three players', that pose is drawn after the last frame (with `POSE_TO` another's,
 //! blended `POSE_SHARE` of the way to it), as `scripts/poses.ts` has the TypeScript player draw one.
+//! With `LOOP` a number of seconds, what moves her by itself is to come round whole in it (`FigurePlayer::set_loop`).
 //! With `GLINTS` set, the highlights found on her jewellery and each frame's glints are written to stderr.
 
 use myriad_figure_player::package::Playback;
@@ -171,6 +172,7 @@ fn main() {
         assert!(player.driving_mut().basic.set_switch(switch, false), "{switch}");
     }
     assert!(player.driving_mut().basic.set_switch("physics", std::env::var("PHYSICS").map_or(true, |v| v != "0")));
+    player.set_loop(std::env::var("LOOP").ok().map(|v| v.parse().unwrap()));
     let glints = std::env::var_os("GLINTS").is_some();
     if glints {
         for (layer, spots) in &player.rig().playback.glints {

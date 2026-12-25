@@ -155,10 +155,10 @@ impl Arms {
         self.sides.iter().any(|(_, side, _)| side.followed().any(|l| l == layer))
     }
 
-    /// `applyOpacity`, both sides.
-    pub fn apply_opacity(&mut self, t: f64, opacities: &mut [[f32; 4]]) {
+    /// `applyOpacity`, both sides: what an arm does held comes round in `loop_seconds` (0: none).
+    pub fn apply_opacity(&mut self, t: f64, loop_seconds: f64, opacities: &mut [[f32; 4]]) {
         for (_, side, _) in &mut self.sides {
-            side.apply_opacity(t, opacities);
+            side.apply_opacity(t, loop_seconds, opacities);
         }
     }
 

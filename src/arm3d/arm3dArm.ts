@@ -969,11 +969,13 @@ export class Arm3DSide {
 
   /**
    * Steps the arm to `time`. Hanging, it is raised to the gesture wanted along that gesture's own way; already
-   * up (or aimed), it goes straight on to the next thing wanted. Writes the layers' opacity.
+   * up (or aimed), it goes straight on to the next thing wanted. Writes the layers' opacity. `loop`: the seconds
+   * what it does held comes round in (0: none).
    */
-  applyOpacity(time: number): void {
+  applyOpacity(time: number, loop = 0): void {
     const shown = this.shown
     if (!shown) return
+    for (const g of this.gestures) g.motion.loop = loop
     this.dt = this.time === null ? 0 : Math.min(0.1, Math.max(0, time - this.time))
     this.time = time
     // A standing figure's, its whole arm drawn hanging (its hand too, or not found sure enough).

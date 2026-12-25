@@ -114,6 +114,8 @@ extension Arm3D {
         let away: Double
         private(set) var walkF = [0.0], walkA = [0.0]
         var wanted = false
+        /// The loop its held motion comes round in, seconds; 0 for none.
+        var loop = 0.0
         let figure: Bool
 
         /// `out`: which way is away from her body for a standing figure's arm (1 the picture's right, −1 its left),
@@ -378,6 +380,9 @@ extension Arm3D {
             return (du, df, blendHands(a, b, smoothstep(handTurns.0, handTurns.1, ff)))
         }
 
+        /// How often a second what it does held at `hz` comes round, in its loop.
+        private func rate(_ hz: Double) -> Double { RigLoopRate.rate(hz, loop: loop, turn: 1) }
+
         /// `pose`: the arm now, from its shoulder at `anchor`.
         func pose(_ anchor: V3) -> Pose {
             let shaped = shape(keyAt(p.x))
@@ -392,12 +397,12 @@ extension Arm3D {
             // Past the gesture the forearm runs on a little; held, it waves about the elbow.
             let ramp = sway
             var turn = Swift.max(p.x - 1, 0) * -0.9
-            let waveAmp = figure ? 0.2 : bustWave, waveHz = figure ? 1.6 : bustWaveHz
+            let waveAmp = figure ? 0.2 : bustWave, waveHz = rate(figure ? 1.6 : bustWaveHz)
             if wave {
                 turn += ramp * waveAmp * sin(held * tau * waveHz)
             } else {
                 let drift = figure ? 0 : holdDrift
-                let slow = 0.025 * sin(held * tau * 0.4), drifted = drift * sin(held * tau * 0.13)
+                let slow = 0.025 * sin(held * tau * rate(0.4)), drifted = drift * sin(held * tau * rate(0.13))
                 turn += ramp * (slow + drifted)
             }
             df = spin(df, turn)
@@ -410,7 +415,7 @@ extension Arm3D {
             let e = add(s, mul(du, upper))
             let w = add(e, mul(df, foreAt(p.x)))
             let waveWrist = figure ? 0.12 : 0.08, holdWristNow = figure ? 0 : holdWrist
-            let wrist = wave ? -ramp * waveWrist * sin(held * tau * waveHz - 0.9) : ramp * holdWristNow * sin(held * tau * 0.21)
+            let wrist = wave ? -ramp * waveWrist * sin(held * tau * waveHz - 0.9) : ramp * holdWristNow * sin(held * tau * rate(0.21))
             let wristTurn = turn + flick.x + wrist
             return Pose(s: s, e: e, w: w, hand: hand.map { add(w, spin($0, wristTurn)) })
         }

@@ -59,10 +59,15 @@ for (const [name, model, wave, side, keep, hang, away] of [
   ['bustHeld', bust, false, 0, false, false, 1],
   ['bustWaveAway', bust, true, 0, false, true, -1],
   ['bustCaught', bust, false, 0, false, false, -1],
+  // The held sway and wave to come round whole in 3.4 s (`loop`).
+  ['bustHeldLoop', bust, false, 0, false, false, 1],
+  ['bustWaveLoop', bust, true, 0, false, false, 0],
+  ['figureWaveLoop', figure, true, 1, true, false, 1],
 ] as const) {
   const shape = arm3DShape(model, 100, 50)
   const hung = hang ? { rest: { s: shape.rest.s, e: [shape.rest.e[0] + 20, shape.rest.e[1] - 10, 5], w: [shape.rest.w[0] + 30, shape.rest.w[1] - 30, 10] }, upper: 220, fore: 270 } as any : undefined
   const motion = new Arm3DMotion(shape, wave, side, keep, hung, away)
+  if (name.endsWith('Loop')) motion.loop = 3.4
   const anchor = shape.rest.s
   const frames: unknown[] = []
   let t = 0

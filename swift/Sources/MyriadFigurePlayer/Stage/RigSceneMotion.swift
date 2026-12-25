@@ -284,7 +284,7 @@ public struct RigSceneMotion: Sendable {
         // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
         modelled.request(gestures.follow(visible.driver,modelled: modelled.gestures))
         modelled.makeWay(gestures.calls)
-        modelled.applyOpacity(time: visible.time,&opacities)
+        modelled.applyOpacity(time: visible.time,loop: input.loopSeconds,&opacities)
         gestures.applyOpacity(time: visible.time,&opacities,free: modelled.leaves)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
         // Worked out this frame (`worked`, deformLayers): shown, or others cut to its drawing whatever its own opacity
@@ -293,7 +293,7 @@ public struct RigSceneMotion: Sendable {
         let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
         var dirty = Set<Int>(), evaluated = Set<Int>()
-        for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,dirty: &dirty,evaluated: &evaluated) }
+        for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,loop: input.loopSeconds,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
         // (Shown before she is ever stepped: where her head has them.)
@@ -386,7 +386,7 @@ public struct RigSceneMotion: Sendable {
         }
     }
     /// One primary layer this frame: its keyed multiply colour, its shader transform, and its vertices when they move.
-    private mutating func presentLayer(_ i: Int, sample: RigVisibleMotion.Sample, change: Int, required: Set<Int>, driver e: RigDriver, time: Double, dirty: inout Set<Int>, evaluated: inout Set<Int>) throws {
+    private mutating func presentLayer(_ i: Int, sample: RigVisibleMotion.Sample, change: Int, required: Set<Int>, driver e: RigDriver, time: Double, loop: Double, dirty: inout Set<Int>, evaluated: inout Set<Int>) throws {
         let g = bindings.geometry.layers[i], s = g.entry.source, id = g.id
         var layer = bindings.layers[i]
         // A swinging piece moves every frame, whatever else changed.
@@ -417,7 +417,7 @@ public struct RigSceneMotion: Sendable {
             // A split garment's piece swings from where its garment carried it (layerFrameDeformation.ts), its screen the
             // layer's own transform.
             if var swing = layer.pieceSwing {
-                swing.apply(time: time,physics: e.phys,wind: e.hairWind,rest: g.rest,deformed: &vertices,transform: transforms[id]!)
+                swing.apply(time: time,physics: e.phys,wind: e.hairWind,rest: g.rest,deformed: &vertices,transform: transforms[id]!,loop: loop)
                 layer.pieceSwing = swing
             }
             if vertices != positions[id] { dirty.insert(id) }
@@ -452,7 +452,7 @@ public struct RigSceneMotion: Sendable {
         let geometry = bindings.geometry, a = document.anchors, e = input.driver
         // Attachments settle in draw order with their pendulums (settleDependentLayers): a piece hung from another
         // attachment reads it as already swung this frame.
-        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,worked: worked,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys,wind: e.hairWind))
+        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,worked: worked,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys,wind: e.hairWind,loop: input.loopSeconds))
         let finalHosts = final.hosts, finalTransforms = final.transforms, finalDirty = final.dirtyGeometry
         for i in bindings.layers.indices { bindings.layers[i].earwear = bindings.surfaces.attachments.entries[i].earwear }
         bindings.hosts = finalHosts

@@ -16,6 +16,11 @@
 //
 //   pnpm exec tsx rust/scripts/hair-motion-oracle.ts wind > rust/fixtures/hair-wind-oracle.json
 //
+// With `loop`, the same again on the first shell alone, the breeze to come round whole in 3.4 s (`setLoop`, the file's
+// `loop`).
+//
+//   pnpm exec tsx rust/scripts/hair-motion-oracle.ts loop > rust/fixtures/hair-loop-oracle.json
+//
 // With `standing`, the back hair of a standing figure alone (`anchors.groundY`): turned and nodded by keys, which is
 // drawn in finer cells than it swings by, and by the computed head, which is not.
 //
@@ -101,8 +106,9 @@ function tailLayers(): Array<{ x: number, y: number, w: number, h: number }> {
 
 async function main(): Promise<void> {
   const mode = process.argv[2]
-  if (mode !== undefined && mode !== 'wind' && mode !== 'standing' && mode !== 'tails') throw new Error(`unknown mode ${mode}: wind, standing, tails or none`)
-  const wind = mode === 'wind'
+  if (mode !== undefined && mode !== 'wind' && mode !== 'loop' && mode !== 'standing' && mode !== 'tails') throw new Error(`unknown mode ${mode}: wind, loop, standing, tails or none`)
+  const loop = mode === 'loop' ? 3.4 : undefined
+  const wind = mode === 'wind' || loop !== undefined
   const standing = mode === 'standing'
   const tied = mode === 'tails'
   const root = new URL('../../', import.meta.url)
@@ -129,7 +135,7 @@ async function main(): Promise<void> {
     ? [{ ...hair.shells[0], layers: hair.shells[0].layers.filter((c: { layer: { name: string } }) => c.layer.name === 'back-hair') }]
     : tied
       ? [{ ...hair.shells[0], layers: tailLayers().map(layer => ({ layer })) }]
-      : hair.shells
+      : loop !== undefined ? hair.shells.slice(0, 1) : hair.shells
   const drawn = shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
     const pin = shell.shellProfile.hair.hairlinePin
     const mode = pin.mode ?? (shell.shellProfile.source === 'anchor-derived' ? 'strand-roots' : 'rectangle')
@@ -177,13 +183,14 @@ async function main(): Promise<void> {
       const { dt, switches, frames } = play(how)
       const [first, every] = tied ? [2, 0.25 / dt] : [9, 0.1 / dt]
       const sampled = frames.map((_, i) => i).filter(i => i < first || (i + 1) % Math.round(every) === 0)
-      const request = JSON.stringify({ playback, frames, sampled, dt, switches })
+      const request = JSON.stringify({ playback, frames, sampled, dt, switches, loop })
       runs.push({ ...(tied ? { dt, switches, frames } : {}), playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
     }
     const { dt, switches, frames } = play({})
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : standing ? ' The back hair of a standing figure alone, turned and nodded by keys and by the computed head.' : tied ? ' Back hair tied in tails, each run with its own `dt`, `switches` and `frames`.' : ''),
+      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ` The breeze in her hair on (\`hairWind\`)${loop === undefined ? '' : ', to come round whole in `loop` seconds (`setLoop`)'}, her breath off.` : standing ? ' The back hair of a standing figure alone, turned and nodded by keys and by the computed head.' : tied ? ' Back hair tied in tails, each run with its own `dt`, `switches` and `frames`.' : ''),
       ...(tied ? {} : { dt, switches, frames }),
+      ...(loop === undefined ? {} : { loop }),
       runs,
     })}\n`)
   }

@@ -46,7 +46,7 @@ public struct RigHairMotion: Sendable {
     }
     mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { binding.replacePoseCorrections(corrections) }
     public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { binding.updatePoseCorrections(driver: driver) }
-    public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, wind: Bool, time: Double, elapsed: Double) throws {
+    public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, wind: Bool, time: Double, elapsed: Double, loop: Double = 0) throws {
         guard frame.expression.phys, springs != nil else { return }
         for i in rootSamples.indices {
             let sample = rootSamples[i]; var x = sample.x, y = sample.y
@@ -71,7 +71,7 @@ public struct RigHairMotion: Sendable {
         binding.updateHairHang(frame: frame)
         for i in springs!.indices {
             springs![i].step(frontHair: mesh.frontHair,wind: wind,faceScale: frame.faceScale,time: time,
-                             frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,elapsed: elapsed)
+                             frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,elapsed: elapsed,loop: loop)
         }
         try binding.updateSprings(springs!.map(\.sample))
         tails?.step(turn: frame.expression.angleX,elapsed: elapsed,swinging: true)

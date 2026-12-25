@@ -84,6 +84,9 @@ pub mod driving;
 #[path = "clothes/earwear.rs"]
 pub mod earwear;
 #[doc(hidden)]
+#[path = "motion/loop_rate.rs"]
+pub mod loop_rate;
+#[doc(hidden)]
 #[path = "motion/envelope.rs"]
 pub mod envelope;
 #[doc(hidden)]

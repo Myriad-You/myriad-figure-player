@@ -389,16 +389,17 @@ export class Anime25DArmVariants {
   /**
    * Steps each side to `time` and writes this frame's opacity: the gesture
    * arm shown, the others hidden, the portrait's arm faded under it. Runs
-   * after the face frame has written every layer's own opacity.
+   * after the face frame has written every layer's own opacity. What a
+   * modelled arm does held comes round in `loop` seconds (0: none).
    */
-  applyOpacity(time: number): void {
+  applyOpacity(time: number, loop = 0): void {
     for (const side of ['L', 'R'] as const) {
       const state = this.sides[side]
       const modelled = this.modelled[side]
       if (modelled) {
         // It is out of the way from before a gesture arm comes up till that is down again.
         if (state.variants.length) modelled.standAside(state.phase !== null || (state.wanted !== null && !modelled.aimAsked))
-        modelled.applyOpacity(time)
+        modelled.applyOpacity(time, loop)
       }
       if (state.variants.length === 0) continue
       step(state, time, !modelled || (modelled.gone && !modelled.aimAsked) ? state.wanted : null)

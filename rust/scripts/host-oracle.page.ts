@@ -10,8 +10,8 @@ import type { Anime25DPlaybackDocument } from '../../src/package/types'
 import { FigurePlayer } from '../../src/player/player'
 import { text } from './pose-oracle.page'
 
-/** What is asked, then so many frames; `aims` by side, null to let an arm go; `swap`: her package taken in place of itself first. */
-export interface Stretch { driver: Partial<Record<keyof Anime25DDriver, number | boolean>>, aims?: Partial<Record<Anime25DArmSide, Anime25DArmAim | null>>, swap?: boolean, frames: number }
+/** What is asked, then so many frames; `aims` by side, null to let an arm go; `loop`: the loop asked for from there on, seconds, null for none; `swap`: her package taken in place of itself first. */
+export interface Stretch { driver: Partial<Record<keyof Anime25DDriver, number | boolean>>, aims?: Partial<Record<Anime25DArmSide, Anime25DArmAim | null>>, loop?: number | null, swap?: boolean, frames: number }
 export interface Request { playback: Anime25DPlaybackDocument, atlas: string, stretches: Stretch[], /** Every so many pixels of the canvas, and of `near` (left, top, right, bottom, every), a pointer. */ every: number, near?: [number, number, number, number, number] }
 export interface Answer {
   gestures: Record<Anime25DArmSide, string[]>
@@ -38,6 +38,7 @@ export async function run({ playback, atlas, stretches, every, near }: Request):
   for (const stretch of stretches) {
     if (stretch.swap) await player.replaceLivePackage(playback, undefined, atlas)
     player.set(stretch.driver as Partial<Anime25DDriver>)
+    if (stretch.loop !== undefined) player.setLoop(stretch.loop)
     for (const side of ['L', 'R'] as const) {
       const aim = stretch.aims?.[side]
       // (A number JSON cannot hold is written as a text.)
