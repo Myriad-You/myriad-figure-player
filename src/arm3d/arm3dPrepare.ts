@@ -178,8 +178,11 @@ export function* arm3DGroundClipSteps(
   const x0 = Math.floor(Math.min(...points.map((q) => q[0])))
   const y0 = Math.floor(Math.min(...points.map((q) => q[1])))
   const rect = { x: x0, y: y0, w: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[0]))) - x0), h: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[1]))) - y0) }
-  // Softened and taken well inside: the held arm still sways a few pixels off where it was drawn.
-  const field = coverage(ground.map((ring) => ring.map(([x, y]) => [x - rect.x, y - rect.y] as [number, number])), rect.w, rect.h, 1, 3)
+  // Softened and taken well inside: the held arm still sways a few pixels off where it was drawn. Where the box's foot
+  // cuts it (its outline runs along there) it goes on below, so that it is not softened there.
+  const foot = Math.max(...points.map((q) => q[1])) - 1
+  const cutAt = (ring: ReadonlyArray<readonly number[]>, i: number) => ring[i][1] >= foot && (ring[(i + 1) % ring.length][1] >= foot || ring[(i + ring.length - 1) % ring.length][1] >= foot)
+  const field = coverage(ground.map((ring) => ring.map(([x, y], i) => [x - rect.x, cutAt(ring, i) ? rect.h + BORDER * 3 : y - rect.y] as [number, number])), rect.w, rect.h, 1, 3)
   const portrait = yield* portraitOn(rect)
   // Red: how far it is cut away; green: its edge. Opaque, so neither is lost to premultiplying.
   const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
@@ -194,7 +197,11 @@ export function* arm3DGroundClipSteps(
     // Cut well inside the ground; just short of the cut, its edge (outlined there as the drawing outlines it).
     // Near its own border the ground runs on past it (to the drawing's edge, or the box it was found in): taken from
     // a little inside, else the softening there would read as the ground's edge, outlined along the picture's foot.
-    const f = field[Math.min(rect.h - 1 - BORDER, Math.max(BORDER, Math.floor(p / rect.w))) * rect.w + Math.min(rect.w - 1 - BORDER, Math.max(BORDER, p % rect.w))] ?? field[p]
+    const row = Math.max(BORDER, Math.floor(p / rect.w))
+    const column = Math.min(rect.w - 1 - BORDER, Math.max(BORDER, p % rect.w))
+    const inside = field[Math.min(rect.h - 1 - BORDER, row) * rect.w + column] ?? field[p]
+    // At its foot also as it is there: under an elbow drawn a few pixels off the foot there is none further in.
+    const f = Math.max(inside, field[row * rect.w + column] ?? 0)
     const cut = smoothstep(0.85, 1, f)
     const edge = smoothstep(0.35, 0.6, f) * (1 - cut)
     if (edge + cut <= 0) continue
@@ -268,7 +275,7 @@ export function* arm3DHeldClipSteps(
         if (gx >= -PAST && gx < g.w + PAST && gy >= -PAST && gy < g.h + PAST) {
           const i = (Math.min(g.h - 1, Math.max(0, gy)) * g.w + Math.min(g.w - 1, Math.max(0, gx))) * 4
           const above = (Math.max(0, g.h - 1 - BORDER * 2) * g.w + Math.min(g.w - 1, Math.max(0, gx))) * 4
-          const line = gy < g.h - BORDER ? ground.pixels[i + 1] : Math.min(ground.pixels[i + 1], ground.pixels[above + 1])
+          const line = gy < g.h ? ground.pixels[i + 1] : Math.min(ground.pixels[i + 1], ground.pixels[above + 1])
           pixels[o] = Math.min(255, ground.pixels[i] + ground.pixels[i + 1] - line)
           pixels[o + 1] = line
         }

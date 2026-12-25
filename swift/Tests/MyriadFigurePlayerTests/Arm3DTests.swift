@@ -156,8 +156,8 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
                           portrait: picture { _, y in [y > 7 ? 170 : 200, 180, 160, 255] })
     // Two pixels wide, twenty high: down its left side its line runs down, on the right it comes in halfway.
     let ground = (pixels: (0..<20).flatMap { [10, 20, 0, 255, 30, $0 < 10 ? 5 : 40, 0, 255] as [UInt8] }, rect: Arm3D.Rect(x: 104, y: 203, w: 2, h: 20))
-    let places = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 214], [105, 215], [104, 215]]
-    let cuts: [[UInt8]] = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [65, 5, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]]
+    let places = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 222], [105, 223], [104, 215]]
+    let cuts: [[UInt8]] = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [30, 40, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]]
     // (A forearm that swings off its drawing is not cut by it.)
     for forearm in [(Arm3D.P2(110, 200), Arm3D.P2(110, 220)), nil] {
         let cut = try #require(Arm3D.heldClip(ground, on, (10, 10), Arm3D.Rect(x: 100, y: 200, w: 20, h: 20), forearm: forearm))
@@ -1170,6 +1170,25 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(Array(cut.pixels[(90 * 100 + 50) * 4..<(90 * 100 + 50) * 4 + 2]) == [0, 0], "along the forearm")
     let behind = { (r: Arm3D.Rect) in [UInt8](repeating: 255, count: Int(r.w * r.h) * 4) }
     #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind, past: false) == nil)
+}
+
+/// A held arm is cut away under an elbow drawn a few pixels off the picture's foot, and has no outline along that foot.
+@Test func aHeldArmIsCutAwayUnderAnElbowAFewPixelsOffTheFootAndHasNoOutlineAlongIt() throws {
+    func clip(_ elbow: Double) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
+        let ring: [Arm3D.P2] = [Arm3D.P2(0, 0), Arm3D.P2(20, 0), Arm3D.P2(20, elbow), Arm3D.P2(40, elbow), Arm3D.P2(40, 0), Arm3D.P2(60, 0), Arm3D.P2(60, 80), Arm3D.P2(0, 80)]
+        let clear = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
+        let up = Arm3D.P2(30, 20)
+        return try #require(Arm3D.groundClip([ring], s: up, e: Arm3D.P2(30, 60), w: up, reach: 40, foreReach: 6, portraitOn: clear, past: false))
+    }
+    let cut = try clip(73)
+    func at(_ x: Int, _ y: Int) -> [UInt8] { Array(cut.pixels[(y * 60 + x) * 4..<(y * 60 + x) * 4 + 2]) }
+    #expect(cut.rect == Arm3D.Rect(x: 0, y: 0, w: 60, h: 80))
+    #expect(at(30, 79)[0] > 200)
+    #expect(at(30, 60) == [0, 0], "the arm itself")
+    for y in 60..<80 { #expect(at(6, y) == [255, 0], "beside it, \(y)") }
+    // Down to the foot, the elbow has no ground under it.
+    let whole = try clip(80)
+    for y in 60..<80 { #expect(whole.pixels[(y * 60 + 30) * 4] == 0, "\(y)") }
 }
 
 // MARK: One side's arm, and her two (4d): bound from her layers, stepped frame by frame.
