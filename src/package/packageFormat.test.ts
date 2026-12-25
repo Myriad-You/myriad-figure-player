@@ -229,10 +229,7 @@ test('agrees with every validator of the package on the shared cases', () => {
   // A byte-for-byte copy of the server core's crates/conformance/v1/figure/package.json.
   const vectors = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as Vectors
   assert.ok(vectors.cases.length > 0)
-  // That file is from before version 10 was defined (docs/format.md §5.15), and names it as one nobody reads.
-  const [before, cases] = [vectors.cases.filter(({ name }) => name === 'version 10'), vectors.cases.filter(({ name }) => name !== 'version 10')]
-  assert.deepEqual(before.map(({ set, valid }) => [set, valid]), [[[['/version', 10]], false]], 'once the shared file reads version 10, hold to it here too')
-  agrees(vectors.packages, cases)
+  agrees(vectors.packages, vectors.cases)
 })
 
 test('agrees with the other players on the cases the shared copy does not hold yet', () => {
