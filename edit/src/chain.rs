@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::added::number;
-use crate::record::{FURTHEST, role_group};
+use crate::record::{FURTHEST, is_coordinate, role_group};
 use crate::{MAX_PARTS, Outcome, Skip, editable, field, has_pieces, layers, piece_entry_mut, piece_of};
 
 /// The most chains a part has, and joints a chain (docs/format.md §5.10).
@@ -12,13 +12,32 @@ pub(crate) const MAX_JOINTS: usize = 16;
 
 /// Whether the player swings a layer by chains its part gives (docs/format.md §5.10.2): a piece split out of a garment,
 /// or what is worn or held.
-fn takes(layer: &Value, pieces: bool) -> bool {
+pub(crate) fn takes(layer: &Value, pieces: bool) -> bool {
     let none = |key: &str| field(layer, key).is_none_or(str::is_empty);
     match field(layer, "role") {
         Some("topwear" | "bottomwear") => piece_of(layer, pieces).is_some_and(|piece| piece.contains(':')),
         Some("headwear" | "earwear" | "neckwear" | "objects") => none("fade") && none("phys"),
         _ => false,
     }
+}
+
+/// Whether a part is `layer`'s own: its name's, and `separate`.
+pub(crate) fn alone(part: &Value, layer: &Value) -> bool {
+    field(part, "layer") == field(layer, "name") && part.get("separate") == Some(&Value::Bool(true))
+}
+
+/// A part's `chains` as a `chain` step gives them; `None` when it has none, or not ones a step takes.
+pub(crate) fn chains_of(part: &Value) -> Option<Vec<Vec<[f64; 2]>>> {
+    let point = |joint: &Value| match joint.as_array()?.as_slice() {
+        [x, y] => Some([x.as_f64()?, y.as_f64()?]).filter(|at| at.iter().all(|value| is_coordinate(*value))),
+        _ => None,
+    };
+    let joints = |chain: &Value| {
+        let joints = chain.get("joints")?.as_array()?;
+        (2..=MAX_JOINTS).contains(&joints.len()).then(|| joints.iter().map(point).collect::<Option<Vec<_>>>())?
+    };
+    let chains = part.get("chains")?.as_array()?;
+    (1..=MAX_CHAINS).contains(&chains.len()).then(|| chains.iter().map(joints).collect::<Option<Vec<_>>>())?
 }
 
 /// `chains`: `None`, the player's own again.
@@ -30,7 +49,6 @@ pub(crate) fn chain(playback: &mut Map<String, Value>, target: &str, chains: Opt
     let pieces = has_pieces(playback);
     let taking: Vec<Value> = found.iter().map(|index| &layers(playback)[*index]).filter(|layer| takes(layer, pieces)).cloned().collect();
     let Some(first) = taking.first() else { return Outcome::Skipped(Skip::NotEditable) };
-    let alone = |part: &Value, layer: &Value| field(part, "layer") == field(layer, "name") && part.get("separate") == Some(&Value::Bool(true));
     let parts = playback.get("partProfile").and_then(|profile| profile.get("parts"));
     if parts.is_none() && chains.is_none() {
         return Outcome::Done;

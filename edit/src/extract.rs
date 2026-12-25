@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::chain::{alone, chains_of, takes};
 use crate::record::{Mount, MotionKind, PartMotion};
 use crate::{EditError, atlas, cut_of, field, has_pieces, image_id, layers, piece_entry, targets};
 
@@ -19,8 +20,13 @@ pub struct Extracted {
     /// The role of the target's first layer. `add` makes pieces of `ADDED_ROLES`; a caller adding another role's
     /// piece names it in one of those (a brooch out of a blouse as an `objects` piece).
     pub role: String,
-    /// How it moves on its own: the first moving part (`partProfile`) drawn in one of its layers, if it has one.
+    /// How it moves on its own: the part (`partProfile`) `chains` are of, else the first drawn in one of its layers, if
+    /// it has one.
     pub motion: Option<PartMotion>,
+    /// The chains of joints it swings by, each from its root to its tip, on this package's canvas, as a `chain` step
+    /// (§4.13) takes them: those of the first of its layers whose own part gives it some. `None` without any such
+    /// a step would take.
+    pub chains: Option<Vec<Vec<[f64; 2]>>>,
     /// What it is worn on: its first layer's `mount`, else its piece table entry's `host` (playback version 9 on); only
     /// a value an `add` step takes. Whether it fits the class the caller adds the piece as is `mount_fits`'s.
     pub mount: Option<String>,
@@ -93,13 +99,17 @@ pub fn extract(manifest: &[u8], atlas: &[u8], target: &str) -> Result<Option<Ext
     let png = atlas::write(&atlas::Atlas { width, height, pixels }).map_err(EditError::Atlas)?;
     let first = &all[found[0]];
     let names: Vec<&str> = found.iter().filter_map(|index| field(&all[*index], "name")).collect();
-    let motion = playback
-        .get("partProfile")
-        .and_then(|profile| profile.get("parts"))
-        .and_then(Value::as_array)
-        .and_then(|parts| parts.iter().find(|part| field(part, "layer").is_some_and(|layer| names.contains(&layer))))
-        .and_then(part_motion);
-    let entry = if has_pieces(playback) { piece_entry(playback, target) } else { None };
+    let none = Vec::new();
+    let parts = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array).unwrap_or(&none);
+    let pieces = has_pieces(playback);
+    // The part whose chains the player swings a layer by: the layer's first that has some.
+    let chained = found
+        .iter()
+        .map(|index| &all[*index])
+        .filter(|layer| takes(layer, pieces))
+        .find_map(|layer| parts.iter().find(|part| alone(part, layer) && part.get("chains").is_some()));
+    let moving = chained.or_else(|| parts.iter().find(|part| field(part, "layer").is_some_and(|layer| names.contains(&layer))));
+    let entry = if pieces { piece_entry(playback, target) } else { None };
     // Only what an `add` step takes: another value (an import's own word for a place) is no mount to it.
     let mount = field(first, "mount")
         .or_else(|| entry.and_then(|entry| field(entry, "host")))
@@ -111,7 +121,8 @@ pub fn extract(manifest: &[u8], atlas: &[u8], target: &str) -> Result<Option<Ext
         x: left,
         y: top,
         role: field(first, "role").unwrap_or("").to_owned(),
-        motion,
+        motion: moving.and_then(part_motion),
+        chains: chained.and_then(chains_of),
         mount,
         label: entry.and_then(|entry| field(entry, "label")).map(str::to_owned),
     }))

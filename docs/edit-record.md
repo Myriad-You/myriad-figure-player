@@ -457,9 +457,16 @@ layer is `target` (§2: a piece, a coarse class, a layer):
 | `png`, `image` | the picture, and its hash (§1), for the image store and `add`'s `image` |
 | `x`, `y` | its top-left corner on the canvas, whole pixels: `add`'s `x`, `y` |
 | `role` | the role of the target's first layer. `add` makes pieces of `headwear`, `earwear`, `neckwear`, `objects`; the caller names a piece of another role as one of those (a brooch from a blouse as `objects:…`). |
-| `motion` | the first moving part drawn in one of its layers, as `motion` gives it (§4.4); `None` without one |
+| `motion` | the part `chains` are of, else the first drawn in one of its layers, as `motion` gives it (§4.4); `None` without one |
+| `chains` | the chains of joints it swings by, as `chain` gives them (§4.13), on this package's canvas: those of the first of its layers whose own part gives it some (docs/format.md §5.10.2). `None` without any a `chain` step would take. `add` takes none: see below. |
 | `mount` | its first layer's `mount`, else its table entry's `host` (version 9 on), when it is one `add` takes (§4.5); else `None`. `mount_fits(class, mount)` says whether it fits the class the piece is added as. |
 | `label` | its table entry's `label` (version 9 on) |
+
+`chains` are put on the added piece by a `chain` step after the `add`. They go where the drawing goes: moved and scaled
+on the canvas, so are they and `motion`'s `anchor`; only its clear edges cut off (which changes `x` and `y`, not where it
+is drawn), neither is. Of a target of several layers that each have chains, only the first's are given: to keep them
+all, take each layer by its name. How a piece swings by its chains goes also by the words in its id and `label`
+(docs/format.md §5.10.1): one added under other words may swing as another kind of thing.
 
 The picture covers the whole canvas pixels the target's layers' rectangles cover (each rectangle's left and top
 rounded down, right and bottom up). Each layer is drawn in the package's order as the player stretches its cut
