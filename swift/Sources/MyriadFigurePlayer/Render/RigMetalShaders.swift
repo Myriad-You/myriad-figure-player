@@ -62,10 +62,10 @@ enum RigMetalShaders {
         transformed = finalBodyPosture(transformed, u.lift, u.pitch.xyz);
         return {float4(transformed.x / u.canvas.x * 2 - 1, (1 - transformed.y / u.canvas.y * 2) * u.canvas.z, 0, 1), p.zw};
     }
-    // Catmull-Rom in 9 bilinear taps of level 0 (atlasSampling.ts CATMULL_ROM_GLSL): the 16 texels of the 4×4 kernel,
+    // Catmull-Rom in 9 bilinear taps of level `at` (atlasSampling.ts CATMULL_ROM_GLSL, CATMULL_ROM_LEVELS_GLSL): the 16 texels of the 4×4 kernel,
     // the middle pairs merged by where their weights put them; clamped back to premultiplied colour, as it overshoots.
-    float4 catmullRom(texture2d<float> t, sampler s, float2 uv) {
-      float2 size = float2(t.get_width(0), t.get_height(0));
+    float4 catmullRom(texture2d<float> t, sampler s, float2 uv, float at) {
+      float2 size = float2(t.get_width(uint(at)), t.get_height(uint(at)));
       float2 samplePos = uv * size;
       float2 texPos1 = floor(samplePos - 0.5) + 0.5;
       float2 f = samplePos - texPos1;
@@ -77,22 +77,27 @@ enum RigMetalShaders {
       float2 offset12 = w2 / w12;
       float2 p0 = (texPos1 - 1.0) / size, p3 = (texPos1 + 2.0) / size, p12 = (texPos1 + offset12) / size;
       float4 r = float4(0.0);
-      r += t.sample(s, float2(p0.x, p0.y), level(0)) * w0.x * w0.y;
-      r += t.sample(s, float2(p12.x, p0.y), level(0)) * w12.x * w0.y;
-      r += t.sample(s, float2(p3.x, p0.y), level(0)) * w3.x * w0.y;
-      r += t.sample(s, float2(p0.x, p12.y), level(0)) * w0.x * w12.y;
-      r += t.sample(s, float2(p12.x, p12.y), level(0)) * w12.x * w12.y;
-      r += t.sample(s, float2(p3.x, p12.y), level(0)) * w3.x * w12.y;
-      r += t.sample(s, float2(p0.x, p3.y), level(0)) * w0.x * w3.y;
-      r += t.sample(s, float2(p12.x, p3.y), level(0)) * w12.x * w3.y;
-      r += t.sample(s, float2(p3.x, p3.y), level(0)) * w3.x * w3.y;
+      r += t.sample(s, float2(p0.x, p0.y), level(at)) * w0.x * w0.y;
+      r += t.sample(s, float2(p12.x, p0.y), level(at)) * w12.x * w0.y;
+      r += t.sample(s, float2(p3.x, p0.y), level(at)) * w3.x * w0.y;
+      r += t.sample(s, float2(p0.x, p12.y), level(at)) * w0.x * w12.y;
+      r += t.sample(s, float2(p12.x, p12.y), level(at)) * w12.x * w12.y;
+      r += t.sample(s, float2(p3.x, p12.y), level(at)) * w3.x * w12.y;
+      r += t.sample(s, float2(p0.x, p3.y), level(at)) * w0.x * w3.y;
+      r += t.sample(s, float2(p12.x, p3.y), level(at)) * w12.x * w3.y;
+      r += t.sample(s, float2(p3.x, p3.y), level(at)) * w3.x * w3.y;
       r.a = clamp(r.a, 0.0, 1.0);
       r.rgb = clamp(r.rgb, float3(0.0), float3(r.a));
       return r;
     }
-    // A read of the atlas (or a picture of its own) as u.sampling has it (atlasSample).
+    // A read of the atlas (or a picture of its own) as u.sampling has it (atlasSample): the way, a LOD bias, `rows`, and
+    // the level Catmull-Rom reads at, or a mix of the two between 0 and 1.
     float4 atlasSample(texture2d<float> t, sampler s, float2 uv, constant FragmentUniforms &u) {
-      if (u.sampling.x == 1.0) return catmullRom(t, s, uv);
+      if (u.sampling.x == 1.0) {
+        float at = u.sampling.w;
+        if (at <= 0.0 || at >= 1.0) return catmullRom(t, s, uv, at);
+        return mix(catmullRom(t, s, uv, 0.0), catmullRom(t, s, uv, 1.0), at);
+      }
       if (u.sampling.x == 2.0) return t.sample(s, uv, bias(u.sampling.y));
       return t.sample(s, uv);
     }

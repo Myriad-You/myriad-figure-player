@@ -189,6 +189,12 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 1000) == 1)
     #expect(RigAtlasSampling.texelsPerUnit(layers: [], atlasWidth: 1000) == 1)
     #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 0) == 1)
+    // A finer layer: from 1.9 times the rest's density, both ways; a level down, and little by little finer as it is drawn larger.
+    let finer = { (across: Double, down: Double, texels: Double) in RigAtlasSampling.isFiner(width: 100, height: 50, atlasW: across * 100 / 1000, atlasH: down * 50 / 500, atlas: (1000, 500), texelsPerUnit: texels) }
+    #expect([finer(1, 1, 1), finer(1.7, 1.7, 1), finer(2, 1, 1), finer(1, 2, 1), finer(2, 2, 1), finer(2, 2, 2)] == [false, false, false, false, true, false])
+    #expect(RigAtlasSampling.finerLevel(magnification: 1.2) == 1 && RigAtlasSampling.finerLevel(magnification: RigAtlasSampling.finerMixFrom) == 1)
+    #expect(RigAtlasSampling.finerLevel(magnification: RigAtlasSampling.finerFullFrom) == 0 && RigAtlasSampling.finerLevel(magnification: 2) == 0)
+    #expect(abs(RigAtlasSampling.finerLevel(magnification: 1.65) - 0.50415) < 1e-4)
 }
 
 @Test func aTargetTheReferenceWouldMakeIsFilledAndAnyOtherFitted() {

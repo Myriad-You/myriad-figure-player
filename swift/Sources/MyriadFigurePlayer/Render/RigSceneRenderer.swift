@@ -4,7 +4,7 @@ import Metal
 /// Native renderer.ts/WebGL material semantics over the actual compiled CPU scene.
 @MainActor public final class RigSceneRenderer {
     public let device: MTLDevice, geometry: RigSceneGeometry
-    private let queue: MTLCommandQueue, atlas: MTLTexture, sampler: MTLSamplerState, mouthSampler: MTLSamplerState
+    private let queue: MTLCommandQueue, atlas: MTLTexture, sampler: MTLSamplerState, finerSampler: MTLSamplerState, mouthSampler: MTLSamplerState
     private let whiteL, whiteR, faceSkin: MTLRenderPipelineState
     /// What her layers are drawn with: `paint` her colours, `invisible` the stencil alone, `sticker` the thinking sticker.
     private struct Pipelines { let paint, invisible, sticker: MTLRenderPipelineState }
@@ -30,7 +30,7 @@ import Metal
     /// A glint on her jewellery (accessoryGlint.ts): the star, premultiplied white, and the square it is drawn on.
     private let star: MTLTexture, glintIndices: MTLBuffer
     /// createCutTexture (partSplit.ts, 340aaf38e): a cut piece's own pixels, premultiplied, drawn whole (uv 0,0,1,1).
-    private let cutTextures: [Int:MTLTexture]
+    private let cutTextures: [Int:(texture: MTLTexture,uv: SIMD4<Double>)]
     private var mask: MTLTexture?, stencil: MTLTexture?
     /// How the package's switches move her layers (docs/format.md §5.15), and what its clips cut them to, if it has any.
     private let drawing: RigDrawing.Bound?, clipMasks: RigClipMasks?
@@ -45,6 +45,8 @@ import Metal
     public var lighting = RigFigureLighting()
     /// Atlas pixels per canvas unit: how the atlas is read follows from it (RigAtlasSampling).
     private let texelsPerUnit: Double
+    /// The layers packed finer than the rest of the atlas (RigAtlasSampling.isFiner), by their ids.
+    private let finer: Set<Int>
     /// Her package's light atlas (setLightAtlas), and what the light is drawn with: its pipelines, the frame's copy and
     /// her surface, made as they are needed.
     private var lightAtlas: MTLTexture?
@@ -140,12 +142,18 @@ import Metal
             guard command.status == .completed else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasMipmaps", defaultValue: "无法生成图集层级")) }
         }
         texelsPerUnit = RigAtlasSampling.texelsPerUnit(layers: geometry.artwork.document.layers.map { ($0.w, $0.atlas.w) }, atlasWidth: Double(width))
+        let size = (width: Double(width),height: Double(height)), texels = texelsPerUnit
+        finer = Set(geometry.layers.filter { let l = $0.entry.source; return RigAtlasSampling.isFiner(width: l.w,height: l.h,atlasW: l.atlas.w,atlasH: l.atlas.h,atlas: size,texelsPerUnit: texels) }.map(\.id))
         let sd = MTLSamplerDescriptor(); sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
         sd.sAddressMode = .clampToEdge; sd.tAddressMode = .clampToEdge; sd.lodMaxClamp = Float(RigAtlasPixels.maxLod(gutter: 8))
         // Drawn smaller and slanted, hair strands and outlines keep their line (ATLAS_MAX_ANISOTROPY).
         sd.maxAnisotropy = RigAtlasSampling.maxAnisotropy
         guard let sampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasSamplerAlloc", defaultValue: "无法分配图集采样器")) }; self.sampler = sampler
-        sd.maxAnisotropy = 1
+        // Never finer than level 1, which in a layer packed twice as fine is what the rest have for level 0
+        // (createFinerAtlasSampler).
+        sd.lodMinClamp = 1
+        guard let finerSampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasSamplerAlloc", defaultValue: "无法分配图集采样器")) }; self.finerSampler = finerSampler
+        sd.lodMinClamp = 0; sd.maxAnisotropy = 1
         guard let clothSampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasSamplerAlloc", defaultValue: "无法分配图集采样器")) }; self.clothSampler = clothSampler
         sd.lodMaxClamp = .greatestFiniteMagnitude
         guard let mouthSampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.mouthSamplerAlloc", defaultValue: "无法分配嘴形采样器")) }; self.mouthSampler = mouthSampler
@@ -155,14 +163,26 @@ import Metal
         }
         meshes = try Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,try mesh($0.indices,$0.atlasUvs)) })
         collarMesh = try geometry.collar.map { try mesh($0.mesh.indices,$0.mesh.atlasUVs) }
-        var cuts = [Int:MTLTexture]()
+        // A piece cut out of a layer packed finer than the rest has levels, of a picture made even with a clear row and
+        // column (createCutTexture).
+        var cuts = [Int:(texture: MTLTexture,uv: SIMD4<Double>)]()
         for (id,image) in geometry.artwork.plan.cutPixels where image.valid {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: image.width,height: image.height,mipmapped: false)
+            let levels = finer.contains(id), across = image.width + (levels ? image.width & 1 : 0), down = image.height + (levels ? image.height & 1 : 0)
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: across,height: down,mipmapped: levels)
             d.usage = [.shaderRead]; d.storageMode = .shared
             guard let texture = device.makeTexture(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
             let data = RigAtlasPixels.premultiply(image.pixels)
+            if across != image.width || down != image.height {
+                let clear = [UInt8](repeating: 0,count: across * down * 4)
+                clear.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,across,down),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: across * 4) }
+            }
             data.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,image.width,image.height),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: image.width * 4) }
-            cuts[id] = texture
+            if texture.mipmapLevelCount > 1 {
+                guard let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
+                blit.generateMipmaps(for: texture); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
+                guard command.status == .completed else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
+            }
+            cuts[id] = (texture,SIMD4(0,0,Double(image.width) / Double(across),Double(image.height) / Double(down)))
         }
         cutTextures = cuts
         let starDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: RigAccessoryGlint.starSize,height: RigAccessoryGlint.starSize,mipmapped: false)
@@ -268,7 +288,8 @@ import Metal
         let canvas = geometry.artwork.document.pixelCanvas, viewport = Self.fit(width: target.width,height: target.height,canvasWidth: canvas.width,canvasHeight: canvas.height)
         let states = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id,$0) })
         // How the atlas is read, by how large an atlas pixel is drawn (updateAtlasSampling).
-        let sampling = RigAtlasSampling.plan(magnification: viewport.width / canvas.width / texelsPerUnit)
+        let magnification = viewport.width / canvas.width / texelsPerUnit
+        let sampling = RigAtlasSampling.plan(magnification: magnification), finerLevel = RigAtlasSampling.finerLevel(magnification: magnification)
         // With a light, she is drawn into a copy of the target and lit from it onto the target (FigureLighting.paint);
         // with a key light and a light atlas, drawn once more from that before her colours, as her surface.
         let light = lighting.now
@@ -346,18 +367,23 @@ import Metal
             // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
             let bare = maskPass && !clipPass
             let own = !bare && glint == nil && !pictured && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
-            let cutTexture = bare || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
+            let cutTexture = bare || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]?.texture
             let uncut = cutTexture == nil
-            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (uncut ? .zero : pictured ? pictureUV ?? SIMD4(0,0,1,1) : SIMD4(0,0,1,1))
+            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (uncut ? .zero : pictured ? pictureUV ?? SIMD4(0,0,1,1) : cutTextures[g.id]?.uv ?? SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
             // bindLayerUniforms: the keyed multiply colour, white without one.
             // No tint on her surface: its texels are not colours.
             // A glint takes its piece's in its own (accessoryGlint.ts present).
             let multiply = glint?.glint.multiply ?? state.multiply
             f.append(contentsOf: onSurface ? [1,1,1,1] : [multiply.x,multiply.y,multiply.z,1])
-            f.append(contentsOf: [sampling.variant,sampling.bias,rows,0])
+            // A layer packed finer than the rest is read at its own level (atlasLevels in renderer.ts), and so is a picture
+            // of its own of one, if it has levels, and the mouth she paints, by how fine it is painted.
+            let levelled = (cutTexture?.mipmapLevelCount ?? atlas.mipmapLevelCount) > 1
+            let fine = own.map { RigAtlasSampling.isFiner(width: s.w,height: s.h,texels: (Double($0.width) * $0.uv.z,Double($0.height) * $0.uv.w),texelsPerUnit: texelsPerUnit) } ?? (levelled && finer.contains(g.id))
+            let down = finerLevel > 0 && glint == nil && !finer.isEmpty && fine
+            f.append(contentsOf: [sampling.variant,sampling.bias,rows,down ? finerLevel : 0])
             e.setFragmentTexture(glint != nil ? star : cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
-            e.setFragmentSamplerState(own == nil && uncut && glint == nil ? sampler : pictured ? pictureSampler ?? mouthSampler : mouthSampler,index: 0)
+            e.setFragmentSamplerState(down && finerLevel >= 1 ? finerSampler : own == nil && uncut && glint == nil ? sampler : pictured ? pictureSampler ?? mouthSampler : mouthSampler,index: 0)
             f.append(contentsOf: fade?.contour.bands ?? Array(repeating: 0,count: 32))
             e.setVertexBytes(&v,length: v.count * 4,index: 1); e.setFragmentBytes(&f,length: f.count * 4,index: 0)
             if let glint {

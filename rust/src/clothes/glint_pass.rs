@@ -14,7 +14,7 @@ const SLOTS: usize = 2;
 pub(crate) struct GlintPass {
     pipeline: wgpu::RenderPipeline,
     /// Per slot: (its piece's place in the atlas; the light's colour times how bright, how bright)
-    /// as `Own` (`rect`, `uv`), and what binds it with the star.
+    /// as `Own` (`rect`, `uv`; never `finer`), and what binds it with the star.
     slots: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     positions: wgpu::Buffer,
     vertices: wgpu::Buffer,
@@ -33,7 +33,7 @@ impl GlintPass {
         let view = star.create_view(&wgpu::TextureViewDescriptor::default());
         let slots = (0..SLOTS)
             .map(|_| {
-                let at = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig glint"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+                let at = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig glint"), size: 48, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("rig glint"),
                     layout,
@@ -69,7 +69,7 @@ impl GlintPass {
             queue.write_buffer(&self.positions, (slot * 32) as u64, bytemuck::cast_slice(&g.corners));
             queue.write_buffer(&self.vertices, (slot * 4 * std::mem::size_of::<Vertex>()) as u64, bytemuck::cast_slice(&vertices));
             let s = g.strength;
-            let at = [r[0], r[1], r[2], r[3], g.tint[0] * s, g.tint[1] * s, g.tint[2] * s, s];
+            let at = [r[0], r[1], r[2], r[3], g.tint[0] * s, g.tint[1] * s, g.tint[2] * s, s, 0.0, 0.0, 0.0, 0.0];
             queue.write_buffer(&self.slots[slot].0, 0, bytemuck::cast_slice(&at));
             placed.push((g.layer, slot));
         }

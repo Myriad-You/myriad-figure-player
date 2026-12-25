@@ -95,6 +95,8 @@ pub struct Renderer {
     canvas: [f32; 2],
     /// Atlas pixels per canvas unit (`atlasTexelsPerUnit`): how the atlas is read follows from it.
     texels_per_unit: f64,
+    /// Which layers are packed finer than the rest of the atlas (`atlas_layer_finer`), each read at its own level.
+    finer: Vec<bool>,
     /// A bust (no ground to stand on) fades out at its lower edge.
     /// Whether she is a bust (no ground under her) whose lower edge fades, as the host asked
     /// (`set_bust_fade`); off until asked.
@@ -115,7 +117,7 @@ pub struct Renderer {
     own_sampler: wgpu::Sampler,
     owned: HashMap<(usize, u64), wgpu::BindGroup>,
     /// Each piece cut out of a layer it shared, with a picture of its own (`createCutTexture`).
-    cuts: Vec<(usize, crate::arm3d::picture::Tex)>,
+    cuts: Vec<(usize, crate::arm3d::picture::Tex, [f32; 4])>,
     /// Her jewellery's glints, each drawn right after its piece.
     glint: crate::glint_pass::GlintPass,
     /// Each layer's place in the atlas.
@@ -160,6 +162,7 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     shared_layout: wgpu::BindGroupLayout,
     atlas_sampler: wgpu::Sampler,
+    finer_sampler: wgpu::Sampler,
 }
 
 /// Her light atlas on the GPU, and what draws her from it: its own frame uniforms (not lifted for
@@ -235,7 +238,15 @@ impl Renderer {
             anisotropy_clamp: ATLAS_MAX_ANISOTROPY,
             ..atlas_sampling("rig atlas")
         });
+        // `createFinerAtlasSampler`: no finer than level 1, which in a layer packed twice as fine is what the rest have for 0.
+        let finer_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            anisotropy_clamp: ATLAS_MAX_ANISOTROPY,
+            lod_min_clamp: 1.0,
+            ..atlas_sampling("rig atlas, finer layers")
+        });
 
+        let texels_per_unit = texels_per_unit(&playback.layers, rig.atlas.width as f64);
+        let finer: Vec<bool> = playback.layers.iter().map(|l| atlas_layer_finer(l, (rig.atlas.width as f64, rig.atlas.height as f64), texels_per_unit)).collect();
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rig frame"),
             size: FRAME_BYTES,
@@ -270,6 +281,12 @@ impl Renderer {
                     count: None,
                 },
                 uniform_entry(4, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let mask_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -286,6 +303,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&atlas_view) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
                 wgpu::BindGroupEntry { binding: 4, resource: tints.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&finer_sampler) },
             ],
         });
 
@@ -354,7 +372,8 @@ impl Renderer {
         let mut owned = HashMap::new();
         let mouth = playback.continuous_mouth.as_ref().filter(|m| m.layer < rects.len()).map(|m| {
             let picture = MouthPicture::new(device, m.layer, m.width as u32, m.height as u32);
-            owned.insert((m.layer, MOUTH), picture.group(device, &own_layout, &device.create_sampler(&mouth_sampling()), rects[m.layer]));
+            let finer = texels_finer(&playback.layers[m.layer], (m.width as f64, m.height as f64), texels_per_unit);
+            owned.insert((m.layer, MOUTH), picture.group(device, &own_layout, &device.create_sampler(&mouth_sampling()), rects[m.layer], finer));
             picture
         });
         let glint_pipeline = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "glint_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None, SAMPLES);
@@ -522,6 +541,7 @@ impl Renderer {
             format,
             shared_layout,
             atlas_sampler,
+            finer_sampler,
             brows,
             front_hair,
             retained: playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect(),
@@ -533,7 +553,7 @@ impl Renderer {
             own_layout,
             own_sampler,
             owned,
-            cuts: cut_pictures(playback, atlas),
+            cuts: cut_pictures(playback, atlas, &finer),
             glint,
             rects,
             front,
@@ -578,7 +598,8 @@ impl Renderer {
             }),
             mask_indices,
             canvas,
-            texels_per_unit: texels_per_unit(&playback.layers, rig.atlas.width as f64),
+            texels_per_unit,
+            finer,
             bust: playback.anchors.ground_y.is_none(),
             fade_asked: false,
             bust_fade,
@@ -702,8 +723,9 @@ impl Renderer {
         );
         crate::levels::make(device, queue, &texture, ATLAS_FORMAT);
         let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig light frame"), size: FRAME_BYTES, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        // No tint: its texels are not colours.
-        let white = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig light tints"), contents: bytemuck::cast_slice(&[[1.0f32; 4]; LAYER_SLOTS]), usage: wgpu::BufferUsages::UNIFORM });
+        // No tint: its texels are not colours. (Each layer is read at the level its colours are.)
+        let white = layer_tints([[1.0; 4]; LAYER_SLOTS].into_iter(), &self.finer);
+        let white = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig light tints"), contents: bytemuck::cast_slice(&white), usage: wgpu::BufferUsages::UNIFORM });
         let view = texture.create_view(&Default::default());
         let shared = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rig light shared"),
@@ -714,6 +736,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.atlas_sampler) },
                 wgpu::BindGroupEntry { binding: 4, resource: white.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.finer_sampler) },
             ],
         });
         self.light_atlas = Some(LightAtlas { frame, shared });
@@ -816,9 +839,11 @@ impl Renderer {
         }
         frame[38] = self.glow;
         // How the atlas is read, by how large an atlas pixel is drawn (`updateAtlasSampling`).
-        let sampling = plan_atlas_sampling(w as f64 / (self.canvas[0] as f64 * self.texels_per_unit));
+        let m = w as f64 / (self.canvas[0] as f64 * self.texels_per_unit);
+        let sampling = plan_atlas_sampling(m);
         frame[88] = sampling.0;
         frame[89] = sampling.1;
+        frame[90] = if self.finer.contains(&true) { atlas_finer_level(m) } else { 0.0 };
         // Her brows drawn again after the last front hair drawn, as they show through it
         // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
         let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..self.spans.len()).collect());
@@ -862,8 +887,7 @@ impl Renderer {
         for (i, state) in &behind {
             queue.write_buffer(&self.layers, ((LAYER_SLOTS + i) * 16) as u64, bytemuck::cast_slice(&[*state]));
         }
-        let count = pose.tints.len().min(LAYER_SLOTS);
-        queue.write_buffer(&self.tints, 0, bytemuck::cast_slice(&pose.tints[..count]));
+        queue.write_buffer(&self.tints, 0, bytemuck::cast_slice(&layer_tints(pose.tints.iter().copied(), &self.finer)));
 
         if self.mask_target.as_ref().is_none_or(|m| m.size != size) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -937,9 +961,10 @@ impl Renderer {
         let mut pictured: HashMap<usize, u64> = HashMap::new();
         let count = self.rects.len();
         let cuts = std::mem::take(&mut self.cuts);
-        for (layer, tex) in cuts.iter().chain(pose.worn.iter()).filter(|(l, _)| *l < count) {
-            self.own_group(device, queue, *layer, tex, [0.0, 0.0, 1.0, 1.0]);
-            pictured.insert(*layer, tex.id);
+        let worn = pose.worn.iter().map(|(layer, tex)| (*layer, tex, [0.0, 0.0, 1.0, 1.0]));
+        for (layer, tex, uv) in cuts.iter().map(|(layer, tex, uv)| (*layer, tex, *uv)).chain(worn).filter(|(l, ..)| *l < count) {
+            self.own_group(device, queue, layer, tex, uv);
+            pictured.insert(layer, tex.id);
         }
         self.cuts = cuts;
         // Her painted mouth, from its own picture (`createContinuousMouth`).
@@ -1419,6 +1444,8 @@ impl Renderer {
         let view = self.arm.texture(device, queue, tex);
         let mut at = self.rects[layer].to_vec();
         at.extend_from_slice(&uv);
+        // (A picture of a layer's pixels is as fine as the layer; without levels it is read whole.)
+        at.extend_from_slice(&[if tex.mip && self.finer[layer] { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0]);
         let rect = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig own rect"), contents: bytemuck::cast_slice(&at), usage: wgpu::BufferUsages::UNIFORM });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rig own picture"),
@@ -1578,7 +1605,8 @@ fn mouth_sampling() -> wgpu::SamplerDescriptor<'static> {
 }
 
 /// How a picture of its own is read: as the atlas is, without its anisotropy (the web's cloth pictures, `createTexture`
-/// in `arm3dClothLayer.ts`). Only a cloth's cut and the layer it is lifted off have levels; the others have one.
+/// in `arm3dClothLayer.ts`). Only a cloth's cut, the layer it is lifted off and a piece cut out of a finer layer have
+/// levels; the others have one.
 fn own_sampling() -> wgpu::SamplerDescriptor<'static> {
     atlas_sampling("rig own picture")
 }
@@ -1622,6 +1650,42 @@ pub(crate) fn plan_atlas_sampling(m: f64) -> (f32, f32) {
     // −clamp(log2(1/m) − 0.4, 0, 0.5): none until drawn smaller than 2^−0.4, at most half a level.
     let lean = ((1.0 / m).log2() - 0.4).clamp(0.0, 0.5);
     if lean > 1e-9 { (2.0, -lean as f32) } else { (0.0, 0.0) }
+}
+
+/// `FINER_FROM`: from how many times as fine as the rest a layer counts as finer.
+const FINER_FROM: f64 = 1.9;
+/// `FINER_MIX_FROM`: drawn up to this many target pixels per atlas pixel of the layers at the atlas's own density, a finer
+/// layer is read a level down.
+pub(crate) const FINER_MIX_FROM: f64 = 1.4;
+/// `FINER_FULL_FROM`: from this many it is read at its full size alone; between the two, a mix of both.
+pub(crate) const FINER_FULL_FROM: f64 = 1.95;
+
+/// `atlasLayerFiner`: whether a layer is packed at about twice the atlas's own density or more, both ways.
+pub(crate) fn atlas_layer_finer(layer: &crate::package::Layer, atlas: (f64, f64), texels_per_unit: f64) -> bool {
+    texels_finer(layer, (atlas.0 * layer.atlas.w as f64, atlas.1 * layer.atlas.h as f64), texels_per_unit)
+}
+
+/// `texelsFiner`: the same of a layer whose drawing is so many texels across and down, wherever they are kept.
+fn texels_finer(layer: &crate::package::Layer, texels: (f64, f64), texels_per_unit: f64) -> bool {
+    let from = FINER_FROM * texels_per_unit;
+    let packed = |texels: f64, units: f32| units > 0.0 && texels >= from * units as f64;
+    packed(texels.0, layer.w) && packed(texels.1, layer.h)
+}
+
+/// `atlasFinerLevel`: the level a finer layer is read at, or a mix of the two between 0 and 1; never past 1, whose reads
+/// the gutter still covers.
+pub(crate) fn atlas_finer_level(m: f64) -> f32 {
+    if m > FINER_MIX_FROM {
+        ((FINER_FULL_FROM / m).log2() / (FINER_FULL_FROM / FINER_MIX_FROM).log2()).max(0.0) as f32
+    } else {
+        1.0
+    }
+}
+
+/// Each layer's colour multiple as the shader takes it, with 2 beside a finer layer's.
+fn layer_tints(tints: impl Iterator<Item = [f32; 4]>, finer: &[bool]) -> Vec<[f32; 4]> {
+    let finer = finer.iter().copied().chain(std::iter::repeat(false));
+    tints.take(LAYER_SLOTS).zip(finer).map(|([r, g, b, _], finer)| [r, g, b, if finer { 2.0 } else { 1.0 }]).collect()
 }
 
 /// `atlasTexelsPerUnit`: atlas pixels per canvas unit, from the widest drawing (the least rounded by
@@ -1686,10 +1750,11 @@ mod drawn_tests {
     }
 }
 
-/// The pieces cut out of a layer they shared (`split`), each with its pixels as a picture of its own: premultiplied,
-/// without levels, read as they are however small she is drawn (`createCutTexture`). The rows they are laid on below
-/// the atlas hold those pixels, premultiplied as the web rounds them.
-fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atlas) -> Vec<(usize, crate::arm3d::picture::Tex)> {
+/// The pieces cut out of a layer they shared (`split`), each with its pixels as a picture of its own and where in it they
+/// lie: premultiplied, without levels, read as they are however small she is drawn (`createCutTexture`); one of a `finer`
+/// layer with levels, made even with a clear row and column. The rows they are laid on below the atlas hold those pixels,
+/// premultiplied as the web rounds them.
+pub(crate) fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atlas, finer: &[bool]) -> Vec<(usize, crate::arm3d::picture::Tex, [f32; 4])> {
     let (width, height) = (atlas.width as usize, atlas.height as usize);
     playback
         .layers
@@ -1699,7 +1764,17 @@ fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atl
         .filter_map(|(i, l)| {
             let art = crate::split::crop(l, width, height, &atlas.levels[0])?;
             // Already premultiplied: a picture of its own is uploaded as it is.
-            Some((i, crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new(art.pixels, art.width, art.height, false) }))
+            let picture = |pixels, width, height, mip| crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new(pixels, width, height, mip) };
+            if !finer[i] {
+                return Some((i, picture(art.pixels, art.width, art.height, false), [0.0, 0.0, 1.0, 1.0]));
+            }
+            let (across, down) = (art.width.next_multiple_of(2), art.height.next_multiple_of(2));
+            let mut pixels = vec![0u8; across * down * 4];
+            for (to, from) in pixels.chunks_exact_mut(across * 4).zip(art.pixels.chunks_exact(art.width * 4)) {
+                to[..from.len()].copy_from_slice(from);
+            }
+            let uv = [0.0, 0.0, art.width as f32 / across as f32, art.height as f32 / down as f32];
+            Some((i, picture(pixels, across, down, true), uv))
         })
         .collect()
 }
@@ -1735,11 +1810,12 @@ impl MouthPicture {
         MouthPicture { layer, texture, levels, revision: None }
     }
 
-    /// What binds it for its layer, at `rect` in the atlas: the mouth within its clear edge (`own.uv`).
-    fn group(&self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, rect: [f32; 4]) -> wgpu::BindGroup {
+    /// What binds it for its layer, at `rect` in the atlas: the mouth within its clear edge (`own.uv`), painted `finer`
+    /// than the rest of the atlas or not.
+    fn group(&self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, rect: [f32; 4], finer: bool) -> wgpu::BindGroup {
         let (w, h) = (self.texture.width() as f64, self.texture.height() as f64);
         let uv = [2.0 / w, 2.0 / h, (w - 4.0) / w, (h - 4.0) / h].map(|v| v as f32);
-        let at: Vec<f32> = rect.iter().chain(&uv).copied().collect();
+        let at: Vec<f32> = rect.iter().chain(&uv).chain(&[if finer { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0]).copied().collect();
         let rect = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig mouth rect"), contents: bytemuck::cast_slice(&at), usage: wgpu::BufferUsages::UNIFORM });
         let view = self.texture.create_view(&Default::default());
         device.create_bind_group(&wgpu::BindGroupDescriptor {

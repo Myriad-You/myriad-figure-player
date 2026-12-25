@@ -344,6 +344,49 @@ fn the_atlas_is_read_as_the_typescript_player_reads_it_for_how_large_it_is_drawn
     for nonsense in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(plan(nonsense).1, 0.0, "{nonsense}");
     }
+    // A finer layer: from 1.9 times the rest's density, both ways; a level down, and little by little finer as it is drawn larger.
+    use crate::render::{atlas_finer_level as level, atlas_layer_finer as finer, FINER_FULL_FROM, FINER_MIX_FROM};
+    let files = ["manifest.json", "atlas.png"].map(|name| std::fs::read(format!("{}{name}", crate::tests_frame::TEST_FIGURE)).unwrap());
+    let mut layer = crate::Rig::read(&files[0], &files[1]).unwrap().playback.layers[0].clone();
+    (layer.w, layer.h) = (100.0, 50.0);
+    let mut at = |across: f32, down: f32, texels: f64| {
+        (layer.atlas.w, layer.atlas.h) = (across * 100.0 / 1000.0, down * 50.0 / 500.0);
+        finer(&layer, (1000.0, 500.0), texels)
+    };
+    assert_eq!([at(1.0, 1.0, 1.0), at(1.7, 1.7, 1.0), at(2.0, 1.0, 1.0), at(1.0, 2.0, 1.0), at(2.0, 2.0, 1.0), at(2.0, 2.0, 2.0)], [false, false, false, false, true, false]);
+    assert_eq!([level(1.2), level(FINER_MIX_FROM), level(FINER_FULL_FROM), level(2.0)], [1.0, 1.0, 0.0, 0.0]);
+    assert!((level(1.65) - 0.504_15).abs() < 1e-4, "half way, both: {}", level(1.65));
+}
+
+/// `createCutTexture`: a cut piece's picture is as it always was; one of a finer layer has levels, of an even picture.
+#[test]
+fn a_piece_cut_out_of_a_finer_layer_has_levels() {
+    let files = ["manifest.json", "atlas.png"].map(|name| std::fs::read(format!("{}{name}", crate::tests_frame::TEST_FIGURE)).unwrap());
+    let mut rig = crate::Rig::read(&files[0], &files[1]).unwrap();
+    // (Any drawing will do, taken an odd number of pixels across.)
+    let across = rig.atlas.width as f64;
+    let wide = |l: &crate::package::Layer| (l.atlas.w as f64 * across).round() as u32;
+    let odd = rig.playback.layers.iter().position(|l| l.cut.is_none() && wide(l) > 8).expect("a layer with a drawing");
+    let taken = (wide(&rig.playback.layers[odd]) - 1) | 1;
+    rig.playback.layers[odd].atlas.w = (taken as f64 / across) as f32;
+    for layer in &mut rig.playback.layers {
+        layer.cut = None;
+    }
+    rig.playback.layers[odd].cut = Some(crate::package::Cut { from: "face".into(), anchor: [0.0, 0.0] });
+    let mut finer = vec![false; rig.playback.layers.len()];
+    let cut = |finer: &[bool]| crate::render::cut_pictures(&rig.playback, &rig.atlas, finer).pop().unwrap();
+    let (at, even, uv) = cut(&finer);
+    assert_eq!((at, even.mip, uv), (odd, false, [0.0, 0.0, 1.0, 1.0]));
+    finer[odd] = true;
+    let (_, levelled, uv) = cut(&finer);
+    assert!(levelled.mip && levelled.premultiplied);
+    assert_eq!((levelled.width, levelled.height), (even.width + 1, even.height.next_multiple_of(2)));
+    assert_eq!(uv, [0.0, 0.0, even.width as f32 / levelled.width as f32, even.height as f32 / levelled.height as f32]);
+    let (row, wider) = (even.width as usize * 4, levelled.width as usize * 4);
+    for y in 0..even.height as usize {
+        assert_eq!(levelled.pixels[y * wider..][..row], even.pixels[y * row..][..row]);
+        assert_eq!(levelled.pixels[y * wider + row..][..4], [0; 4]);
+    }
 }
 
 #[test]
