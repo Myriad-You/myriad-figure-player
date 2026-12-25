@@ -53,5 +53,5 @@ private func aim(_ of: JSONValue) -> RigArmAim? {
             }
         }
     }
-    #expect(aimed == 27 && found > 15800)
+    #expect(aimed == 33 && found > 15800)
 }

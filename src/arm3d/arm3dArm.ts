@@ -155,6 +155,46 @@ export function arm3DUnfollow(counted: readonly Anime25DGpuLayer[]): void {
   for (const layer of counted) layer.followedByArms = Math.max(0, (layer.followedByArms ?? 0) - 1)
 }
 
+/**
+ * The vertices the picture's foot is followed by, of the layers resting on it (`footY`): all of them, unless a piece that
+ * swings on its own does (a split cardigan's front, a pendant whose box comes down to it). Its hem goes up and down past
+ * the picture's edge as it swings, and the modelled arm, cut along the foot, would lose its cuff or hang below. Then they
+ * are her body's there, and beyond it the outermost of her drawn arms, one a side: the foot goes aslant from the one to
+ * the other, which her leaning puts at heights of their own. With nothing else of her body there, they are the foot still.
+ */
+export function arm3DFootOf(layers: readonly Anime25DGpuLayer[], footY: number): Followed[] {
+  const all: Followed[] = []
+  const body: Followed[] = []
+  const arm: Followed[] = []
+  for (const layer of layers) {
+    const { role } = layer.source
+    const on = role === 'handwear' || role === 'arm-variant' ? arm : body
+    const swings = layer.piecePhysics || layer.earwearPhysics
+    for (let i = 0; i < layer.rest.length / 2; i += 1) {
+      if (layer.rest[i * 2 + 1] < footY - 0.5) continue
+      all.push({ layer, i })
+      if (!swings) on.push({ layer, i })
+    }
+  }
+  if (!body.length || body.length + arm.length === all.length) return all
+  const x = (f: Followed): number => f.layer.rest[f.i * 2]
+  let left = Infinity
+  let right = -Infinity
+  for (const f of body) {
+    left = Math.min(left, x(f))
+    right = Math.max(right, x(f))
+  }
+  let outLeft: Followed | undefined
+  let outRight: Followed | undefined
+  for (const f of arm) {
+    if (x(f) < (outLeft ? x(outLeft) : left)) outLeft = f
+    if (x(f) > (outRight ? x(outRight) : right)) outRight = f
+  }
+  if (outLeft) body.push(outLeft)
+  if (outRight) body.push(outRight)
+  return body
+}
+
 /** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
 export function arm3DFollowedMoved(f: Followed): [number, number] {
   const [x, y] = arm3DFollowedAt(f)
@@ -802,11 +842,7 @@ export class Arm3DSide {
     for (const layer of shown) {
       for (let i = 1; i < layer.rest.length; i += 2) footY = Math.max(footY, layer.rest[i])
     }
-    for (const layer of shown) {
-      for (let i = 0; i < layer.rest.length / 2; i += 1) {
-        if (layer.rest[i * 2 + 1] >= footY - 0.5) this.foot.push({ layer, i })
-      }
-    }
+    this.foot.push(...arm3DFootOf(shown, footY))
     // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
     // gesture's is up, is still the picture's foot there, where it would be drawn now. And the drawn arm itself, which
     // the hanging one is touched by (`touchedAt`).

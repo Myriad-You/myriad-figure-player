@@ -81,5 +81,5 @@ fn a_host_is_answered_as_the_typescript_player_answers_it() {
             }
         }
     }
-    assert!(aimed == 27 && found > 15800, "{aimed} aims, {found} hits");
+    assert!(aimed == 33 && found > 15800, "{aimed} aims, {found} hits");
 }

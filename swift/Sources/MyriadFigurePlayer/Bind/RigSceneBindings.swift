@@ -13,6 +13,11 @@ public struct RigSceneBindings: Sendable {
         public internal(set) var hangsWhole = false
         /// Whether its vertices move this frame by its own deformation (the layer's `localDynamic`).
         public var localDynamic: Bool { policy.localDynamic && !hangsWhole }
+        /// Whether it swings on its own, as a split garment's piece (`piecePhysics`) or what hangs from where it is held
+        /// (`earwearPhysics`: an earring, a charm, a piece cut out of its layer, a head ornament's chains).
+        public var swingsOnItsOwn: Bool { pieceSwing != nil || swingsOver || earwear != nil }
+        /// Whether it swings over its carry by chains it is given (`RigAttachmentBindings.Entry.swing`).
+        var swingsOver = false
     }
     public let geometry: RigSceneGeometry, chestWeightField: RigChestPhysics.WeightField?
     public var layers: [Layer], hosts: [Int:RigLayerAttachment.Host], surfaces: RigSurfaceBindings
@@ -46,7 +51,7 @@ public struct RigSceneBindings: Sendable {
         if let limb = entry.limb { layer.local.stand(on: limb); hosts[layer.id]!.binding = layer.local.secondary }
         layer.hangsWhole = entry.hangsWhole
         // What swings by chains it is given over its carry swings there (RigAttachmentBindings), not over its own vertices.
-        if !entry.swing.isEmpty { layer.pieceSwing = nil }
+        if !entry.swing.isEmpty { layer.pieceSwing = nil; layer.swingsOver = true }
     }
     /// The layers that swing by chains the package gives them.
     private static func chained(_ layers: [Layer]) -> [Int:RigAttachmentBindings.Chained] {
@@ -134,6 +139,9 @@ public struct RigSceneBindings: Sendable {
         }
         return top == source.y && bottom == source.y + source.h ? (source.y,source.h) : (top,bottom - top)
     }
+    /// The layers (by id) that swing on their own (`Layer.swingsOnItsOwn`): a modelled arm's picture's foot is not
+    /// followed by them (`arm3DFootOf`).
+    var swingingOnTheirOwn: Set<Int> { Set(layers.filter(\.swingsOnItsOwn).map(\.id)) }
     public func makeHeadTurn() -> RigHeadTurn.State {
         .init(silhouette: geometry.headSilhouette,radians: RigHeadTurn.turnRadians(keyed: geometry.artwork.document.turnKeyforms != nil),requests: layers.compactMap { $0.local.secondary.headTurnRequest })
     }

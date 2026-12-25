@@ -344,9 +344,9 @@ pub(crate) fn shows(layer: &Layer, opacity: f32) -> bool {
     opacity >= HIDDEN_OPACITY || layer.name.starts_with("eyewhite")
 }
 
-/// A split garment's pieces that swing on their own (`pieceSwing`): each with a moving part drawn alone in its layer,
-/// and deformed vertex by vertex (`crate::piece_swing::deformed_by_vertex`), or given chains by its package, as what is
-/// worn may be.
+/// A split garment's pieces that swing on their own (`pieceSwing`): each with a moving part drawn alone in its layer, or
+/// given chains by its package, as what is worn may be. All of them, as the web gives each its `piecePhysics`; of them
+/// only those given chains or deformed vertex by vertex (`crate::piece_swing::deformed_by_vertex`) ever swing.
 fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::PiecePhysics)> {
     let face = &playback.anchors.face;
     let label = |piece: Option<&str>| playback.pieces.as_ref()?.pieces.iter().find(|p| Some(p.id.as_str()) == piece)?.label.as_deref();
@@ -359,7 +359,7 @@ fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::P
             let span = mesh.spans.get(index)?;
             let indices: Vec<u32> = mesh.indices[span.start as usize..span.end as usize].iter().map(|&i| i - range.start as u32).collect();
             let swing = crate::piece_swing::for_layer(layer, playback.part_profile.as_ref(), label(layer.piece.as_deref()), &mesh.rest[range], &indices, [face.y0 as f64, face.y1 as f64])?;
-            (swing.given || crate::piece_swing::deformed_by_vertex(playback, layer)).then_some((index, swing))
+            Some((index, swing))
         })
         .collect()
 }
@@ -377,13 +377,17 @@ impl Stage {
     /// `Playback::read` alone) has none of what is read at load, that outline among it, and does not turn its head.
     pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
         let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
-        // A side whose gesture arms carry a model plays them as it, and raises flat those that carry none.
-        let modelled = atlas.map_or_else(Default::default, |atlas| crate::arm3d::arms::Arms::bind(playback, mesh, atlas));
-        let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
         let earwear = Earwear::new(playback, mesh, atlas);
-        let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         let mut pieces = Pieces::new(playback, mesh);
-        let swings = swings(playback, mesh);
+        let mut swings = swings(playback, mesh);
+        // A side whose gesture arms carry a model plays them as it, and raises flat those that carry none. Its picture's
+        // foot is not followed by what swings on its own, as the web's layers have it (`piecePhysics`, `earwearPhysics`).
+        let modelled = atlas.map_or_else(Default::default, |atlas| {
+            crate::arm3d::arms::Arms::bind(playback, mesh, atlas, |layer| swings.iter().any(|(l, _)| *l == layer) || earwear.hangs(layer) || pieces.holds(layer))
+        });
+        swings.retain(|(layer, swing)| swing.given || crate::piece_swing::deformed_by_vertex(playback, &playback.layers[*layer]));
+        let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
+        let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         let whole = pose::Whole::of_all(playback, mesh, &modelled.gestures(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer), |layer| swings.iter().any(|(l, swing)| *l == layer && swing.given));
         // Standing, an anchor on none of its host's triangles is turned by its host's key and limb column as bound at it
         // (`bindAttachmentRide`).
