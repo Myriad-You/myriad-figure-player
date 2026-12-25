@@ -3,9 +3,9 @@
 This document specifies the Myriad figure package: the data a host hands to the figure player so that it can draw and
 animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
 
-The reference implementation is this repository, the package `@myriad-you/figure-player`. Where this document names a source file (for example
-`src/package/types.ts`), that file is normative for anything this document leaves out. Where the two disagree,
-report it: the disagreement is a defect in one of them.
+The reference implementation is Charamove Player: this repository, the package `@myriad-you/figure-player`. Where this
+document names a source file (for example `src/package/types.ts`), that file is normative for anything this document
+leaves out. Where the two disagree, report it: the disagreement is a defect in one of them.
 
 > **Pre-release.** The player is before 1.0. The rules in §3 say how the format changes from here on.
 

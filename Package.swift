@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The render layer of Myriad's 2.5D figure in Swift with Metal (swift/): a rig package read and checked, her figure
+// Charamove Player, a 2.5D figure's render layer, in Swift with Metal (swift/): a rig package read and checked, her figure
 // moved frame by frame from what drives her, touch hit-testing, and the renderer. What drives her is the app's.
 // At the repository root so an app can depend on this repository by URL; the sources are under swift/.
 let package = Package(

@@ -1,7 +1,7 @@
 [package]
 name = "myriad-figure-godot"
 version = "0.1.0"
-description = "A Myriad figure in Godot 4: the MyriadFigure node, drawing what the native core (rust/, FigureCore) computes."
+description = "Charamove Player for Godot 4: the MyriadFigure node, drawing what the native core (rust/, FigureCore) computes."
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"

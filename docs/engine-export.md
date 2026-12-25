@@ -225,7 +225,7 @@ figure's artwork, in `figure/` and `frames/`, is not licensed by them; it stays 
 
 ### Web
 
-Use the player itself (`@myriad-you/figure-player`, the README): it reads `figure/manifest.json` and
+Use Charamove Player itself (`@myriad-you/figure-player`, the README): it reads `figure/manifest.json` and
 `figure/atlas.png` directly and draws the figure live. The frames are not needed.
 
 ### Anything else

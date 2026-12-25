@@ -1,6 +1,11 @@
-# Myriad Figure Player
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Myriad-You/myriad-figure-player/main/docs/brand/charamove-player-flat-on-dark.svg">
+    <img src="https://raw.githubusercontent.com/Myriad-You/myriad-figure-player/main/docs/brand/charamove-player-flat.svg" alt="Charamove Player" width="480">
+  </picture>
+</p>
 
-[`@myriad-you/figure-player`](https://www.npmjs.com/package/@myriad-you/figure-player) 是 Myriad 2.5D 形象的浏览器渲染层：在一块画布上用 WebGL2 绘制一套 rig 包，由外部驱动逐帧写入参数，舞台按参数完成变形、物理结算与绘制。
+Charamove Player 是 2.5D 形象的播放器。网页版是 npm 包 [`@myriad-you/figure-player`](https://www.npmjs.com/package/@myriad-you/figure-player)：在一块画布上用 WebGL2 绘制一套 rig 包，由外部驱动逐帧写入参数，舞台按参数完成变形、物理结算与绘制。Rust、Swift 版和 Godot 插件也在本仓库。
 
 > **预发布状态**：1.0 之前各入口导出的名字与数据形状随时可能调整，不作跨版本兼容承诺。
 
@@ -298,3 +303,5 @@ pnpm check-gl --software   # 真 WebGL2 上编译网页播放器的着色器、�
 ## 许可
 
 采用 **MIT** 许可，详见 [LICENSE](LICENSE)。第三方衍生说明与完整署名见 [NOTICE](NOTICE)。
+
+MIT 只管代码：Charamove Player 这个名字和 `docs/brand/` 里的标志不在授权范围内。

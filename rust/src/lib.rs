@@ -1,4 +1,4 @@
-//! The render layer of Myriad's 2.5D figure, in Rust with wgpu: a rig package read and checked,
+//! Charamove Player, a 2.5D figure's render layer, in Rust with wgpu: a rig package read and checked,
 //! her figure moved frame by frame from a driver (her head on its ball or by its turn keys, her
 //! face, her hair, chest, clothes and what she wears swaying, her arms and, standing, her bones),
 //! touch hit-testing, and the renderer. What moves her (the driver) is given each frame; deciding
