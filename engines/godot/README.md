@@ -1,4 +1,4 @@
-# Myriad figure for Godot 4
+# Charamove Player for Godot 4
 
 A GDExtension in Rust ([godot-rust](https://godot-rust.github.io)) with one node, `MyriadFigure`, which draws a Myriad
 figure package live in a 2D scene. The figure is computed each frame by the player's native core (`rust/`,

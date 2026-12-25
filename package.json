@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.5.2",
   "packageManager": "pnpm@11.25.0",
-  "description": "The render layer of Myriad's 2.5D figure: a canvas stage that draws a rig package as a driving moves it.",
+  "description": "Charamove Player: a canvas stage that draws a 2.5D figure's rig package as a driving moves it.",
   "author": "Myriad Contributors",
   "license": "MIT",
   "homepage": "https://github.com/Myriad-You/myriad-figure-player#readme",

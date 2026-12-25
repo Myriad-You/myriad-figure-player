@@ -1,6 +1,6 @@
-# MyriadFigurePlayer（Swift）
+# Charamove Player（Swift）
 
-Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理和材质，用 Metal 绘制（macOS 26 / iOS 26）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。手势臂两种都有：画出来的（扁平）和带三维模型的（`Arm3D`），抬手时身体的回应（`RigGestureCarry`）也一起接上了。
+Charamove Player 的 Swift/Metal 实现，包名和模块名是 `MyriadFigurePlayer`：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理和材质，用 Metal 绘制（macOS 26 / iOS 26）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。手势臂两种都有：画出来的（扁平）和带三维模型的（`Arm3D`），抬手时身体的回应（`RigGestureCarry`）也一起接上了。
 
 ## 边界
 
