@@ -93,7 +93,7 @@ async function main(): Promise<void> {
     console.log(`  tint: ${report.tint.changed} pixels changed, ${report.tint.exact} to the lightness times the tint's`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
     const { finer: [down, mixed, whole] } = report
-    console.log(`  a head packed finer, pixels otherwise than packed evenly by over 2 (over 10): ${[down, mixed, whole].map(([some, much], i) => `${some} (${much}) at ${[1.3, 1.5, 2][i]} times the atlas's size`).join(', ')}`)
+    console.log(`  a head packed finer, pixels otherwise than packed evenly by over 2 (over 10; at most): ${[down, mixed, whole].map(([some, much, most], i) => `${some} (${much}; ${most}) at ${[1.3, 1.5, 2][i]} times the atlas's size`).join(', ')}`)
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
     console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
     console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}; the left's skin ${report.arms.skin} pixels, ${report.arms.low} of them at a sleeve's height on the surface`)
@@ -125,7 +125,9 @@ async function main(): Promise<void> {
     if (report.cast.sharpened > 2) problems.push(`a lock of hair with sharpened edges casts another hair's shadow than one without, on ${report.cast.sharpened} pixels of a row`)
     if (report.cast.arm > 0) problems.push(`modelled arms' edges cast hair's shadow on the skin by them, on ${report.cast.arm} pixels of a row`)
     // What averages out a level down shows where it is read whole: at rest, up close, over most of the head.
-    if (down[0] > 100) problems.push(`a head packed finer is not read a level down where it is drawn smaller than it is: ${down[0]} pixels show its finer detail`)
+    // Rounding alone parts a few pixels here and there by 3 to 5, some hundreds of them in Firefox on a software GL. Level
+    // 0 read parts them by up to its check, and a small share of it a great many by a little: so both are held to.
+    if (down[0] > 500 || down[2] > 10) problems.push(`a head packed finer is not read a level down where it is drawn smaller than it is: ${down[0]} pixels show its finer detail, by up to ${down[2]}`)
     if (mixed[0] < 10_000 || mixed[1] > 1000) problems.push(`a head packed finer is not read mostly a level down at 1.5 times: ${mixed[0]} pixels show its finer detail, ${mixed[1]} of them much of it`)
     if (whole[1] < 10_000) problems.push(`a head packed finer is not read whole up close: only ${whole[1]} pixels show its finer detail`)
     if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')

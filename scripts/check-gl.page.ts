@@ -27,6 +27,9 @@ interface Request {
   height: number
 }
 
+/** Of one frame against another: how many pixels are apart by more than 2 of 255 and by more than 10, and the most any is. */
+type Apart = [some: number, much: number, most: number]
+
 export interface GlReport {
   renderer: string
   /** Each shader that did not compile, and each program that did not link, with what the driver said. */
@@ -47,10 +50,10 @@ export interface GlReport {
    */
   whole: Record<string, number>
   /**
-   * With the head packed twice as fine, how many pixels are not as it is evenly packed, by more than 2 and by more than 10
-   * of 255: 1.3 times as large as the atlas (its level 1 alone), 1.5 (four fifths of it) and 2 (none).
+   * With the head packed twice as fine, how far the frame is from the one with it evenly packed: 1.3 times as large as
+   * the atlas (its level 1 alone), 1.5 (four fifths of it) and 2 (none).
    */
-  finer: [down: [some: number, much: number], mixed: [some: number, much: number], whole: [some: number, much: number]]
+  finer: [down: Apart, mixed: Apart, whole: Apart]
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
   /**
@@ -233,7 +236,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, finer: [[0, 0], [0, 0], [0, 0]], spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, finer: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -362,11 +365,12 @@ async function finer(report: GlReport, figure: Anime25DPlaybackDocument, even: I
   const [fine, plain] = [await frames(playback, url), await frames(figure, '/atlas.png')]
   URL.revokeObjectURL(url)
   report.finer = fine.map((pixels, index) => {
-    const apart = [0, 0]
+    const apart: Apart = [0, 0, 0]
     for (let i = 0; i < pixels.length; i += 4) {
       const most = Math.max(...[0, 1, 2, 3].map(c => Math.abs(pixels[i + c]! - plain[index]![i + c]!)))
-      if (most > 2) apart[0]! += 1
-      if (most > 10) apart[1]! += 1
+      if (most > 2) apart[0] += 1
+      if (most > 10) apart[1] += 1
+      apart[2] = Math.max(apart[2], most)
     }
     return apart
   }) as GlReport['finer']
