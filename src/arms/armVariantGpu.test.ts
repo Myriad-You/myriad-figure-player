@@ -253,6 +253,40 @@ for (const [whose, side, modelled] of [['a bust\'s arm', 'L', { L: ['wave'], R: 
   })
 }
 
+test('a bust\'s modelled arm is cut at the side where the picture\'s edge cuts its drawn arm, and only there', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    /** Her layers named cut off `at` an x: what of the atlas they show, and where, starts there. */
+    const cropped = (at: Readonly<Record<string, number>>) => (layers: readonly Anime25DGpuLayer[]) => {
+      for (const layer of layers) {
+        const s = layer.source
+        const x = at[s.name]
+        if (x === undefined || s.x >= x) continue
+        const k = s.atlas.w / s.w
+        Object.assign(s, { atlas: { ...s.atlas, x: s.atlas.x + (x - s.x) * k, w: s.atlas.w - (x - s.x) * k }, w: s.x + s.w - x, x })
+        for (let i = 0; i < layer.rest.length; i += 2) layer.rest[i] = Math.max(x, layer.rest[i])
+        layer.deformed = layer.rest.slice()
+      }
+    }
+    const sides = (change?: (layers: readonly Anime25DGpuLayer[]) => void) => {
+      const { binding } = outfit({ L: ['wave', 'point'], R: [] }, change)
+      runSteps(presenter.readySteps(binding))
+      runSteps(presenter.adoptSteps(binding))
+      presenter.applyOpacity(0)
+      presenter.applyLift(0)
+      return presenter.drawnArms().find(arm => arm.now)!.now!.frame.sides
+    }
+    // Her drawn arm whole, ending inside the picture.
+    assert.deepEqual(sides(), [-Infinity, Infinity])
+    // Cut at x 85, down through her sleeve, her body no farther out.
+    assert.deepEqual(sides(cropped({ 'handwear-L': 85, 'body': 86 })), [85, Infinity])
+    // As straight, but her body goes on past it.
+    assert.deepEqual(sides(cropped({ 'handwear-L': 85 })), [-Infinity, Infinity])
+  } finally {
+    done()
+  }
+})
+
 test('two gestures share their portrait\'s pictures only where their arm hangs alike, and each has the textures it has alone', () => {
   /**
    * The pictures uploaded as the left arm's `gestures` are made, each as its size and bytes, and the canvases that took.
@@ -297,8 +331,9 @@ test('two gestures share their portrait\'s pictures only where their arm hangs a
   assert.ok(wave.pictures.length > 5, `${wave.pictures.length} pictures`)
   assert.notDeepEqual(wave.pictures, point.pictures)
   assert.deepEqual(both.pictures, [...wave.pictures, ...point.pictures].sort())
-  // The whole portrait about the arm and the arm by itself: composed for the first gesture only.
-  assert.equal(both.canvases, wave.canvases + point.canvases - 2)
+  // The whole portrait about the arm and the arm by itself: composed for the first gesture only. And the arm once more
+  // for them all, to see whether the picture's edge cuts it.
+  assert.equal(both.canvases, wave.canvases + point.canvases - 3)
   // Hung each its own way, each has pictures of its own.
   const alone = [uploaded(['wave'], true), uploaded(['point'], true)]
   const unlike = uploaded(['wave', 'point'], true)

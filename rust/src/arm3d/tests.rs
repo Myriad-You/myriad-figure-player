@@ -838,7 +838,7 @@ fn a_hand_of_no_size_is_made_without_failing() {
 #[test]
 fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     use super::mesh::hand_mesh;
-    use super::prepare::{PortraitOn, Rect, bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_sides, ground_clip, ink, project, ring_fill, split, spread_fill, upper_arm_alone, wrist_tone};
+    use super::prepare::{PortraitOn, Rect, bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_edge, ground_clip, ink, project, ring_fill, split, spread_fill, upper_arm_alone, wrist_tone};
     let oracle = oracle();
     let ring = unhex(&oracle["ringIn"]);
     let mut filled = ring.clone();
@@ -921,10 +921,11 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     near3(wrist_tone(&hand, aw, ah, &sh, &to_layer), &oracle["wristTone"][0], "wrist tone");
     near3(wrist_tone(&hand, aw, ah, &Shape { rest_fore: Some(200.0), ..sh.clone() }, &to_layer), &oracle["wristTone"][1], "a figure's wrist tone");
     let (a, b): (Vec<[f32; 2]>, Vec<[f32; 2]>) = (vec![[0.0, 10.0], [0.0, 90.0], [50.0, 50.0], [99.8, 40.0]], vec![[100.0, 0.0], [100.0, 100.0], [3.0, 3.0]]);
-    let sides = cut_sides(&[&a, &b], 100.0);
-    for (k, side) in sides.iter().enumerate() {
-        let expected: Vec<(usize, usize)> = oracle["cutSides"][k].as_array().unwrap().iter().map(|p| (p[0].as_u64().unwrap() as usize, p[1].as_u64().unwrap() as usize)).collect();
-        assert_eq!(side, &expected, "cut side {k}");
+    let drawn = super::prepare::Picture { pixels: unhex(&oracle["cutEdge"]["alpha"]), width: 12, height: 20, x: 0.0, y: 0.0, w: 12.0, h: 20.0 };
+    for (k, (out, height, body)) in [(-1.0, 100.0, 0.0), (1.0, 100.0, 0.0), (1.0, 99.0, 0.0), (-1.0, 100.0, -3.0), (-1.0, 100.0, -4.0)].into_iter().enumerate() {
+        let side = cut_edge(&[&a, &b], &drawn, &[&[[body, 50.0]]], out, height);
+        let expected: Vec<(usize, usize)> = oracle["cutEdge"]["at"][k].as_array().unwrap().iter().map(|p| (p[0].as_u64().unwrap() as usize, p[1].as_u64().unwrap() as usize)).collect();
+        assert_eq!(side, expected, "cut edge {k}");
     }
     let m = hand_mesh(&sh, &Motion::new(&sh, false, 0.0, false, None, 0.0).key_pose(1, sh.rest.s), None, None);
     let (uv, wt) = project(&m, &|x, y| [x / 300.0, y / 500.0]);

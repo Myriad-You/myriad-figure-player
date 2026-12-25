@@ -936,25 +936,32 @@ extension Arm3D {
         return UpperArm(over: out, beside: beside, fore: still ? fore : nil, foreFront: still ? foreFront : nil)
     }
 
-    /// `arm3DCutSides`: the points (layer, vertex) on the picture's left and right edges, as they rest, where the edge
-    /// cuts the figure (what reaches it runs straight down it a tenth of `height`); empty for a side not cut.
-    static func cutSides(_ layers: [[SIMD2<Float>]], _ height: Double) -> [[(layer: Int, vertex: Int)]] {
-        var out: [[(layer: Int, vertex: Int)]] = [[], []]
-        for (k, sign) in [(0, -1.0), (1, 1.0)] {
-            let edge = layers.joined().reduce(-Double.infinity) { fmax($0, sign * Double($1.x)) }
-            var on: [(layer: Int, vertex: Int)] = []
-            var top = Double.infinity, bottom = -Double.infinity
-            for (l, layer) in layers.enumerated() {
-                for (i, p) in layer.enumerated() {
-                    if sign * Double(p.x) < edge - 0.5 { continue }
-                    on.append((l, i))
-                    top = fmin(top, Double(p.y))
-                    bottom = fmax(bottom, Double(p.y))
-                }
+    /// How far in from its outer edge a cut arm is still solid, in pixels of the canvas, and how solid.
+    private static let cutWithin = 3
+    private static let cutSolid: UInt8 = 200
+
+    /// `arm3DCutEdge`: the points (layer, vertex) of the hanging arm's outer edge, as they rest, where the picture's
+    /// edge cuts it (`arm`, its layers drawn alone, is solid along that edge a tenth of `height`, and nothing of
+    /// `figure`, what of her is always shown, lies farther out); empty for one that ends inside the picture.
+    static func cutEdge(_ layers: [[SIMD2<Float>]], _ arm: Picture, figure: [[SIMD2<Float>]], out: Double, height: Double) -> [(layer: Int, vertex: Int)] {
+        var solid = 0
+        for y in 0..<arm.height {
+            for k in 0..<Swift.min(cutWithin, arm.width) {
+                let x: Int = out < 0 ? k : arm.width - 1 - k
+                if arm.pixels[(y * arm.width + x) * 4 + 3] <= cutSolid { continue }
+                solid += 1
+                break
             }
-            if bottom - top > 0.1 * height { out[k] = on }
         }
-        return out
+        if Double(solid) <= 0.1 * height { return [] }
+        func reach(_ of: [[SIMD2<Float>]]) -> Double { of.joined().reduce(-Double.infinity) { fmax($0, out * Double($1.x)) } }
+        let edge: Double = reach(layers), farthest: Double = reach(figure)
+        if farthest > edge + Double(cutWithin) { return [] }
+        var on: [(layer: Int, vertex: Int)] = []
+        for (l, layer) in layers.enumerated() {
+            for (i, p) in layer.enumerated() where out * Double(p.x) >= edge - 0.5 { on.append((l, i)) }
+        }
+        return on
     }
 
     /// `ARM3D_INK`: a sleeve's outline as dark as the drawings have theirs where nothing is measured.

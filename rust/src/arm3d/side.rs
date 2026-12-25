@@ -16,7 +16,7 @@ use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face,
 use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
-use super::prepare::{self, AtlasPixels, HeldOn, PortraitOn, Rect, Source as Layer, body_over, compose, cut_sides, ground_clip, held_clip, ink, project, split, upper_arm_alone, wrist_tone};
+use super::prepare::{self, AtlasPixels, HeldOn, PortraitOn, Rect, Source as Layer, body_over, compose, cut_edge, ground_clip, held_clip, ink, project, split, upper_arm_alone, wrist_tone};
 use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, bared, carry_hand, held_off, held_stance};
 
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
@@ -832,11 +832,17 @@ impl Side {
                 }
             }
         }
-        // Its sides likewise where the picture's edge cuts it; a standing figure is never cut so.
-        let standing_figure = self.gestures.iter().any(|g| g.bound.shape.rest_fore.is_some());
-        if !standing_figure {
-            let cut = cut_sides(&figure.rest, canvas[1]);
-            self.sides = cut.map(|side| side.into_iter().map(|(l, v)| Followed { layer: l, vertex: v }).collect());
+        // Its side likewise where the picture's edge cuts the hanging arm; a standing figure is never cut so.
+        self.sides = [Vec::new(), Vec::new()];
+        if first.rest_fore.is_none() {
+            let of = |v: fn([f64; 4]) -> f64, best: fn(f64, f64) -> f64| self.bases.iter().map(|&b| v(layers[b].rect())).reduce(best).unwrap_or(0.0);
+            let (x, y) = (of(|[x, ..]| x, f64::min), of(|[_, y, ..]| y, f64::min));
+            let rect = Rect { x, y, w: of(|[x, _, w, _]| x + w, f64::max) - x, h: of(|[_, y, _, h]| y + h, f64::max) - y };
+            let out = self.out(&first);
+            let rest: Vec<&[[f32; 2]]> = self.bases.iter().map(|&b| figure.rest[b]).collect();
+            let always: Vec<&[[f32; 2]]> = (0..layers.len()).filter(|&i| layers[i].fade.as_deref().is_none_or(str::is_empty)).map(|i| figure.rest[i]).collect();
+            let cut = cut_edge(&rest, &figure.compose(&self.bases, rect, None, 0.0), &always, out, canvas[1]);
+            self.sides[usize::from(out >= 0.0)] = cut.into_iter().map(|(l, v)| Followed { layer: self.bases[l], vertex: v }).collect();
         }
         // One of one look hangs in a gesture's hand from the first frame.
         let hangs = if self.one_look { ["chest", "chin", "wave", "point"].iter().find_map(|name| self.gestures.iter().position(|g| g.gesture == *name)) } else { None };

@@ -1037,30 +1037,31 @@ pub(crate) fn upper_arm_alone(gesture: &[u8], portrait: &[u8], front: &[u8], w: 
     UpperArm { over: out, beside, fore, fore_front }
 }
 
-/// `arm3DCutSides`: the points (layer, vertex) on the picture's left and right edges, as they
-/// rest, where the edge cuts the figure (what reaches it runs straight down it a tenth of
-/// `height`); empty for a side not cut.
-pub(crate) fn cut_sides(layers: &[&[[f32; 2]]], height: f64) -> [Vec<(usize, usize)>; 2] {
-    let mut out: [Vec<(usize, usize)>; 2] = [Vec::new(), Vec::new()];
-    for (k, sign) in [(0, -1.0f64), (1, 1.0)] {
-        let edge = layers.iter().flat_map(|l| l.iter()).map(|p| sign * p[0] as f64).fold(f64::NEG_INFINITY, f64::max);
-        let mut on = Vec::new();
-        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
-        for (l, layer) in layers.iter().enumerate() {
-            for (i, p) in layer.iter().enumerate() {
-                if sign * (p[0] as f64) < edge - 0.5 {
-                    continue;
-                }
-                on.push((l, i));
-                top = top.min(p[1] as f64);
-                bottom = bottom.max(p[1] as f64);
-            }
-        }
-        if bottom - top > 0.1 * height {
-            out[k] = on;
-        }
+/// How far in from its outer edge a cut arm is still solid, in pixels of the canvas, and how solid.
+const CUT_WITHIN: usize = 3;
+const CUT_SOLID: u8 = 200;
+
+/// `arm3DCutEdge`: the points (layer, vertex) of the hanging arm's outer edge, as they rest, where
+/// the picture's edge cuts it (`arm`, its layers drawn alone, is solid along that edge a tenth of
+/// `height`, and nothing of `figure`, what of her is always shown, lies farther out); empty for one
+/// that ends inside the picture.
+pub(crate) fn cut_edge(layers: &[&[[f32; 2]]], arm: &Picture, figure: &[&[[f32; 2]]], out: f64, height: f64) -> Vec<(usize, usize)> {
+    let solid = (0..arm.height)
+        .filter(|y| (0..CUT_WITHIN.min(arm.width)).any(|k| arm.pixels[(y * arm.width + if out < 0.0 { k } else { arm.width - 1 - k }) * 4 + 3] > CUT_SOLID))
+        .count();
+    if solid as f64 <= 0.1 * height {
+        return Vec::new();
     }
-    out
+    let reach = |of: &[&[[f32; 2]]]| of.iter().flat_map(|l| l.iter()).map(|p| out * p[0] as f64).fold(f64::NEG_INFINITY, f64::max);
+    let edge = reach(layers);
+    if reach(figure) > edge + CUT_WITHIN as f64 {
+        return Vec::new();
+    }
+    let mut on = Vec::new();
+    for (l, layer) in layers.iter().enumerate() {
+        on.extend(layer.iter().enumerate().filter(|(_, p)| out * p[0] as f64 >= edge - 0.5).map(|(i, _)| (l, i)));
+    }
+    on
 }
 
 /// `ARM3D_INK`: a sleeve's outline as dark as the drawings have theirs where nothing is measured.
