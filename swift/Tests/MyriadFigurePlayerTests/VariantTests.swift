@@ -78,10 +78,7 @@ import Testing
     let contract = try sharedPackageCases()
     let packages = try #require(contract["packages"] as? [String: Any]), cases = try #require(contract["cases"] as? [[String: Any]])
     #expect(cases.count > 40)
-    // That file is from before version 10 was defined (docs/format.md §5.15), and names it as one nobody reads.
-    let before = cases.filter { $0["name"] as? String == "version 10" }
-    #expect(before.count == 1 && before[0]["valid"] as? Bool == false,"once the shared file reads version 10, hold to it here too")
-    try agrees(packages,cases.filter { $0["name"] as? String != "version 10" })
+    try agrees(packages,cases)
 }
 
 /// src/fixtures/packageIntake.json: cases the shared copy does not hold yet, on its packages.

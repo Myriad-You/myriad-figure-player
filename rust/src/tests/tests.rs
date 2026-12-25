@@ -766,11 +766,8 @@ fn a_turn_keys_grid_is_a_whole_number_however_it_is_written() {
 fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
     // contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
     let cases: serde_json::Value = serde_json::from_str(include_str!("../../../contracts/figure_package_conformance.json")).unwrap();
-    // That file is from before version 10 was defined (docs/format.md §5.15), and names it as one nobody reads.
-    let (before, cases_now): (Vec<_>, Vec<_>) = cases["cases"].as_array().unwrap().iter().cloned().partition(|case| case["name"] == "version 10");
-    assert_eq!(before.iter().map(|case| (&case["set"], &case["valid"])).collect::<Vec<_>>(), [(&json!([["/version", 10]]), &json!(false))], "once the shared file reads version 10, hold to it here too");
-    assert!(cases_now.len() > 40);
-    agrees(&cases["packages"], &json!(cases_now));
+    assert!(cases["cases"].as_array().is_some_and(|cases| cases.len() > 40));
+    agrees(&cases["packages"], &cases["cases"]);
 }
 
 #[test]
