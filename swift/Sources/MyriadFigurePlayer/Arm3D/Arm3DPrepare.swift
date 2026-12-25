@@ -185,11 +185,16 @@ extension Arm3D {
         let rect = Rect(x: x0, y: y0, w: fmax(x1 - x0, 1), h: fmax(y1 - y0, 1))
         let rw = asIndex(rect.w), rh = asIndex(rect.h)
         // Where the box's foot cuts it (its outline runs along there) it goes on below, so that it is not softened there.
-        // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant.)
+        // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant. A nick there is
+        // left out: its outline would leave nothing of it but a dark speck.)
         let foot = points.reduce(-Double.infinity) { fmax($0, $1.y) } - 1
         let below = rect.h + Double(groundBorder * 3)
         var moved: [[P2]] = []
+        let small = Double(groundBorder * 2)
         for ring in ground {
+            let wide = ring.reduce(-Double.infinity) { fmax($0, $1.x) } - ring.reduce(Double.infinity) { fmin($0, $1.x) }
+            let high = ring.reduce(-Double.infinity) { fmax($0, $1.y) } - ring.reduce(Double.infinity) { fmin($0, $1.y) }
+            if wide < small && high < small && ring.contains(where: { $0.y >= foot }) { continue }
             var out: [P2] = []
             for (i, q) in ring.enumerated() {
                 let at = P2(q.x - rect.x, q.y - rect.y), under = P2(q.x - rect.x, below)

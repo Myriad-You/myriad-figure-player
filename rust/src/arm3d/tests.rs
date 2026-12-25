@@ -628,10 +628,11 @@ fn same_pixels(a: &[u8], b: &Value, what: &str) {
 #[test]
 fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_outline_along_it() {
     use super::prepare::{Rect, ground_clip};
-    let cut = |ring: Vec<[f64; 2]>| {
+    let cut_all = |rings: &[Vec<[f64; 2]>]| {
         let clear = |rect: Rect| vec![0u8; (rect.w * rect.h) as usize * 4];
-        ground_clip(&[ring], [30.0, 20.0], [30.0, 60.0], [30.0, 20.0], 40.0, 6.0, &clear, false, None).unwrap()
+        ground_clip(rings, [30.0, 20.0], [30.0, 60.0], [30.0, 20.0], 40.0, 6.0, &clear, false, None).unwrap()
     };
+    let cut = |ring: Vec<[f64; 2]>| cut_all(&[ring]);
     let clip = |elbow: f64| cut(vec![[0.0, 0.0], [20.0, 0.0], [20.0, elbow], [40.0, elbow], [40.0, 0.0], [60.0, 0.0], [60.0, 80.0], [0.0, 80.0]]);
     let (pixels, rect) = clip(73.0);
     let at = |x: usize, y: usize| [pixels[(y * 60 + x) * 4], pixels[(y * 60 + x) * 4 + 1]];
@@ -653,6 +654,13 @@ fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_ou
     assert!(cut(slant.into_iter().rev().collect()).0 == out, "whichever way round it is drawn");
     let (into, _) = cut(vec![[0.0, 0.0], [50.0, 0.0], [10.0, 80.0], [0.0, 80.0]]);
     assert_eq!(into[(75 * 50 + 17) * 4..(75 * 50 + 17) * 4 + 2], [0, 0]);
+    // A nick at the foot, its outline as wide as it, is no dark speck.
+    let (nicked, _) = cut_all(&[vec![[0.0, 0.0], [20.0, 0.0], [20.0, 80.0], [0.0, 80.0]], vec![[34.0, 70.0], [42.0, 80.0], [34.0, 80.0]], vec![[70.0, 0.0], [80.0, 0.0], [80.0, 80.0], [70.0, 80.0]]]);
+    for y in 60..80 {
+        for x in 32..46 {
+            assert_eq!(nicked[(y * 80 + x) * 4..(y * 80 + x) * 4 + 2], [0, 0], "{x} {y}");
+        }
+    }
 }
 
 #[test]

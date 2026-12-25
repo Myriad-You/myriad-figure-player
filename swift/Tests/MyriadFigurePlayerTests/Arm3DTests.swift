@@ -1174,10 +1174,10 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
 
 /// A held arm is cut away under an elbow drawn a few pixels off the picture's foot, and has no outline along that foot.
 @Test func aHeldArmIsCutAwayUnderAnElbowAFewPixelsOffTheFootAndHasNoOutlineAlongIt() throws {
-    func cutOf(_ ring: [Arm3D.P2]) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
+    func cutOf(_ rings: [Arm3D.P2]...) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
         let clear = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
         let up = Arm3D.P2(30, 20)
-        return try #require(Arm3D.groundClip([ring], s: up, e: Arm3D.P2(30, 60), w: up, reach: 40, foreReach: 6, portraitOn: clear, past: false))
+        return try #require(Arm3D.groundClip(rings, s: up, e: Arm3D.P2(30, 60), w: up, reach: 40, foreReach: 6, portraitOn: clear, past: false))
     }
     func clip(_ elbow: Double) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
         try cutOf([Arm3D.P2(0, 0), Arm3D.P2(20, 0), Arm3D.P2(20, elbow), Arm3D.P2(40, elbow), Arm3D.P2(40, 0), Arm3D.P2(60, 0), Arm3D.P2(60, 80), Arm3D.P2(0, 80)])
@@ -1199,6 +1199,10 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(round.pixels == out.pixels, "whichever way round it is drawn")
     let into = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(50, 0), Arm3D.P2(10, 80), Arm3D.P2(0, 80)])
     #expect(Array(into.pixels[(75 * 50 + 17) * 4..<(75 * 50 + 17) * 4 + 2]) == [0, 0])
+    // A nick at the foot, its outline as wide as it, is no dark speck.
+    let strip: [Arm3D.P2] = [Arm3D.P2(0, 0), Arm3D.P2(20, 0), Arm3D.P2(20, 80), Arm3D.P2(0, 80)]
+    let nicked = try cutOf(strip, [Arm3D.P2(34, 70), Arm3D.P2(42, 80), Arm3D.P2(34, 80)], strip.map { Arm3D.P2(70 + $0.x / 2, $0.y) })
+    for y in 60..<80 { for x in 32..<46 { #expect(Array(nicked.pixels[(y * 80 + x) * 4..<(y * 80 + x) * 4 + 2]) == [0, 0], "\(x) \(y)") } }
 }
 
 // MARK: One side's arm, and her two (4d): bound from her layers, stepped frame by frame.

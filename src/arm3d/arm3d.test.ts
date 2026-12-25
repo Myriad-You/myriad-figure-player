@@ -753,7 +753,7 @@ test('a bust\'s held arm is cut where its gesture draws none and what is under i
 test('a held arm is cut away under an elbow drawn a few pixels off the picture\'s foot, and has no outline along that foot', () => {
   const page = installPaintPage()
   try {
-    const cut = (ring: Array<[number, number]>) => arm3DGroundClip([ring], [30, 20], [30, 60], [30, 20], 40, 6, rect => new Uint8ClampedArray(rect.w * rect.h * 4))!
+    const cut = (...rings: Array<Array<[number, number]>>) => arm3DGroundClip(rings, [30, 20], [30, 60], [30, 20], 40, 6, rect => new Uint8ClampedArray(rect.w * rect.h * 4))!
     const clip = (elbow: number) => cut([[0, 0], [20, 0], [20, elbow], [40, elbow], [40, 0], [60, 0], [60, 80], [0, 80]])
     const { pixels, rect } = clip(73)
     const at = (x: number, y: number) => [...pixels.slice((y * rect.w + x) * 4, (y * rect.w + x) * 4 + 2)]
@@ -771,6 +771,11 @@ test('a held arm is cut away under an elbow drawn a few pixels off the picture\'
     assert.deepEqual(cut(slant.toReversed()).pixels, out.pixels, 'whichever way round it is drawn')
     const into = cut([[0, 0], [50, 0], [10, 80], [0, 80]])
     assert.deepEqual([...into.pixels.slice((75 * into.rect.w + 17) * 4, (75 * into.rect.w + 17) * 4 + 2)], [0, 0])
+    // A nick at the foot, its outline as wide as it, is no dark speck.
+    const nicked = cut([[0, 0], [20, 0], [20, 80], [0, 80]], [[34, 70], [42, 80], [34, 80]], [[70, 0], [80, 0], [80, 80], [70, 80]]).pixels
+    for (let y = 60; y < 80; y += 1) {
+      for (let x = 32; x < 46; x += 1) assert.deepEqual([...nicked.slice((y * 80 + x) * 4, (y * 80 + x) * 4 + 2)], [0, 0], `${x} ${y}`)
+    }
   } finally {
     page.restore()
   }

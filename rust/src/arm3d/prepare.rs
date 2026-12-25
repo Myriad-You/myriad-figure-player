@@ -192,11 +192,17 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
     let rect = Rect { x: x0, y: y0, w: (max(0).ceil() - x0).max(1.0), h: (max(1).ceil() - y0).max(1.0) };
     let (rw, rh) = (rect.w as usize, rect.h as usize);
     // Where the box's foot cuts it (its outline runs along there) it goes on below, so that it is not softened there.
-    // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant.)
+    // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant. A nick there is
+    // left out: its outline would leave nothing of it but a dark speck.)
     let foot = max(1) - 1.0;
     let below = rect.h + (BORDER * 3) as f64;
+    let nick = |ring: &[[f64; 2]]| {
+        let span = |k: usize| ring.iter().map(|q| q[k]).fold(f64::NEG_INFINITY, f64::max) - ring.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min);
+        ring.iter().any(|q| q[1] >= foot) && [0, 1].iter().all(|&k| span(k) < (BORDER * 2) as f64)
+    };
     let moved: Vec<Vec<[f64; 2]>> = ground
         .iter()
+        .filter(|ring| !nick(ring))
         .map(|ring| {
             let mut out = Vec::with_capacity(ring.len() + 2);
             for (i, [x, y]) in ring.iter().enumerate() {
