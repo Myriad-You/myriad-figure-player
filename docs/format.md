@@ -1135,7 +1135,10 @@ averaged over their neighbours, across and then down, by a Gaussian whose standa
 at three deviations: the fit along the jaw leaves small bumps that would show in the line of the chin. The average takes over
 down the box, from none at half its height to all of it at 0.8 (`3t² − 2t³` between). Past an edge
 the offsets are taken as twice the edge's less the one as far inside, so a key that only moves or stretches the face
-is used as it is. The player inverts the lattice to find, for each rest vertex,
+is used as it is. In `plus` and `minus` a dx is not averaged where that would draw the cheek in from the near ear (a
+smaller dx in the left half of `plus`, a larger one in the right half of `minus`): there the average is given up, all of
+it from that edge to a quarter of the box's width and down to 0.7 of its height, none from half its width or 0.9 of its
+height on, by the same easing. The player inverts the lattice to find, for each rest vertex,
 where it lies in the turned drawing.
 
 A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). Partly
