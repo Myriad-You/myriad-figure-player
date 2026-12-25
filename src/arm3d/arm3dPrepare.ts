@@ -1033,31 +1033,44 @@ export function arm3DUpperArmAlone(gesture: Uint8ClampedArray, portrait: Uint8Cl
 }
 
 /**
- * The points (layer, vertex) on the picture's left and right edges, as they rest, where the edge cuts the figure:
- * a side counts when what reaches it runs straight down it a good way (a tenth of `height`), not one point of a
- * figure ending inside the picture. Empty for a side not cut.
+ * How far in from its outer edge a cut arm is still solid, in pixels of its picture, and how solid (0–255). A layer's box
+ * is taken up to two clear pixels past its drawing: cut, it is solid from the third; drawn to its end, it fades out there first.
  */
-export function arm3DCutSides(layers: ReadonlyArray<{ rest: ArrayLike<number> }>, height: number): [Array<[number, number]>, Array<[number, number]>] {
-  const out: [Array<[number, number]>, Array<[number, number]>] = [[], []]
-  for (const [k, sign] of [[0, -1], [1, 1]] as const) {
-    let edge = -Infinity
-    for (const layer of layers) {
-      for (let i = 0; i < layer.rest.length; i += 2) edge = Math.max(edge, sign * layer.rest[i])
+const CUT_WITHIN = 3
+const CUT_SOLID = 200
+
+/**
+ * The points (layer, vertex) of the hanging arm's outer edge, as they rest, where the picture's edge cuts it: `arm`,
+ * its layers drawn alone, is solid along that edge a good way (a tenth of `height`), and nothing of `figure`, what of her
+ * is always shown, lies farther out. Empty for one that ends inside the picture, as nearly all do. Only the drawing says:
+ * a layer's own box is always straight, and so is a gesture's picture, whose arm may be cut where the hanging one is not.
+ */
+export function arm3DCutEdge(layers: ReadonlyArray<{ rest: ArrayLike<number> }>, arm: Pick<Arm3DPicture, 'pixels' | 'width' | 'height'>, figure: ReadonlyArray<{ rest: ArrayLike<number> }>, out: number, height: number): Array<[number, number]> {
+  let solid = 0
+  for (let y = 0; y < arm.height; y += 1) {
+    for (let k = 0; k < Math.min(CUT_WITHIN, arm.width); k += 1) {
+      if (arm.pixels[(y * arm.width + (out < 0 ? k : arm.width - 1 - k)) * 4 + 3] <= CUT_SOLID) continue
+      solid += 1
+      break
     }
-    const on: Array<[number, number]> = []
-    let top = Infinity
-    let bottom = -Infinity
-    layers.forEach((layer, l) => {
-      for (let i = 0; i < layer.rest.length / 2; i += 1) {
-        if (sign * layer.rest[i * 2] < edge - 0.5) continue
-        on.push([l, i])
-        top = Math.min(top, layer.rest[i * 2 + 1])
-        bottom = Math.max(bottom, layer.rest[i * 2 + 1])
-      }
-    })
-    if (bottom - top > 0.1 * height) out[k] = on
   }
-  return out
+  if (!(solid > 0.1 * height)) return []
+  const reach = (of: ReadonlyArray<{ rest: ArrayLike<number> }>) => {
+    let edge = -Infinity
+    for (const layer of of) {
+      for (let i = 0; i < layer.rest.length; i += 2) edge = Math.max(edge, out * layer.rest[i])
+    }
+    return edge
+  }
+  const edge = reach(layers)
+  if (reach(figure) > edge + CUT_WITHIN) return []
+  const on: Array<[number, number]> = []
+  layers.forEach((layer, l) => {
+    for (let i = 0; i < layer.rest.length / 2; i += 1) {
+      if (out * layer.rest[i * 2] >= edge - 0.5) on.push([l, i])
+    }
+  })
+  return on
 }
 
 /** A sleeve's outline as dark as the drawings have theirs where nothing is measured (a standing figure's, always). */

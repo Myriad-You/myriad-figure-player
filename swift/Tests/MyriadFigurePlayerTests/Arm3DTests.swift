@@ -994,10 +994,12 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
     figure.restFore = 200
     near3(Arm3D.wristTone(hand, aw, ah, figure, toLayer), oracle["wristTone"][1], "a figure's wrist tone")
     let a: [SIMD2<Float>] = [SIMD2(0, 10), SIMD2(0, 90), SIMD2(50, 50), SIMD2(99.8, 40)], b: [SIMD2<Float>] = [SIMD2(100, 0), SIMD2(100, 100), SIMD2(3, 3)]
-    let sides = Arm3D.cutSides([a, b], 100)
-    for (k, side) in sides.enumerated() {
-        let expected = oracle["cutSides"][k].array.map { (Int($0[0].finiteNumber ?? -1), Int($0[1].finiteNumber ?? -1)) }
-        #expect(side.map(\.layer) == expected.map(\.0) && side.map(\.vertex) == expected.map(\.1), "cut side \(k)")
+    let drawnArm = Arm3D.Picture(pixels: unhex(oracle["cutEdge"]["alpha"]), width: 12, height: 20, x: 0, y: 0, w: 12, h: 20)
+    let asked: [(Double, Double, Float)] = [(-1, 100, 0), (1, 100, 0), (1, 99, 0), (-1, 100, -3), (-1, 100, -4)]
+    for (k, (toward, height, body)) in asked.enumerated() {
+        let side = Arm3D.cutEdge([a, b], drawnArm, figure: [[SIMD2(body, 50)]], out: toward, height: height)
+        let expected = oracle["cutEdge"]["at"][k].array.map { (Int($0[0].finiteNumber ?? -1), Int($0[1].finiteNumber ?? -1)) }
+        #expect(side.map(\.layer) == expected.map(\.0) && side.map(\.vertex) == expected.map(\.1), "cut edge \(k)")
     }
     let m = Arm3D.handMesh(sh, drawnPose(sh), palm: nil, drawn: nil)
     let (uv, wt) = Arm3D.project(m) { x, y in Arm3D.P2(x / 300, y / 500) }

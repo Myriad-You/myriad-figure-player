@@ -733,10 +733,22 @@ extension Arm3D {
             for i in drawnLayers {
                 for (v, p) in figure.rest[i].enumerated() where Double(p.y) >= footY - 0.5 { foot.append(Followed(layer: i, vertex: v)) }
             }
-            // Its sides likewise where the picture's edge cuts it; a standing figure is never cut so.
-            let standingFigure = gestures.contains { $0.bound.shape.restFore != nil }
-            if !standingFigure {
-                sides = cutSides(figure.rest, canvas.y).map { side in side.map { Followed(layer: $0.layer, vertex: $0.vertex) } }
+            // Its side likewise where the picture's edge cuts the hanging arm; a standing figure is never cut so.
+            sides = [[], []]
+            if first.restFore == nil {
+                var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
+                for b in bases {
+                    let l = layers[b]
+                    x0 = fmin(x0, l.x)
+                    y0 = fmin(y0, l.y)
+                    x1 = fmax(x1, l.x + l.w)
+                    y1 = fmax(y1, l.y + l.h)
+                }
+                let outward = out(first)
+                let hanging = figure.compose(bases, Rect(x: x0, y: y0, w: x1 - x0, h: y1 - y0), size: nil, blur: 0)
+                let always: [[SIMD2<Float>]] = layers.indices.filter { (layers[$0].fade ?? "").isEmpty }.map { figure.rest[$0] }
+                let cut = cutEdge(bases.map { figure.rest[$0] }, hanging, figure: always, out: outward, height: canvas.y)
+                sides[outward < 0 ? 0 : 1] = cut.map { Followed(layer: bases[$0.layer], vertex: $0.vertex) }
             }
             // What it follows is worked out every frame, shown or not (`Arm3D.Arms.followed`): a bust's drawn arm, hidden
             // while a gesture's is up, is still the picture's foot there, where it would be drawn now. And the drawn arm
