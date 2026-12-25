@@ -104,12 +104,40 @@ public enum RigTurnKeyforms {
     /// EVENED_FROM, EVENED_BY: where down its box the face's key begins to be evened, and from where it is wholly so: her
     /// jaw, not her temples.
     static let evenedFrom = 0.5, evenedBy = 0.8
+    /// CHEEK_ACROSS, CHEEK_DOWN: where her cheek by the near ear keeps to the drawing: from its edge, as shares of the box's
+    /// width, whole to the first and gone by the second; and down the box the same.
+    static let cheekAcross = (0.25,0.5), cheekDown = (0.7,0.9)
     /// evenedFace: the face's key, evened. It is fitted along the drawn line of her jaw, and the fit leaves small bumps there
     /// from one lattice point to the next, which draw her chin flat or with a corner either side. The skin has no feature of
     /// its own to keep in place, so its key can be averaged over its neighbours; above the jaw it is left as fitted, where it meets
     /// her ears. A mouth, nose or brow that takes the face's key takes it evened too, and stays on the skin.
+    /// Turned, the average draws her cheek in from the near ear, the left one of the canvas at a full turn right, and what
+    /// is behind shows between the two: there it is kept out where it was fitted.
     static func evenedFace(_ face: Key) -> Key {
-        .init(plus: evened(face.plus),minus: evened(face.minus),up: face.up.map(evened),down: face.down.map(evened))
+        .init(plus: cheekKept(face.plus,side: 1),minus: cheekKept(face.minus,side: -1),up: face.up.map(evened),down: face.down.map(evened))
+    }
+    /// Eased from 0 at `from` to 1 at `by`.
+    private static func eased(_ at: Double, _ from: Double, _ by: Double) -> Double {
+        let t: Double = max(0,min(1,(at - from) / (by - from)))
+        return t * t * (3 - 2 * t)
+    }
+    /// cheekKept: a turn's lattice evened, but no further into her face by the near ear than as fitted; `side` 1 has that
+    /// ear on the left of the canvas, -1 on the right.
+    static func cheekKept(_ lattice: Lattice, side: Double) -> Lattice {
+        let grid = lattice.grid, last = Double(lattice.grid - 1)
+        let smooth = evened(lattice)
+        var back = smooth.back
+        for n in stride(from: 0,to: back.count,by: 2) {
+            // A lattice point's offset is back to rest: less of it at the left edge draws the edge further right.
+            let lost: Double = lattice.back[n] - back[n]
+            guard lost * side > 0 else { continue }
+            let across = Double(n / 2 % grid) / last, down = Double(n / 2 / grid) / last
+            let near: Double = side > 0 ? across : 1 - across
+            let byWidth: Double = 1 - eased(near,cheekAcross.0,cheekAcross.1)
+            let byHeight: Double = 1 - eased(down,cheekDown.0,cheekDown.1)
+            back[n] += lost * (byWidth * byHeight)
+        }
+        return .init(box: smooth.box,grid: grid,back: back,multiply: smooth.multiply)
     }
     /// evenedLattice: a lattice with its lower part averaged over its neighbours, across and then down. Past an edge the offsets go on as they
     /// came to it (each the edge's twice less the one as far inside), so a key that only moves or stretches the part is left
@@ -146,8 +174,7 @@ public enum RigTurnKeyforms {
         var back = lattice.back
         for n in back.indices {
             let down = Double(n / 2 / grid) / Double(last)
-            let t: Double = max(0,min(1,(down - evenedFrom) / (evenedBy - evenedFrom)))
-            back[n] += (even[n] - back[n]) * t * t * (3 - 2 * t)
+            back[n] += (even[n] - back[n]) * eased(down,evenedFrom,evenedBy)
         }
         return .init(box: lattice.box,grid: grid,back: back,multiply: lattice.multiply)
     }

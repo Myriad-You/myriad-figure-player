@@ -68,14 +68,44 @@ const FACE_EVENING: f64 = 0.08;
 /// Where down its box the face's key begins to be evened, and from where it is wholly so: her jaw, not her temples.
 const EVENED_FROM: f64 = 0.5;
 const EVENED_BY: f64 = 0.8;
+/// Where her cheek by the near ear keeps to the drawing: from its edge, as shares of the box's width, whole to the
+/// first and gone by the second; and down the box the same.
+const CHEEK_ACROSS: [f64; 2] = [0.25, 0.5];
+const CHEEK_DOWN: [f64; 2] = [0.7, 0.9];
 
 /// `evenedFace`: the face's key, evened. It is fitted along the drawn line of her jaw, and the fit
 /// leaves small bumps there from one lattice point to the next, which draw her chin flat or with a
 /// corner either side. The skin has no feature of its own to keep in place, so its key can be averaged
 /// over its neighbours; above the jaw it is left as fitted, where it meets her ears. A mouth, nose or
-/// brow that takes the face's key takes it evened too, and stays on the skin.
+/// brow that takes the face's key takes it evened too, and stays on the skin. Turned, the average draws
+/// her cheek in from the near ear, the left one of the canvas at a full turn right, and what is behind
+/// shows between the two: there it is kept out where it was fitted.
 fn evened_face(face: &TurnKey) -> TurnKey {
-    TurnKey { plus: evened(&face.plus), minus: evened(&face.minus), up: face.up.as_ref().map(evened), down: face.down.as_ref().map(evened) }
+    TurnKey { plus: cheek_kept(&face.plus, 1.0), minus: cheek_kept(&face.minus, -1.0), up: face.up.as_ref().map(evened), down: face.down.as_ref().map(evened) }
+}
+
+/// Eased from 0 at `from` to 1 at `by`.
+fn eased(at: f64, [from, by]: [f64; 2]) -> f64 {
+    let t = ((at - from) / (by - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `cheekKept`: a turn's lattice evened, but no further into her face by the near ear than as fitted; `side` 1 has that
+/// ear on the left of the canvas, −1 on the right.
+pub(crate) fn cheek_kept(lattice: &Lattice, side: f64) -> Lattice {
+    let (grid, last) = (lattice.grid, (lattice.grid - 1) as f64);
+    let mut out = evened(lattice);
+    for (n, (v, was)) in out.back.iter_mut().zip(&lattice.back).enumerate().step_by(2) {
+        // A lattice point's offset is back to rest: less of it at the left edge draws the edge further right.
+        if (was - *v) * side <= 0.0 {
+            continue;
+        }
+        let across = (n / 2 % grid) as f64 / last;
+        let down = (n / 2 / grid) as f64 / last;
+        let share = (1.0 - eased(if side > 0.0 { across } else { 1.0 - across }, CHEEK_ACROSS)) * (1.0 - eased(down, CHEEK_DOWN));
+        *v += (was - *v) * share;
+    }
+    out
 }
 
 /// `evenedLattice`: a lattice with its lower part averaged over its neighbours, across and then down. Past an edge the
@@ -115,8 +145,7 @@ pub(crate) fn evened(lattice: &Lattice) -> Lattice {
     };
     let even = averaged(&averaged(&lattice.back, 1, grid), grid, 1);
     let back = lattice.back.iter().zip(&even).enumerate().map(|(n, (v, even))| {
-        let t = (((n / 2 / grid) as f64 / last as f64 - EVENED_FROM) / (EVENED_BY - EVENED_FROM)).clamp(0.0, 1.0);
-        v + (even - v) * t * t * (3.0 - 2.0 * t)
+        v + (even - v) * eased((n / 2 / grid) as f64 / last as f64, [EVENED_FROM, EVENED_BY])
     });
     Lattice { back: back.collect(), ..lattice.clone() }
 }

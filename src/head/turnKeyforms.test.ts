@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { evenedLattice } from './evenedKey'
+import { cheekKept, evenedLattice } from './evenedKey'
 import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset, turnsAndNodsByKey } from './turnKeyforms'
 
 function lattice(grid: number, back: (x: number, y: number) => [number, number]) {
@@ -339,4 +339,42 @@ test('the face\'s key is evened: a bump of the fit goes, a move and a stretch st
     if (j <= 8) assert.equal(evened[n * 2 + 1], rows.back[n * 2 + 1], `${i},${j}`)
     if (j === 14) assert.ok(evened[n * 2 + 1] < 6, `${i},${j}: ${evened[n * 2 + 1]}`)
   }
+})
+
+test('evened, her cheek keeps out by the near ear, and only there', () => {
+  const grid = 17
+  // Her cheeks fitted 12 px further out than the skin between, all the way down.
+  const out = (i: number) => (i <= 2 ? 12 : i >= grid - 3 ? -12 : 0)
+  const fitted = {
+    box: [0, 0, 160, 160] as [number, number, number, number],
+    grid,
+    back: Array.from({ length: grid * grid }, (_, n) => [out(n % grid), n % grid === 2 ? 3 : 0]).flat(),
+  }
+  const evened = evenedLattice(fitted).back
+  const right = cheekKept(fitted, 1).back
+  const left = cheekKept(fitted, -1).back
+  const at = (i: number, j: number) => (j * grid + i) * 2
+  for (let j = 0; j < grid; j += 1) {
+    // Down to 0.7 of the box the near cheek is no further in than fitted, and at the chin it is evened as before.
+    for (const n of [at(1, j), at(2, j)]) {
+      if (j <= 11) assert.ok(right[n]! >= fitted.back[n]! - 1e-9, `row ${j}: ${right[n]}`)
+      if (j >= 15) assert.equal(right[n], evened[n])
+    }
+    // The far one, and every offset down, is evened as before; the other turn is the same, mirrored.
+    for (let i = 9; i < grid; i += 1) assert.equal(right[at(i, j)], evened[at(i, j)])
+    for (let i = 0; i < grid; i += 1) {
+      assert.equal(right[at(i, j) + 1], evened[at(i, j) + 1])
+      assert.ok(Math.abs(left[at(grid - 1 - i, j)]! + right[at(i, j)]!) < 1e-9)
+    }
+  }
+  assert.ok(evened[at(2, 11)]! < 11, 'the average alone draws the cheek in')
+  assert.ok(evened[at(3, 11)]! > 1 && right[at(3, 11)] === evened[at(3, 11)], 'where it draws the skin out it stays so')
+  // The face's turns take it, each on its own side.
+  const flat = { ...fitted, back: fitted.back.map(() => 0) }
+  const rest = Float32Array.of(32, 110, 128, 110)
+  const bind = (key: { plus: typeof fitted, minus: typeof fitted }) => bindTurnKeyform({ face: key }, { group: 'head', role: 'face', side: null }, rest)!
+  const plus = bind({ plus: fitted, minus: flat }).plus
+  const minus = bind({ plus: flat, minus: fitted }).minus
+  assert.ok(Math.abs(plus[0]! + 12) < 0.01 && plus[2]! < 11.5, `${plus}`)
+  assert.ok(Math.abs(minus[2]! - 12) < 0.01 && minus[0]! > -11.5, `${minus}`)
 })
