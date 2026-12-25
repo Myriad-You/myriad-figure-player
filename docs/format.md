@@ -1785,6 +1785,8 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
   - The pictures the player itself makes of such a layer are read by the same rule: a piece it cuts out of one to hang,
     and a layer's cloth on a modelled arm. So is the mouth it paints as she speaks, by the density it is painted at. In
     an atlas with no such layer all of these, that mouth among them, are read as they were before the rule.
+    A piece cut out is first made an even number of pixels across and down, with a clear column at its right and a
+    clear row at its bottom where it was odd, and its smaller levels are made of that.
   - Not by it, having no smaller levels: a glint, and what is left of a layer whose drawn arm a modelled one takes the
     place of. They are read at their full size.
 

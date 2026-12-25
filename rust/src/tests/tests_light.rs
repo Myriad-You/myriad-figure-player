@@ -354,6 +354,7 @@ fn the_atlas_is_read_as_the_typescript_player_reads_it_for_how_large_it_is_drawn
         finer(&layer, (1000.0, 500.0), texels)
     };
     assert_eq!([at(1.0, 1.0, 1.0), at(1.7, 1.7, 1.0), at(2.0, 1.0, 1.0), at(1.0, 2.0, 1.0), at(2.0, 2.0, 1.0), at(2.0, 2.0, 2.0)], [false, false, false, false, true, false]);
+    assert_eq!([at(1.89, 1.89, 1.0), at(1.91, 1.89, 1.0), at(1.89, 1.91, 1.0), at(1.91, 1.91, 1.0)], [false, false, false, true]);
     assert_eq!([level(1.2), level(FINER_MIX_FROM), level(FINER_FULL_FROM), level(2.0)], [1.0, 1.0, 0.0, 0.0]);
     assert!((level(1.65) - 0.504_15).abs() < 1e-4, "half way, both: {}", level(1.65));
 }

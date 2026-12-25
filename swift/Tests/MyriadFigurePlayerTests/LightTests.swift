@@ -192,9 +192,52 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     // A finer layer: from 1.9 times the rest's density, both ways; a level down, and little by little finer as it is drawn larger.
     let finer = { (across: Double, down: Double, texels: Double) in RigAtlasSampling.isFiner(width: 100, height: 50, atlasW: across * 100 / 1000, atlasH: down * 50 / 500, atlas: (1000, 500), texelsPerUnit: texels) }
     #expect([finer(1, 1, 1), finer(1.7, 1.7, 1), finer(2, 1, 1), finer(1, 2, 1), finer(2, 2, 1), finer(2, 2, 2)] == [false, false, false, false, true, false])
+    #expect([finer(1.89, 1.89, 1), finer(1.91, 1.89, 1), finer(1.89, 1.91, 1), finer(1.91, 1.91, 1)] == [false, false, false, true])
     #expect(RigAtlasSampling.finerLevel(magnification: 1.2) == 1 && RigAtlasSampling.finerLevel(magnification: RigAtlasSampling.finerMixFrom) == 1)
     #expect(RigAtlasSampling.finerLevel(magnification: RigAtlasSampling.finerFullFrom) == 0 && RigAtlasSampling.finerLevel(magnification: 2) == 0)
     #expect(abs(RigAtlasSampling.finerLevel(magnification: 1.65) - 0.50415) < 1e-4)
+}
+
+@Test @MainActor func aPieceCutOutOfAFinerLayerHasLevels() throws {
+    // createCutTexture: a cut piece's picture is as it always was; one of a finer layer has levels, of an even picture.
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let queue = try #require(device.makeCommandQueue())
+    var pixels = [UInt8]()
+    for i in 0..<15 {
+        let alpha: UInt8 = i % 4 == 0 ? 128 : 255
+        pixels += [UInt8(i * 17), 200, UInt8(255 - i * 17), alpha]
+    }
+    let image = RigContactRaster(width: 5, height: 3, pixels: pixels)
+    let bytes = { (texture: MTLTexture, level: Int, width: Int, height: Int) in
+        var read = [UInt8](repeating: 0, count: width * height * 4)
+        read.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: level) }
+        return read
+    }
+    let own = [UInt8](RigAtlasPixels.premultiply(image.pixels))
+    let plain = try RigSceneRenderer.cutTexture(image, finer: false, device: device, queue: queue)
+    #expect(plain.texture.width == 5 && plain.texture.height == 3 && plain.texture.mipmapLevelCount == 1 && plain.uv == SIMD4(0, 0, 1, 1))
+    #expect(bytes(plain.texture, 0, 5, 3) == own)
+    let levelled = try RigSceneRenderer.cutTexture(image, finer: true, device: device, queue: queue)
+    #expect(levelled.texture.width == 6 && levelled.texture.height == 4 && levelled.texture.mipmapLevelCount > 1 && levelled.uv == SIMD4(0, 0, 5.0 / 6, 3.0 / 4))
+    let read = bytes(levelled.texture, 0, 6, 4)
+    for y in 0..<4 { for x in 0..<6 { for c in 0..<4 {
+        let want: UInt8 = x < 5 && y < 3 ? own[(y * 5 + x) * 4 + c] : 0
+        #expect(read[(y * 6 + x) * 4 + c] == want, "\(x), \(y), \(c)")
+    } } }
+    // Each pixel a level down is the four it is made of, on average.
+    let half = bytes(levelled.texture, 1, 3, 2)
+    for y in 0..<2 { for x in 0..<3 { for c in 0..<4 {
+        var sum = 0
+        for v in 0..<2 { for u in 0..<2 {
+            let at = (y * 2 + v) * 6 + x * 2 + u
+            sum += Int(read[at * 4 + c])
+        } }
+        let got = Int(half[(y * 3 + x) * 4 + c])
+        #expect(abs(got * 4 - sum) <= 4, "\(x), \(y), \(c)")
+    } } }
 }
 
 @Test func aTargetTheReferenceWouldMakeIsFilledAndAnyOtherFitted() {

@@ -163,27 +163,8 @@ import Metal
         }
         meshes = try Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,try mesh($0.indices,$0.atlasUvs)) })
         collarMesh = try geometry.collar.map { try mesh($0.mesh.indices,$0.mesh.atlasUVs) }
-        // A piece cut out of a layer packed finer than the rest has levels, of a picture made even with a clear row and
-        // column (createCutTexture).
         var cuts = [Int:(texture: MTLTexture,uv: SIMD4<Double>)]()
-        for (id,image) in geometry.artwork.plan.cutPixels where image.valid {
-            let levels = finer.contains(id), across = image.width + (levels ? image.width & 1 : 0), down = image.height + (levels ? image.height & 1 : 0)
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: across,height: down,mipmapped: levels)
-            d.usage = [.shaderRead]; d.storageMode = .shared
-            guard let texture = device.makeTexture(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
-            let data = RigAtlasPixels.premultiply(image.pixels)
-            if across != image.width || down != image.height {
-                let clear = [UInt8](repeating: 0,count: across * down * 4)
-                clear.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,across,down),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: across * 4) }
-            }
-            data.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,image.width,image.height),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: image.width * 4) }
-            if texture.mipmapLevelCount > 1 {
-                guard let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
-                blit.generateMipmaps(for: texture); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
-                guard command.status == .completed else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
-            }
-            cuts[id] = (texture,SIMD4(0,0,Double(image.width) / Double(across),Double(image.height) / Double(down)))
-        }
+        for (id,image) in geometry.artwork.plan.cutPixels where image.valid { cuts[id] = try Self.cutTexture(image,finer: finer.contains(id),device: device,queue: queue) }
         cutTextures = cuts
         let starDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: RigAccessoryGlint.starSize,height: RigAccessoryGlint.starSize,mipmapped: false)
         starDescriptor.usage = [.shaderRead]; starDescriptor.storageMode = .shared
@@ -722,6 +703,27 @@ import Metal
             if measure { work.drawCalls += 1 }
         }
         if measure { work.frameCpuMs = now() - started; work.drawSubmitMs = work.frameCpuMs - work.uploadSubmitMs; lastWork = work }
+    }
+
+    /// A cut piece's own picture and the part of it she is drawn from (createCutTexture): as it always was; of a layer
+    /// packed finer than the rest, with levels, of a picture made even with a clear row and column.
+    static func cutTexture(_ image: RigContactRaster, finer: Bool, device: MTLDevice, queue: MTLCommandQueue) throws -> (texture: MTLTexture, uv: SIMD4<Double>) {
+        let across = image.width + (finer ? image.width & 1 : 0), down = image.height + (finer ? image.height & 1 : 0)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: across,height: down,mipmapped: finer)
+        d.usage = [.shaderRead]; d.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
+        let data = RigAtlasPixels.premultiply(image.pixels)
+        if across != image.width || down != image.height {
+            let clear = [UInt8](repeating: 0,count: across * down * 4)
+            clear.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,across,down),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: across * 4) }
+        }
+        data.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,image.width,image.height),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: image.width * 4) }
+        if texture.mipmapLevelCount > 1 {
+            guard let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
+            blit.generateMipmaps(for: texture); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
+            guard command.status == .completed else { throw FigureError.invalid(String(localized: "rigAsset.error.pendantTextureAlloc", defaultValue: "无法分配挂件纹理")) }
+        }
+        return (texture,SIMD4(0,0,Double(image.width) / Double(across),Double(image.height) / Double(down)))
     }
 
     /// How many of her modelled arms' pictures are uploaded now (for tests).
