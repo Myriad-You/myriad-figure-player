@@ -15,11 +15,14 @@
 // A few change nothing she is drawn by (`body-keys`: a standing figure turns by her bones, not by her body's keys): those
 // hold the native players to leaving her alone.
 
+import type { Picture } from './parity'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { finerHead } from './finerHead'
+import { readPng, writePng } from './parity'
 
 type Json = any
 /** A layer by name. */
@@ -381,13 +384,34 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   },
 }
 
+/** Variants with an atlas of their own: what makes it, of the test figure's, once the playback is changed. */
+const ATLASES: Record<string, (p: Json, atlas: Picture) => Picture> = {
+  // Her head packed twice as fine as the rest of her: each layer is read at its own density.
+  'finer-head': (p, atlas) => finerHead(p.layers, atlas),
+}
+
+/** Every variant's name. */
+export const NAMES = [...Object.keys(VARIANTS), ...Object.keys(ATLASES)]
+
 /** The variant `name`'s playback. */
 export function variant(name: string): Json {
+  return packageOf(name).playback
+}
+
+/** The variant `name`: its playback and its atlas. */
+function packageOf(name: string): { playback: Json, atlas: Uint8Array } {
+  const own = ATLASES[name]
+  const atlas = readFileSync(join(FIGURE, 'atlas.png'))
+  if (own) {
+    const playback = dressed()
+    const picture = own(playback, readPng(atlas))
+    return { playback, atlas: writePng(picture) }
+  }
   const change = VARIANTS[name]
-  if (!change) throw new Error(`no variant ${name}: ${Object.keys(VARIANTS).join(', ')}`)
+  if (!change) throw new Error(`no variant ${name}: ${NAMES.join(', ')}`)
   const p = dressed()
   change(p)
-  return p
+  return { playback: p, atlas }
 }
 
 const SIZE = { width: 300, height: 680 }
@@ -400,6 +424,8 @@ const CASES = [
   { name: 'blink', driver: { lidL: 0.2, lidR: 0.5, gazeX: 0.8, gazeY: -0.5, browLift: 0.6, eyeSmile: 0.4 }, seconds: 0.5, ...SIZE },
   { name: 'idle', driver: { idleSway: true, breathing: true, hairWind: true, torsoBreath: true, eyeSmile: 0.6, armY: 0.7 }, seconds: 1, ...SIZE },
 ]
+/** At a size an atlas with finer layers is read otherwise: they a level down (1.3), both levels mixed (1.65), and whole (2). */
+const CLOSER = [1.3, 1.65, 2].flatMap(dpr => CASES.map(c => ({ ...c, name: `${c.name}-${dpr}x`, dpr })))
 /** What two players may be apart by on one of these frames and still draw the same: the sampling's last bits. */
 const OVER = 60
 const FAR = 4.5
@@ -410,17 +436,17 @@ function write(out: string, names: string[]): void {
     mkdirSync(dir, { recursive: true })
     // Under its name, as the TypeScript and the Rust player take it, and as the document itself, as the Swift one takes a
     // playback with no whole manifest around it.
-    const playback = variant(name)
+    const { playback, atlas } = packageOf(name)
     writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify({ ...playback, anime25dPlayback: playback })}\n`)
-    copyFileSync(join(FIGURE, 'atlas.png'), join(dir, 'atlas.png'))
+    writeFileSync(join(dir, 'atlas.png'), atlas)
   }
 }
 
 function run(out: string, names: string[], parity: string[]): boolean {
-  const cases = join(out, 'cases.json')
-  writeFileSync(cases, JSON.stringify(CASES))
   let alike = true
   for (const name of names) {
+    const cases = join(out, 'cases.json')
+    writeFileSync(cases, JSON.stringify(ATLASES[name] ? [...CASES, ...CLOSER] : CASES))
     const frames = join(out, name, 'out')
     const drawn = spawnSync(process.execPath, ['--import', 'tsx', join(REPO, 'scripts/parity.ts'), 'run', join(out, name), frames, cases, ...parity], { cwd: REPO, encoding: 'utf8', maxBuffer: 256 << 20 })
     if (drawn.status !== 0) {
@@ -453,7 +479,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error('usage: variants write <out dir> [name …]\n       variants run <out dir> [--slot <wrapper>] [--ports <two or all of ts,rs,sw>] [name …]')
     process.exit(1)
   }
-  const chosen = names.length > 0 ? names : Object.keys(VARIANTS)
+  const chosen = names.length > 0 ? names : NAMES
   write(resolve(out), chosen)
   if (command === 'run' && !run(resolve(out), chosen, parity)) process.exit(1)
 }

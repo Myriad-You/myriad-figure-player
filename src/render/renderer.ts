@@ -5,7 +5,9 @@ import type { Anime25DDrawClip } from '../package/drawing'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { NeckSurfaceContour } from '../skin/neckSurfaceContour'
+import type { AtlasDensity } from './atlasSampling'
 import { bodyPitchUniform } from '../body/bodyLift'
+import { atlasLayerFiner } from './atlasSampling'
 import { ClipMasks } from './clipMasks'
 import { requiredUniform } from './webglRuntime'
 
@@ -93,6 +95,14 @@ export interface Anime25DRendererBindings {
   editShift: WebGLUniformLocation
   editTint: WebGLUniformLocation
   editSelected: WebGLUniformLocation
+  /**
+   * Set while the atlas has layers packed finer than the rest: the atlas, and the finest level those are read at
+   * (atlasFinerLevel): by the shader ('catmullRomLevels' has a uniform for it), or by `finerSampler` where the level is
+   * the GPU's to choose. The others, and a layer with a texture of its own, are read as if there were none.
+   */
+  atlasLevels?: { atlas: Readonly<AtlasDensity>; uniform: WebGLUniformLocation | null; level: number }
+  /** Reads the atlas no finer than level 1 (createFinerAtlasSampler); made once an atlas has finer layers. */
+  finerSampler?: WebGLSampler | null
   /** Canvas-sized eye-white coverage, rebuilt when the drawing buffer resizes. */
   eyeMask: Anime25DEyeMaskTarget
   /** The masks of a package that cuts layers to others (docs/format.md §5.15.2); absent until one does. */
@@ -265,6 +275,7 @@ export function drawAnime25DFrame(
   }
   gl.stencilMask(255)
   gl.bindVertexArray(null)
+  if (bindings.atlasLevels) gl.bindSampler(0, null)
 }
 
 /** One layer in its place: its own geometry (or the collar's clip), its own texture if it has one. */
@@ -402,6 +413,7 @@ export function redrawAnime25DLayers(
     }
   }
   gl.bindVertexArray(null)
+  if (bindings.atlasLevels) gl.bindSampler(0, null)
   drawingSurface = false
 }
 
@@ -590,6 +602,9 @@ export function disposeAnime25DRendererBindings(
     gl.deleteFramebuffer(bindings.eyeMask.framebuffer)
   }
   if (bindings.eyeMask.texture) gl.deleteTexture(bindings.eyeMask.texture)
+  if (bindings.finerSampler) gl.deleteSampler(bindings.finerSampler)
+  bindings.finerSampler = null
+  bindings.atlasLevels = undefined
   bindings.clipMasks?.dispose()
   bindings.clipMasks = undefined
   bindings.eyeMask.framebuffer = null
@@ -634,6 +649,12 @@ function bindLayerUniforms(
     contour?.right ?? 0,
   )
   if (contour) gl.uniform2fv(bindings.neckSurfaceContour, contour.bands)
+  const levels = bindings.atlasLevels
+  if (levels) {
+    const level = !layer.ownTexture && atlasLayerFiner(layer.source, levels.atlas) ? levels.level : 0
+    if (levels.uniform) gl.uniform1f(levels.uniform, level)
+    gl.bindSampler(0, level >= 1 ? bindings.finerSampler ?? null : null)
+  }
   gl.uniform1f(bindings.cry, layer.cryDirection * frame.eyeCry)
   gl.uniform4f(
     bindings.atlasRect,

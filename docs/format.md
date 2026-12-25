@@ -1730,6 +1730,13 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
   between neighbouring cuts (`ANIME25D_ATLAS_MIP_GUTTER_PX`). Writers should leave at least 8 pixels between cuts.
   When the atlas is drawn larger than it is, the player samples level 0 with a Catmull-Rom filter, which reads up to
   2 pixels beyond a cut; the same gutter covers that.
+- **Density.** The atlas's own density is its pixels per canvas unit across the widest layer (`w`). A layer may be packed
+  finer: the layer that is the widest must not be, or the rest are taken for coarse. One packed at 1.9 times that
+  density or more both ways is read no finer than mipmap level 1 (with Catmull-Rom, up to 6 pixels beyond its cut) until
+  the figure is drawn more than 1.4 times as large as the atlas's own density; from there its full size is mixed in little
+  by little, until at 1.95 times it alone is read, so that
+  its fine lines do not shimmer where its pixels are drawn smaller than the screen's. A player that does not do so (before
+  this rule) draws such a package all the same, shimmering at those sizes.
 - **Size.** The player enforces no atlas size limit of its own, beyond what the browser and GPU can load; the server
   stores atlases of 256 to 8192 pixels on each side (§1.1).
 

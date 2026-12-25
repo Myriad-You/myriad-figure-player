@@ -31,7 +31,7 @@ const HEIGHT = 627
  * twice (first, and back from the other variants), and the modelled arms' eight (arm3dView.ts). One missing is a path
  * of the player's this check no longer takes: a threshold moved, say, so that a size no longer takes its variant.
  */
-const PROGRAMS = ['layers', 'light', 'bust fade', 'spinner', 'layers (LOD bias)', 'layers (Catmull-Rom)', 'layers']
+const PROGRAMS = ['layers', 'light', 'bust fade', 'spinner', 'layers (LOD bias)', 'layers (Catmull-Rom)', 'layers', 'layers (Catmull-Rom, by level)']
 const ARM_PROGRAMS = 8
 
 async function pageScript(): Promise<string> {
@@ -92,6 +92,7 @@ async function main(): Promise<void> {
     console.log(`  cast on a garment: ${report.cast.collar} pixels by a collar, ${report.cast.cord} by a cord, ${report.cast.hair} by locks' soft edges; hair's shadow on skin: ${report.cast.lock} by a lock, ${report.cast.arm} by modelled arms, ${report.cast.sharpened} otherwise by a sharpened lock`)
     console.log(`  tint: ${report.tint.changed} pixels changed, ${report.tint.exact} to the lightness times the tint's`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
+    console.log(`  a head packed finer: ${report.finer[0]} pixels otherwise than packed evenly, a little larger than the atlas; ${report.finer[1]} at twice its size`)
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
     console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
     console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}; the left's skin ${report.arms.skin} pixels, ${report.arms.low} of them at a sleeve's height on the surface`)
@@ -122,6 +123,9 @@ async function main(): Promise<void> {
     if (report.cast.lock < 10) problems.push(`a lock of hair casts next to none of hair's shadow on the skin by it: on ${report.cast.lock} pixels of a row`)
     if (report.cast.sharpened > 2) problems.push(`a lock of hair with sharpened edges casts another hair's shadow than one without, on ${report.cast.sharpened} pixels of a row`)
     if (report.cast.arm > 0) problems.push(`modelled arms' edges cast hair's shadow on the skin by them, on ${report.cast.arm} pixels of a row`)
+    // What averages out a level down shows where it is read whole: at rest, up close, over most of the head.
+    if (report.finer[0] > 100) problems.push(`a head packed finer is not read a level down where it is drawn smaller than it is: ${report.finer[0]} pixels show its finer detail`)
+    if (report.finer[1] < 10_000) problems.push(`a head packed finer is not read whole up close: only ${report.finer[1]} pixels show its finer detail`)
     if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')
     // The rest is where something is drawn half over the top (hair ends, soft edges).
     if (report.tint.changed === 0 || report.tint.exact < report.tint.changed * 0.8) problems.push(`the tint is not drawn as the shifted colour multiplied: ${report.tint.exact} of ${report.tint.changed} pixels`)

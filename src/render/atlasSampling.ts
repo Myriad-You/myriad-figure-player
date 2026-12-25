@@ -4,7 +4,7 @@
 // bias; in between, the shader is the one it always was. The choice is a shader variant, never a branch per pixel.
 
 /** Which shader the layers are drawn with. */
-export type AtlasShaderVariant = 'default' | 'catmullRom' | 'lodBias'
+export type AtlasShaderVariant = 'default' | 'catmullRom' | 'catmullRomLevels' | 'lodBias'
 
 export interface AtlasSampling {
   variant: AtlasShaderVariant
@@ -29,8 +29,9 @@ export function atlasLodBias(magnification: number): number {
   return lean > 1e-9 ? -lean : 0
 }
 
-export function planAtlasSampling(magnification: number): AtlasSampling {
-  if (magnification > MAGNIFY_THRESHOLD) return { variant: 'catmullRom', lodBias: 0 }
+/** `finer`: whether the atlas has layers packed finer than the rest (atlasLayerFiner), each then read at its own level. */
+export function planAtlasSampling(magnification: number, finer = false): AtlasSampling {
+  if (magnification > MAGNIFY_THRESHOLD) return { variant: finer ? 'catmullRomLevels' : 'catmullRom', lodBias: 0 }
   const lodBias = atlasLodBias(magnification)
   return lodBias < 0 ? { variant: 'lodBias', lodBias } : { variant: 'default', lodBias: 0 }
 }
@@ -72,6 +73,23 @@ vec4 atlasSample(highp vec2 uv) {
 }
 `
 
+/**
+ * The same at the level a layer is read at (atlasFinerLevel): 0, 1, or a mix of the two between them. One level down the
+ * taps reach 4 px beyond a drawing's edge and a pixel of that level 2 px more, still inside the gutter.
+ */
+const CATMULL_ROM_LEVELS_GLSL = `
+uniform float u_atlas_level;
+${CATMULL_ROM_GLSL
+  .replace('vec4 atlasSample(highp vec2 uv)', 'vec4 catmullRom(highp vec2 uv, float level)')
+  .replace('textureSize(u_texture, 0)', 'textureSize(u_texture, int(level))')
+  .replaceAll(', 0.0) * w', ', level) * w')}
+vec4 atlasSample(highp vec2 uv) {
+  if (u_atlas_level <= 0.0) return catmullRom(uv, 0.0);
+  if (u_atlas_level >= 1.0) return catmullRom(uv, 1.0);
+  return mix(catmullRom(uv, 0.0), catmullRom(uv, 1.0), u_atlas_level);
+}
+`
+
 const LOD_BIAS_GLSL = `
 uniform float u_lod_bias;
 vec4 atlasSample(highp vec2 uv) {
@@ -102,7 +120,7 @@ export function fragmentShaderVariant(source: string, variant: AtlasShaderVarian
   const once = (text: string) => source.split(text).length === 2
   if (!once(SAMPLERS_BEFORE) || !source.includes(ATLAS_READ) || !TO_HIGHP.every(([from]) => once(from)))
     throw new Error('layer shader without the atlas reads a sampling variant replaces')
-  const sampler = variant === 'catmullRom' ? CATMULL_ROM_GLSL : LOD_BIAS_GLSL
+  const sampler = variant === 'catmullRom' ? CATMULL_ROM_GLSL : variant === 'catmullRomLevels' ? CATMULL_ROM_LEVELS_GLSL : LOD_BIAS_GLSL
   let result = source
   for (const [from, to] of TO_HIGHP) result = result.replace(from, to)
   return result
@@ -125,4 +143,47 @@ export function atlasTexelsPerUnit(
   }
   const texels = widest && atlasWidth > 0 ? (atlasWidth * widest.atlas.w) / widest.w : 1
   return Number.isFinite(texels) && texels > 0 ? texels : 1
+}
+
+/** From how many times as fine as the rest a layer counts as finer: a level down it is then still as fine as they are. */
+const FINER_FROM = 1.9
+
+/** An atlas's size in pixels, and how many of them lie across a canvas unit (atlasTexelsPerUnit). */
+export interface AtlasDensity {
+  width: number
+  height: number
+  texelsPerUnit: number
+}
+
+/** Whether a layer is packed at about twice the atlas's own density (atlasTexelsPerUnit) or more, both ways. */
+export function atlasLayerFiner(
+  layer: Readonly<{ w: number; h: number; atlas: Readonly<{ w: number; h: number }> }>,
+  atlas: Readonly<AtlasDensity>,
+): boolean {
+  const from = FINER_FROM * atlas.texelsPerUnit
+  return layer.w > 0 && layer.h > 0
+    && atlas.width * layer.atlas.w >= from * layer.w
+    && atlas.height * layer.atlas.h >= from * layer.h
+}
+
+/**
+ * Drawn up to this many buffer pixels per atlas pixel of the rest, a finer layer is read at level 1, what the rest have for
+ * level 0: whole any sooner, its fine lines shimmer as they move.
+ */
+export const FINER_MIX_FROM = 1.4
+
+/**
+ * From this many it is read at its own level 0 alone; between the two, a mix of both, so that nothing changes at once as she
+ * grows. A little short of 2, where its pixels are the buffer's: an atlas's density is a hair off a round number, and there
+ * the mix would be one read more for nothing to see.
+ */
+export const FINER_FULL_FROM = 1.95
+
+/**
+ * The finest atlas level a finer layer is read at, drawn `magnification` buffer pixels per atlas pixel of the rest: 1, 0 or
+ * a mix of the two between them. Never past 1, whose reads the gutter still covers.
+ */
+export function atlasFinerLevel(magnification: number): number {
+  if (!(magnification > FINER_MIX_FROM)) return 1
+  return Math.max(Math.log2(FINER_FULL_FROM / magnification) / Math.log2(FINER_FULL_FROM / FINER_MIX_FROM), 0)
 }
