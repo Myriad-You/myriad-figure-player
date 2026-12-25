@@ -1047,13 +1047,38 @@ fn a_standing_figures_back_hair_is_drawn_between_the_cells_it_swings_by_as_the_t
     locks_of_hair_swing_as(oracle, 2, false, PLACE);
 }
 
+/// Back hair the package says is tied in tails (`tails`), beside some that is as long and says nothing: as above; at 20
+/// frames a second, swinging further than by default; standing, in the finer cells (her bones a last place off, as above);
+/// and without her physics, where it stays with her head (rust/fixtures/hair-tails-oracle.json, `hair-motion-oracle.ts
+/// tails`).
+#[test]
+fn hair_tied_in_tails_trails_a_turn_as_the_typescript_player_has_it() {
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/hair-tails-oracle.json")).unwrap();
+    let runs = oracle["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 4);
+    for (run, (physics, place)) in runs.iter().zip([(true, 0.0), (true, 0.0), (true, PLACE), (false, 0.0)]) {
+        let swung = locks_swing_as(run, run, false, physics, place);
+        assert!(if physics { swung > SWING } else { swung == 0.0 }, "{swung}");
+    }
+}
+
 fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool, place: f32) {
     let oracle: serde_json::Value = serde_json::from_str(oracle).unwrap();
-    // Recorded as she is stepped here: her physics on, nothing of her own moving her but the breeze, if `wind`.
-    let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": wind, "physics": true, "talking": false,
+    let runs = oracle["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), count);
+    let swung = runs.iter().map(|run| locks_swing_as(run, &oracle, wind, true, place)).fold(0.0, f32::max);
+    // Held to something: her locks swing well off where her head alone carries them.
+    assert!(swung > SWING, "{swung}");
+}
+
+/// Steps a run as recorded at `played`'s `dt` and `switches`, each lock held to within `place`: how far, at most, one
+/// stands off where her head alone carries it.
+fn locks_swing_as(run: &serde_json::Value, played: &serde_json::Value, wind: bool, physics: bool, place: f32) -> f32 {
+    // Recorded as she is stepped here: nothing of her own moving her but her physics and the breeze, if `physics` and `wind`.
+    let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": wind, "physics": physics, "talking": false,
         "singing": false, "thinking": false, "idleSway": false, "autoBlink": false, "followPointer": false});
-    assert_eq!(oracle["switches"], switches);
-    let dt = oracle["dt"].as_f64().unwrap();
+    assert_eq!(played["switches"], switches);
+    let dt = played["dt"].as_f64().unwrap();
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     let driver = |numbers: &serde_json::Value| {
         let mut d = crate::Driver::default();
@@ -1062,57 +1087,52 @@ fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool, place: f32) {
         }
         d
     };
-    let runs = oracle["runs"].as_array().unwrap();
-    assert_eq!(runs.len(), count);
     let mut swung = 0.0f32;
-    for run in runs {
-        let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
-            .into_iter()
-            .chain(["closed", "open", "wide", "round", "narrow"].map(|v| ("mouth", v)))
-            .map(|(slot, variant)| serde_json::json!({"id": format!("a25d-{slot}-{variant}"), "slot": slot, "variant": variant}))
-            .collect();
-        let manifest = serde_json::json!({"schemaVersion": 1, "parts": parts, "anime25dPlayback": run["playback"].clone()});
-        let rig = crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap();
-        let mesh = crate::Mesh::build(&rig.playback).unwrap();
-        let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
-        // The same, her physics off: where her locks are carried with her head, not swung.
-        let mut still = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
-        let mut locks: Vec<&str> = rig.playback.layers.iter().filter(|l| l.role.ends_with("hair")).map(|l| l.name.as_str()).collect();
-        locks.sort_unstable();
-        let samples = run["samples"].as_array().unwrap();
-        let mut next = 0;
-        let mut t = 0.0;
-        for (index, drawn) in run["drivers"].as_array().unwrap().iter().enumerate() {
-            t += dt;
-            let (carried, followed) = (driver(&drawn["carried"]), driver(&drawn["followed"]));
-            let mut frame = crate::StageFrame::new(t, dt, &carried);
-            frame.followed = &followed;
-            frame.target = &followed;
-            (frame.idle, frame.breathing, frame.breath, frame.physics) = (wind, false, false, true);
-            stage.step(&rig.playback, &mesh, &frame);
-            frame.physics = false;
-            still.step(&rig.playback, &mesh, &frame);
-            let Some(sample) = samples.get(next).filter(|s| s["frame"].as_u64() == Some(index as u64)) else { continue };
-            next += 1;
-            let mut sampled: Vec<&str> = sample["layers"].as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap()).collect();
-            sampled.sort_unstable();
-            assert_eq!(sampled, locks, "frame {index}: every lock of hers sampled");
-            for lock in sample["layers"].as_array().unwrap() {
-                let name = lock["name"].as_str().unwrap();
-                let at = rig.playback.layers.iter().position(|l| l.name == name).unwrap();
-                let range = mesh.ranges[at].clone().unwrap();
-                let placed: Vec<f32> = lock["placed"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
-                assert_eq!(placed.len(), 2 * range.len(), "{name}");
-                swung = still.positions()[range.clone()].iter().flatten().zip(&placed).fold(swung, |m, (c, p)| m.max((c - p).abs()));
-                let off = stage.positions()[range].iter().flatten().zip(&placed).map(|(a, b)| if a.to_bits() == b.to_bits() { 0.0 } else { (a - b).abs().max(f32::MIN_POSITIVE) });
-                let off = off.fold(0.0f32, |m, d| if d.is_nan() { f32::INFINITY } else { m.max(d) });
-                assert!(off <= place, "frame {index} {name}: {off} px");
-            }
+    let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
+        .into_iter()
+        .chain(["closed", "open", "wide", "round", "narrow"].map(|v| ("mouth", v)))
+        .map(|(slot, variant)| serde_json::json!({"id": format!("a25d-{slot}-{variant}"), "slot": slot, "variant": variant}))
+        .collect();
+    let manifest = serde_json::json!({"schemaVersion": 1, "parts": parts, "anime25dPlayback": run["playback"].clone()});
+    let rig = crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap();
+    let mesh = crate::Mesh::build(&rig.playback).unwrap();
+    let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    // The same, her physics off: where her locks are carried with her head, not swung.
+    let mut still = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    let mut locks: Vec<&str> = rig.playback.layers.iter().filter(|l| l.role.ends_with("hair")).map(|l| l.name.as_str()).collect();
+    locks.sort_unstable();
+    let samples = run["samples"].as_array().unwrap();
+    let mut next = 0;
+    let mut t = 0.0;
+    for (index, drawn) in run["drivers"].as_array().unwrap().iter().enumerate() {
+        t += dt;
+        let (carried, followed) = (driver(&drawn["carried"]), driver(&drawn["followed"]));
+        let mut frame = crate::StageFrame::new(t, dt, &carried);
+        frame.followed = &followed;
+        frame.target = &followed;
+        (frame.idle, frame.breathing, frame.breath, frame.physics) = (wind, false, false, physics);
+        stage.step(&rig.playback, &mesh, &frame);
+        frame.physics = false;
+        still.step(&rig.playback, &mesh, &frame);
+        let Some(sample) = samples.get(next).filter(|s| s["frame"].as_u64() == Some(index as u64)) else { continue };
+        next += 1;
+        let mut sampled: Vec<&str> = sample["layers"].as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap()).collect();
+        sampled.sort_unstable();
+        assert_eq!(sampled, locks, "frame {index}: every lock of hers sampled");
+        for lock in sample["layers"].as_array().unwrap() {
+            let name = lock["name"].as_str().unwrap();
+            let at = rig.playback.layers.iter().position(|l| l.name == name).unwrap();
+            let range = mesh.ranges[at].clone().unwrap();
+            let placed: Vec<f32> = lock["placed"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            assert_eq!(placed.len(), 2 * range.len(), "{name}");
+            swung = still.positions()[range.clone()].iter().flatten().zip(&placed).fold(swung, |m, (c, p)| m.max((c - p).abs()));
+            let off = stage.positions()[range].iter().flatten().zip(&placed).map(|(a, b)| if a.to_bits() == b.to_bits() { 0.0 } else { (a - b).abs().max(f32::MIN_POSITIVE) });
+            let off = off.fold(0.0f32, |m, d| if d.is_nan() { f32::INFINITY } else { m.max(d) });
+            assert!(off <= place, "frame {index} {name}: {off} px");
         }
-        assert_eq!(next, samples.len(), "every sample reached");
     }
-    // Held to something: her locks swing well off where her head alone carries them.
-    assert!(swung > SWING, "{swung}");
+    assert_eq!(next, samples.len(), "every sample reached");
+    swung
 }
 
 /// `step_pose` is `step`'s pose: a host drawing it with `positions` (rust/examples/render.rs) draws her where a host

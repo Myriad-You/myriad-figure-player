@@ -766,11 +766,8 @@ fn a_turn_keys_grid_is_a_whole_number_however_it_is_written() {
 fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
     // contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
     let cases: serde_json::Value = serde_json::from_str(include_str!("../../../contracts/figure_package_conformance.json")).unwrap();
-    // That file is from before version 10 was defined (docs/format.md §5.15), and names it as one nobody reads.
-    let (before, cases_now): (Vec<_>, Vec<_>) = cases["cases"].as_array().unwrap().iter().cloned().partition(|case| case["name"] == "version 10");
-    assert_eq!(before.iter().map(|case| (&case["set"], &case["valid"])).collect::<Vec<_>>(), [(&json!([["/version", 10]]), &json!(false))], "once the shared file reads version 10, hold to it here too");
-    assert!(cases_now.len() > 40);
-    agrees(&cases["packages"], &json!(cases_now));
+    assert!(cases["cases"].as_array().is_some_and(|cases| cases.len() > 40));
+    agrees(&cases["packages"], &cases["cases"]);
 }
 
 #[test]
@@ -3640,7 +3637,7 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, turn: 0.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     for _ in 0..3 {
         locks.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
     }
@@ -3704,7 +3701,7 @@ fn her_long_hair_hangs_back_from_a_tilt_all_across_and_her_bangs_go_round_with_h
     let a = &playback.anchors;
     let moved = |roll: f64| {
         let mut hair = crate::hair::Hair::new(&playback, &mesh);
-        let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, carry: crate::hang::Carry { roll, body_tilt: 0.0, standing: false, anchors: a }, roll: 0.0, activation: 0.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+        let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, turn: 0.0, carry: crate::hang::Carry { roll, body_tilt: 0.0, standing: false, anchors: a }, roll: 0.0, activation: 0.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
         hair.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
         let mut out = mesh.rest.clone();
         let exact: Vec<[f64; 2]> = mesh.rest.iter().map(|p| p.map(f64::from)).collect();
@@ -3737,7 +3734,7 @@ fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, turn: 0.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     // Her first frame, with no time in it, hangs it; her first with time, already 8 px on (as the
     // Mac's first frame finds her), hangs it again there rather than swinging it.
     locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p, _| p);
@@ -4352,6 +4349,69 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
     assert!(!ride(6, 3), "a charm on her sleeve");
     assert!(!ride(7, 2), "what hangs from her neck, however low");
     assert!(ride(4, 2), "laces on her shoe");
+}
+
+/// The tails a layer of rear hair is tied in (docs/format.md §5.3.8) are read within their limits only, wherever they lie;
+/// on a layer they do nothing for, all the same.
+#[test]
+fn a_layers_tails_are_read_within_their_limits_only() {
+    let one = json!({"tie": [50, 140], "tip": [50, 240], "width": 60});
+    let with = |key: &str, value: serde_json::Value| {
+        let mut tail = one.clone();
+        tail[key] = value;
+        json!([tail])
+    };
+    let read = |role: &str, tails: &serde_json::Value| {
+        let mut hair = layer("hair", role, None, None, [10.0, 60.0, 280.0, 260.0]);
+        hair["tails"] = tails.clone();
+        Playback::read(&manifest(vec![hair]))
+    };
+    let count = |n: usize| serde_json::Value::Array(vec![one.clone(); n]);
+    let bad = [
+        json!(null), json!({}), json!([]), count(9), json!([null]), json!([[]]), json!([{}]), json!([[[50, 140], [50, 240], 60]]),
+        with("tie", json!([16_385, 140])), with("tip", json!([50, -16_385])), with("width", json!(16_385)),
+        with("tie", json!([null, 140])), with("tie", json!([50])), with("tie", json!([50, 140, 0])), with("tip", json!({"x": 50, "y": 240})),
+        with("tip", json!([50, 140])), with("tip", json!([50.9, 140])), with("tip", json!([50, 1e200])), with("width", json!(1e200)),
+        json!([{"tie": [0, 0], "tip": [0, 1e-200], "width": 60}]), with("width", json!(0)), with("width", json!(0.999)), with("width", json!(-60)), with("width", json!("60")), with("width", json!(null)),
+    ];
+    for role in ["back-hair", "face"] {
+        for tails in [count(1), count(8), with("tie", json!([-16_384, 16_384])), json!([{"tie": [50, 140], "tip": [51, 140], "width": 1}]), with("name", json!("left"))] {
+            assert!(read(role, &tails).is_ok(), "{role}: {tails}");
+        }
+        for tails in &bad {
+            assert!(read(role, tails).is_err(), "{role}: {tails}");
+        }
+    }
+}
+
+/// What no package may hold is not bent, and nothing is looked for without end.
+#[test]
+fn a_tail_of_no_size_or_beyond_measure_is_left_out() {
+    use crate::hair_tails::HairTails;
+    use crate::package::Tail;
+    let rest: Vec<[f32; 2]> = (0..150).map(|i| [10.0 + (i % 15) as f32 * 20.0, 60.0 + (i / 15) as f32 * 20.0]).collect();
+    let tail = |tie: [f64; 2], tip: [f64; 2], width: f64| Tail { tie, tip, width };
+    let none = [
+        tail([0.0, 0.0], [0.0, 1e-200], 60.0),
+        tail([50.0, 140.0], [50.0, 140.0], 60.0),
+        tail([50.0, 140.0], [50.0, 240.0], 5e-324),
+        tail([50.0, 140.0], [50.0, 240.0], f64::NAN),
+        tail([50.0, 140.0], [50.0, 1e200], 60.0),
+        tail([50.0, -1e200], [50.0, 240.0], 60.0),
+        tail([1e200, 140.0], [1e200, 240.0], 60.0),
+    ];
+    for tail in none {
+        assert!(HairTails::bind(&rest, &[tail], None).is_none(), "{tail:?}");
+    }
+    let mut wide = HairTails::bind(&rest, &[tail([50.0, 140.0], [50.0, 240.0], 1e200)], None).expect("hair in its reach");
+    wide.step(0.0, 0.1, true);
+    wide.step(1.0, 0.1, true);
+    let mut bent = rest.clone();
+    wide.bend(&rest, &rest, &mut bent, 1.0);
+    assert!(bent.iter().flatten().all(|v| v.is_finite()));
+    // Of four vertices to read her turn by, two lie nowhere: it is left out.
+    let torn = [[50.0, 200.0], [60.0, 220.0], [f32::NAN, 0.0], [f32::NAN, 0.0]];
+    assert!(HairTails::bind(&torn, &[tail([50.0, 140.0], [50.0, 240.0], 60.0)], None).is_none());
 }
 
 /// Twin tails swing looser than hair from the crown: the figure's own cases

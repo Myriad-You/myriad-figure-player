@@ -20,6 +20,8 @@ public struct RigPlaybackDocument: Sendable {
         public private(set) var role, group: String
         public let z: Double?, depth: Double, phys, fade, side: String?
         public let x, y, w, h: Double, atlas: RigCollarMotion.AtlasRect, strands: [RigHairPhysics.Strand]
+        /// The tails a layer of rear hair is tied in, which a turn of her head bends besides (docs/format.md §5.3.8, RigHairTails).
+        public internal(set) var tails: [Tail]? = nil
         /// partSplit.ts cutFrom (340aaf38e): a hanging piece cut out at load from the layer named here; never read from a package.
         public internal(set) var cutFrom: String? = nil
         /// What a piece worn or held is worn on (docs/format.md §5.3.7, RigLayerMount): read as it came, kept by a piece cut
@@ -40,7 +42,7 @@ public struct RigPlaybackDocument: Sendable {
         /// A gesture arm's own (`armVariant`, docs/format.md §5.3.5): the gesture it draws and how it lifts; one that
         /// cannot be read is none.
         public internal(set) var armVariant: RigGestureArms.Variant.Raw? = nil
-        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, mount, pieceAsCame = "piece", armVariant }
+        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, tails, mount, pieceAsCame = "piece", armVariant }
         /// What it is worn on, as the player reads it (layerMount.ts).
         public var layerMount: RigLayerMount? { RigLayerMount.of(role: role,fade: fade,phys: phys,mount: mount?.value) }
         /// The name of the package's layer it is drawn for.
@@ -67,6 +69,19 @@ public struct RigPlaybackDocument: Sendable {
                             atlas: .init(x: atlas.x + atlas.w * start,y: atlas.y,w: atlas.w * (end - start),h: atlas.h),strands: strands)
             part.mount = mount; part.drawnFor = packageName; part.wholeWidth = w; part.piece = piece; part.ownKey = ownKey; return part
         }
+    }
+    /// types.ts Anime25DTail: hair tied in a tail, canvas pixels: where it is tied, where the middle of its end hangs, and how
+    /// wide it is at its widest.
+    public struct Tail: Codable, Sendable, Equatable {
+        public let tie, tip: [Double], width: Double
+        /// The most tails a layer has.
+        static let most = 8
+        /// The shortest and the narrowest a tail is, canvas pixels.
+        static let least = 1.0
+        var valid: Bool { hasSize && (tie + tip + [width]).allSatisfy { abs($0) <= 16_384 } }
+        /// From its tie to its tip.
+        var long: Double { let x = tip[0] - tie[0], y = tip[1] - tie[1]; return (x * x + y * y).squareRoot() }
+        var hasSize: Bool { tie.count == 2 && tip.count == 2 && long >= Self.least && width >= Self.least }
     }
     /// types.ts Anime25DPart (upstream 318ecb73b): a part that moves on its own, as a rigger would give it a bone and a
     /// swing: where it hangs from, which bone carries it, how it moves and what it is made of. Canvas pixels.
@@ -173,6 +188,9 @@ public struct RigPlaybackDocument: Sendable {
             guard l.depth.isFinite, l.z.map(\.isFinite) ?? true, l.phys == nil || l.phys == "hair", l.strands.count <= 512,
                   l.strands.allSatisfy({ [$0.x,$0.rootY,$0.tipY].allSatisfy(\.isFinite) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.layerDepthPhysics", defaultValue: "图层深度、物理标记或发束无效")) }
         }
+        // Left out, or tails: null is refused (format.md §2.6), which the decoder would read as absent.
+        guard raw.layers.allSatisfy({ $0.tails.map { (1...Tail.most).contains($0.count) && $0.allSatisfy(\.valid) } ?? true }),
+              json["layers"].array.allSatisfy({ $0.object["tails"] != .null }) else { throw FigureError.invalid(String(localized: "rigAsset.error.hairTails", defaultValue: "头发的扎束无效")) }
         // Present means one the player draws by: null or one that names what is not there refuses the document (isDrawing).
         if preview.version == .v10, let said = json.object["drawing"] {
             guard let read = RigDrawing(said,layers: raw.layers.map { ($0.name,$0.role,$0.fade,$0.side) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.drawing", defaultValue: "绘制顺序或裁剪无效")) }
