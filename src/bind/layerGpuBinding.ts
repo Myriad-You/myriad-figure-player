@@ -11,6 +11,7 @@ import type { Anime25DMouthDeformationKind } from '../face/mouthDeformation'
 import type { OwnFacePart } from '../face/ownFace'
 import type { HairRootMotion } from '../hair/hairRootMotion'
 import type { HairSurface } from '../hair/hairSurface'
+import type { HairTails } from '../hair/hairTails'
 import type { HeadSilhouette } from '../head/headTurn'
 import type { AttachmentTurn, BoundTurnKeyform } from '../head/turnKeyforms'
 import type { Anime25DLayerBinding, Anime25DLayerSpringBinding } from '../mesh/layerBinding'
@@ -133,6 +134,8 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   cutsOthers?: boolean
   surfaceContact?: SurfaceContact
   hairSurface?: HairSurface
+  /** The tails the package says rear hair is tied in, which trail a turn of her head (hairTails). */
+  hairTails?: HairTails | null
   cropBoundary?: CropBoundary
   /** The highlights painted on a piece of jewellery that glint now and then (accessoryGlint). */
   glintSpots?: AccessoryGlintSpot[]

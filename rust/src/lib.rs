@@ -112,6 +112,8 @@ pub mod glint;
 #[doc(hidden)]
 #[path = "hair/hair.rs"]
 pub mod hair;
+#[path = "hair/hair_tails.rs"]
+mod hair_tails;
 #[doc(hidden)]
 #[path = "hair/hang.rs"]
 pub mod hang;
