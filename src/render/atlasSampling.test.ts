@@ -4,8 +4,8 @@ import test from 'node:test'
 import { fakePage } from '../bind/atlasReads.test-support'
 import { FigurePlayer } from '../player/player'
 import { conformancePackage, fakeCanvas, installStagePage } from '../stage/stage.test-support'
-import { atlasFinerLevel, atlasLayerFiner, atlasLodBias, atlasTexelsPerUnit, FINER_FULL_FROM, fragmentShaderVariant, MAGNIFY_THRESHOLD, planAtlasSampling } from './atlasSampling'
-import { __layerShaderSourcesForTests } from './webglRuntime'
+import { ATLAS_MAX_ANISOTROPY, atlasFinerLevel, atlasLayerFiner, atlasLodBias, atlasTexelsPerUnit, FINER_FULL_FROM, fragmentShaderVariant, MAGNIFY_THRESHOLD, planAtlasSampling } from './atlasSampling'
+import { __layerShaderSourcesForTests, ANIME25D_ATLAS_MIP_GUTTER_PX, anime25DAtlasMaxLod, createFinerAtlasSampler } from './webglRuntime'
 
 const { fragment } = __layerShaderSourcesForTests
 
@@ -288,4 +288,28 @@ test('where the shader that reads by level does not link, the sampler still keep
     player.dispose()
     restore()
   }
+})
+
+test('the finer layers\' sampler reads no finer than level 1, and the rest as the atlas is read', () => {
+  const set: Record<string, unknown> = {}
+  const made = {}
+  const gl = new Proxy({}, {
+    get: (_, name: string) => {
+      if (name === 'createSampler') return () => made
+      if (name === 'getExtension') return () => ({ MAX_TEXTURE_MAX_ANISOTROPY_EXT: 'most', TEXTURE_MAX_ANISOTROPY_EXT: 'anisotropy' })
+      if (name === 'getParameter') return () => 16
+      if (name.startsWith('samplerParameter')) return (_sampler: unknown, parameter: string, value: unknown) => { set[parameter] = value }
+      return name
+    },
+  }) as unknown as WebGL2RenderingContext
+  assert.equal(createFinerAtlasSampler(gl), made)
+  assert.deepEqual(set, {
+    TEXTURE_MAG_FILTER: 'LINEAR',
+    TEXTURE_MIN_FILTER: 'LINEAR_MIPMAP_LINEAR',
+    TEXTURE_WRAP_S: 'CLAMP_TO_EDGE',
+    TEXTURE_WRAP_T: 'CLAMP_TO_EDGE',
+    TEXTURE_MIN_LOD: 1,
+    TEXTURE_MAX_LOD: anime25DAtlasMaxLod(ANIME25D_ATLAS_MIP_GUTTER_PX),
+    anisotropy: ATLAS_MAX_ANISOTROPY,
+  })
 })

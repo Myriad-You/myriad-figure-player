@@ -569,10 +569,11 @@ test('drawn again over a modelled arm, a finer layer is read a level down from t
   const finerSampler = { finer: true } as unknown as WebGLSampler
   const bindings = { ...fakeBindings(), finerSampler, atlasLevels: { atlas: { width: 1000, height: 500, texelsPerUnit: 1 }, uniform: null, level: 1 } }
   const frame = { viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0 }
-  // From the atlas, even and finer; from a texture of its own, finer with a level 1, finer with none, and even.
-  const layers = [layer(1), layer(2), layer(2, own([200, 100])), layer(2, own()), layer(2, own([100, 50]))]
+  // From the atlas, even and finer; from a texture of its own, finer with a level 1, finer with none, and even. The last
+  // has it bound, for the redraw to let go.
+  const layers = [layer(1), layer(2), layer(2, own([200, 100])), layer(2, own()), layer(2, own([100, 50])), layer(2)]
   redrawAnime25DLayers(gl, {} as WebGLProgram, bindings, layers, {} as WebGLTexture, frame)
-  assert.deepEqual(sampler.draws, [null, finerSampler, finerSampler, null, null])
+  assert.deepEqual(sampler.draws, [null, finerSampler, finerSampler, null, null, finerSampler])
   assert.equal(sampler.bound, null)
 })
 
