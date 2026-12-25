@@ -182,8 +182,8 @@ fn a_busts_held_arm_is_cut_where_its_gesture_draws_none() {
     // Two pixels wide, twenty high: down its left side its line runs down, on the right it comes in halfway.
     let ground = ((0..20).flat_map(|y| [10, 20, 0, 255, 30, if y < 10 { 5 } else { 40 }, 0, 255]).collect::<Vec<u8>>(), Rect { x: 104.0, y: 203.0, w: 2.0, h: 20.0 });
     let on = HeldOn { gesture: &gesture, body: &body, under: &[0; 400], portrait: &portrait };
-    let places: [[usize; 2]; 14] = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 214], [105, 215], [104, 215]];
-    let cuts: [[u8; 3]; 14] = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [65, 5, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]];
+    let places: [[usize; 2]; 14] = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 222], [105, 223], [104, 215]];
+    let cuts: [[u8; 3]; 14] = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [30, 40, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]];
     // (A forearm that swings off its drawing is not cut by it.)
     for (forearm, blue) in [(Some([[110.0, 200.0], [110.0, 220.0]]), true), (None, false)] {
         let (pixels, rect) = held_clip(Some(&ground), &on, [10, 10], Rect { x: 100.0, y: 200.0, w: 20.0, h: 20.0 }, forearm).unwrap();
@@ -622,6 +622,44 @@ fn same_pixels(a: &[u8], b: &Value, what: &str) {
     assert_eq!(a.len(), b.len(), "{what} size");
     if let Some(i) = a.iter().zip(&b).position(|(x, y)| x != y) {
         panic!("{what}: byte {i} (pixel {}, channel {}) {} against {}", i / 4, i % 4, a[i], b[i]);
+    }
+}
+
+#[test]
+fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_outline_along_it() {
+    use super::prepare::{Rect, ground_clip};
+    let cut_all = |rings: &[Vec<[f64; 2]>]| {
+        let clear = |rect: Rect| vec![0u8; (rect.w * rect.h) as usize * 4];
+        ground_clip(rings, [30.0, 20.0], [30.0, 60.0], [30.0, 20.0], 40.0, 6.0, &clear, false, None).unwrap()
+    };
+    let cut = |ring: Vec<[f64; 2]>| cut_all(&[ring]);
+    let clip = |elbow: f64| cut(vec![[0.0, 0.0], [20.0, 0.0], [20.0, elbow], [40.0, elbow], [40.0, 0.0], [60.0, 0.0], [60.0, 80.0], [0.0, 80.0]]);
+    let (pixels, rect) = clip(73.0);
+    let at = |x: usize, y: usize| [pixels[(y * 60 + x) * 4], pixels[(y * 60 + x) * 4 + 1]];
+    assert!((rect.x, rect.y, rect.w, rect.h) == (0.0, 0.0, 60.0, 80.0));
+    assert!(at(30, 79)[0] > 200, "{:?}", at(30, 79));
+    assert_eq!(at(30, 60), [0, 0], "the arm itself");
+    for y in 60..80 {
+        assert_eq!(at(6, y), [255, 0], "beside it, {y}");
+    }
+    // Down to the foot, the elbow has no ground under it.
+    let (whole, _) = clip(80.0);
+    for y in 60..80 {
+        assert_eq!(whole[(y * 60 + 30) * 4], 0, "{y}");
+    }
+    // What comes to the foot aslant keeps its slant, coming in as going out.
+    let slant = vec![[0.0, 0.0], [10.0, 0.0], [50.0, 80.0], [0.0, 80.0]];
+    let (out, _) = cut(slant.clone());
+    assert!(out[(60 * 50 + 33) * 4] > 200, "{}", out[(60 * 50 + 33) * 4]);
+    assert!(cut(slant.into_iter().rev().collect()).0 == out, "whichever way round it is drawn");
+    let (into, _) = cut(vec![[0.0, 0.0], [50.0, 0.0], [10.0, 80.0], [0.0, 80.0]]);
+    assert_eq!(into[(75 * 50 + 17) * 4..(75 * 50 + 17) * 4 + 2], [0, 0]);
+    // A nick at the foot, its outline as wide as it, is no dark speck.
+    let (nicked, _) = cut_all(&[vec![[0.0, 0.0], [20.0, 0.0], [20.0, 80.0], [0.0, 80.0]], vec![[34.0, 70.0], [42.0, 80.0], [34.0, 80.0]], vec![[70.0, 0.0], [80.0, 0.0], [80.0, 80.0], [70.0, 80.0]]]);
+    for y in 60..80 {
+        for x in 32..46 {
+            assert_eq!(nicked[(y * 80 + x) * 4..(y * 80 + x) * 4 + 2], [0, 0], "{x} {y}");
+        }
     }
 }
 

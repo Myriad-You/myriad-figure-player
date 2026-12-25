@@ -4,6 +4,7 @@ import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DStance } from './arm3dReach'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { installPaintPage } from '../arms/armFigure.test-support'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
@@ -13,7 +14,7 @@ import { arm3DBand, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWea
 import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DBodyOver, arm3DCutEdge, arm3DHeldClipSteps, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutEdge, arm3DGroundClip, arm3DHeldClipSteps, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 
@@ -736,8 +737,8 @@ test('a bust\'s held arm is cut where its gesture draws none and what is under i
   const held = cut({ e: [110, 200], w: [110, 220] })
   assert.deepEqual(held.rect, { x: 20, y: 120, w: 180, h: 180 })
   const at = ({ pixels, rect }: typeof held, x: number, y: number) => [...pixels.slice(((y - rect.y) * rect.w + x - rect.x) * 4, ((y - rect.y) * rect.w + x - rect.x) * 4 + 3)]
-  const places = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 214], [105, 215], [104, 215]]
-  const cuts = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [65, 5, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]]
+  const places = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 222], [105, 223], [104, 215]]
+  const cuts = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [30, 40, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]]
   places.forEach(([x, y], i) => assert.deepEqual(at(held, x, y), cuts[i], `${x} ${y}`))
   // A forearm that swings off its drawing is not.
   const swung = cut(null)
@@ -747,6 +748,37 @@ test('a bust\'s held arm is cut where its gesture draws none and what is under i
   on[3] = 200
   arm3DBodyOver(on, { x: 0, y: 0, w: 4, h: 4 }, new Uint8ClampedArray([0, 0, 0, 90, 0, 0, 0, 180, 0, 0, 0, 0, 0, 0, 0, 0]), { width: 2, height: 2 }, { x: 1, y: 0, w: 2, h: 4 })
   assert.deepEqual([...on].filter((_, i) => i % 4 === 3), [200, 90, 180, 0, 0, 90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+})
+
+test('a held arm is cut away under an elbow drawn a few pixels off the picture\'s foot, and has no outline along that foot', () => {
+  const page = installPaintPage()
+  try {
+    const cut = (...rings: Array<Array<[number, number]>>) => arm3DGroundClip(rings, [30, 20], [30, 60], [30, 20], 40, 6, rect => new Uint8ClampedArray(rect.w * rect.h * 4))!
+    const clip = (elbow: number) => cut([[0, 0], [20, 0], [20, elbow], [40, elbow], [40, 0], [60, 0], [60, 80], [0, 80]])
+    const { pixels, rect } = clip(73)
+    const at = (x: number, y: number) => [...pixels.slice((y * rect.w + x) * 4, (y * rect.w + x) * 4 + 2)]
+    assert.deepEqual(rect, { x: 0, y: 0, w: 60, h: 80 })
+    assert.ok(at(30, 79)[0] > 200, `${at(30, 79)}`)
+    assert.deepEqual(at(30, 60), [0, 0], 'the arm itself')
+    for (let y = 60; y < 80; y += 1) assert.deepEqual(at(6, y), [255, 0], `beside it, ${y}`)
+    // Down to the foot, the elbow has no ground under it.
+    const whole = clip(80).pixels
+    for (let y = 60; y < 80; y += 1) assert.equal(whole[(y * 60 + 30) * 4], 0, `${y}`)
+    // What comes to the foot aslant keeps its slant, coming in as going out.
+    const slant: Array<[number, number]> = [[0, 0], [10, 0], [50, 80], [0, 80]]
+    const out = cut(slant)
+    assert.ok(out.pixels[(60 * out.rect.w + 33) * 4] > 200)
+    assert.deepEqual(cut(slant.toReversed()).pixels, out.pixels, 'whichever way round it is drawn')
+    const into = cut([[0, 0], [50, 0], [10, 80], [0, 80]])
+    assert.deepEqual([...into.pixels.slice((75 * into.rect.w + 17) * 4, (75 * into.rect.w + 17) * 4 + 2)], [0, 0])
+    // A nick at the foot, its outline as wide as it, is no dark speck.
+    const nicked = cut([[0, 0], [20, 0], [20, 80], [0, 80]], [[34, 70], [42, 80], [34, 80]], [[70, 0], [80, 0], [80, 80], [70, 80]]).pixels
+    for (let y = 60; y < 80; y += 1) {
+      for (let x = 32; x < 46; x += 1) assert.deepEqual([...nicked.slice((y * 80 + x) * 4, (y * 80 + x) * 4 + 2)], [0, 0], `${x} ${y}`)
+    }
+  } finally {
+    page.restore()
+  }
 })
 
 test('a gesture held nowhere else is as drawn, and one written wrong or too far is none or as far as it may be', () => {

@@ -184,7 +184,32 @@ extension Arm3D {
         let y1 = points.reduce(-Double.infinity) { fmax($0, $1.y) }.rounded(.up)
         let rect = Rect(x: x0, y: y0, w: fmax(x1 - x0, 1), h: fmax(y1 - y0, 1))
         let rw = asIndex(rect.w), rh = asIndex(rect.h)
-        let moved = ground.map { $0.map { P2($0.x - rect.x, $0.y - rect.y) } }
+        // Where the box's foot cuts it (its outline runs along there) it goes on below, so that it is not softened there.
+        // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant. A nick there is
+        // left out: its outline would leave nothing of it but a dark speck.)
+        let foot = points.reduce(-Double.infinity) { fmax($0, $1.y) } - 1
+        let below = rect.h + Double(groundBorder * 3)
+        var moved: [[P2]] = []
+        let small = Double(groundBorder * 2)
+        for ring in ground {
+            let wide = ring.reduce(-Double.infinity) { fmax($0, $1.x) } - ring.reduce(Double.infinity) { fmin($0, $1.x) }
+            let high = ring.reduce(-Double.infinity) { fmax($0, $1.y) } - ring.reduce(Double.infinity) { fmin($0, $1.y) }
+            if wide < small && high < small && ring.contains(where: { $0.y >= foot }) { continue }
+            var out: [P2] = []
+            for (i, q) in ring.enumerated() {
+                let at = P2(q.x - rect.x, q.y - rect.y), under = P2(q.x - rect.x, below)
+                let last = ring[(i + ring.count - 1) % ring.count].y >= foot
+                let next = ring[(i + 1) % ring.count].y >= foot
+                if !(q.y >= foot) || !(last || next) {
+                    out.append(at)
+                } else if last && next {
+                    out.append(under)
+                } else {
+                    out += next ? [at, under] : [under, at]
+                }
+            }
+            moved.append(out)
+        }
         let field = coverage(moved, rw, rh, 1, 3)
         let portrait = portraitOn(rect)
         var pixels = [UInt8](repeating: 0, count: rw * rh * 4)
@@ -199,7 +224,10 @@ extension Arm3D {
             let fy = Swift.min(Swift.max(p / rw, border), Swift.max(Swift.max(rh - 1 - border, 0), border))
             let fx = Swift.min(Swift.max(p % rw, border), Swift.max(Swift.max(rw - 1 - border, 0), border))
             let fi = fy * rw + fx
-            let f = fi < field.count ? field[fi] : field[p]
+            let inside = fi < field.count ? field[fi] : field[p]
+            // At its foot also as it is there: under an elbow drawn a few pixels off the foot there is none further in.
+            let here = Swift.max(p / rw, border) * rw + fx
+            let f = fmax(inside, here < field.count ? field[here] : 0)
             let cut = smoothstep(0.85, 1, f)
             let edge = smoothstep(0.35, 0.6, f) * (1 - cut)
             if edge + cut <= 0 { continue }
@@ -263,7 +291,7 @@ extension Arm3D {
                     if gx >= -past && gx < g.w + past && gy >= -past && gy < g.h + past {
                         let i = (asIndex(clamp(gy, 0, g.h - 1)) * asIndex(g.w) + asIndex(clamp(gx, 0, g.w - 1))) * 4
                         let above = (Swift.max(0, asIndex(g.h) - 1 - groundBorder * 2) * asIndex(g.w) + asIndex(clamp(gx, 0, g.w - 1))) * 4
-                        let line = gy < g.h - Double(groundBorder) ? ground.pixels[i + 1] : Swift.min(ground.pixels[i + 1], ground.pixels[above + 1])
+                        let line = gy < g.h ? ground.pixels[i + 1] : Swift.min(ground.pixels[i + 1], ground.pixels[above + 1])
                         pixels[o] = UInt8(Swift.min(255, Int(ground.pixels[i]) + Int(ground.pixels[i + 1] - line)))
                         pixels[o + 1] = line
                     }

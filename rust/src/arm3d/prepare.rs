@@ -191,7 +191,34 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
     let (x0, y0) = (min(0).floor(), min(1).floor());
     let rect = Rect { x: x0, y: y0, w: (max(0).ceil() - x0).max(1.0), h: (max(1).ceil() - y0).max(1.0) };
     let (rw, rh) = (rect.w as usize, rect.h as usize);
-    let moved: Vec<Vec<[f64; 2]>> = ground.iter().map(|ring| ring.iter().map(|[x, y]| [x - rect.x, y - rect.y]).collect()).collect();
+    // Where the box's foot cuts it (its outline runs along there) it goes on below, so that it is not softened there.
+    // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant. A nick there is
+    // left out: its outline would leave nothing of it but a dark speck.)
+    let foot = max(1) - 1.0;
+    let below = rect.h + (BORDER * 3) as f64;
+    let nick = |ring: &[[f64; 2]]| {
+        let span = |k: usize| ring.iter().map(|q| q[k]).fold(f64::NEG_INFINITY, f64::max) - ring.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min);
+        ring.iter().any(|q| q[1] >= foot) && [0, 1].iter().all(|&k| span(k) < (BORDER * 2) as f64)
+    };
+    let moved: Vec<Vec<[f64; 2]>> = ground
+        .iter()
+        .filter(|ring| !nick(ring))
+        .map(|ring| {
+            let mut out = Vec::with_capacity(ring.len() + 2);
+            for (i, [x, y]) in ring.iter().enumerate() {
+                let (at, under) = ([x - rect.x, y - rect.y], [x - rect.x, below]);
+                let last = ring[(i + ring.len() - 1) % ring.len()][1] >= foot;
+                let next = ring[(i + 1) % ring.len()][1] >= foot;
+                match (*y >= foot, last, next) {
+                    (true, true, true) => out.push(under),
+                    (true, false, true) => out.extend([at, under]),
+                    (true, true, false) => out.extend([under, at]),
+                    _ => out.push(at),
+                }
+            }
+            out
+        })
+        .collect();
     let field = coverage(&moved, rw, rh, 1.0, 3.0);
     let portrait = portrait_on(rect);
     let mut pixels = vec![0u8; rw * rh * 4];
@@ -206,7 +233,9 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
         let y = rect.y + (p / rw) as f64 + 0.5;
         let fy = (p / rw).clamp(BORDER, (rh - 1).saturating_sub(BORDER).max(BORDER));
         let fx = (p % rw).clamp(BORDER, (rw - 1).saturating_sub(BORDER).max(BORDER));
-        let f = field.get(fy * rw + fx).copied().unwrap_or(field[p]);
+        let inside = field.get(fy * rw + fx).copied().unwrap_or(field[p]);
+        // At its foot also as it is there: under an elbow drawn a few pixels off the foot there is none further in.
+        let f = inside.max(field.get((p / rw).max(BORDER) * rw + fx).copied().unwrap_or(0.0));
         let cut = smoothstep(0.85, 1.0, f);
         let edge = smoothstep(0.35, 0.6, f) * (1.0 - cut);
         if edge + cut <= 0.0 {
@@ -280,7 +309,7 @@ pub(crate) fn held_clip(ground: Option<&(Vec<u8>, Rect)>, on: &HeldOn, size: [us
                 if gx >= -PAST && gx < g.w + PAST && gy >= -PAST && gy < g.h + PAST {
                     let i = (gy.clamp(0.0, g.h - 1.0) as usize * g.w as usize + gx.clamp(0.0, g.w - 1.0) as usize) * 4;
                     let above = ((g.h as usize).saturating_sub(1 + BORDER * 2) * g.w as usize + gx.clamp(0.0, g.w - 1.0) as usize) * 4;
-                    let line = if gy < g.h - BORDER as f64 { ground[i + 1] } else { ground[i + 1].min(ground[above + 1]) };
+                    let line = if gy < g.h { ground[i + 1] } else { ground[i + 1].min(ground[above + 1]) };
                     pixels[o] = ground[i].saturating_add(ground[i + 1] - line);
                     pixels[o + 1] = line;
                 }
