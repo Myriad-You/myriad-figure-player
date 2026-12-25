@@ -157,6 +157,11 @@ impl Drawing<usize> {
     pub(crate) fn clip_of(&self, layer: usize) -> Option<(usize, &Clip<usize>)> {
         self.clips.iter().enumerate().find(|(_, c)| c.layers.contains(&layer))
     }
+
+    /// Whether others are cut to `layer`'s drawing, shown or not (`cutsOthers`).
+    pub(crate) fn cuts_others(&self, layer: usize) -> bool {
+        self.clips.iter().any(|c| c.outside.contains(&layer) || c.inside.as_ref().is_some_and(|i| i.contains(&layer)))
+    }
 }
 
 /// Whether `said` has no field but `fields`: one that says more than is read here would be drawn wrong.

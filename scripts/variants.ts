@@ -295,6 +295,14 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
     p.layers.splice(p.layers.indexOf(at(p, 'headwear')), 0, glasses)
     numbered(p)
   },
+  // (What is worn on what swings by itself: a pin behind her earring and one on it go as it has swung.)
+  'worn-on-earring': (p) => {
+    const drop = at(p, 'earwear-L')
+    drop.name = 'earwear:drop'
+    const pin = (name: string, x: number, y: number) => ({ ...drop, name, role: 'objects', side: undefined, mount: 'earwear:drop', x, y, w: 8, h: 8 })
+    p.layers.splice(p.layers.indexOf(drop), 1, pin('pin-behind-drop', 70, 178), drop, pin('pin-on-drop', 80, 170))
+    numbered(p)
+  },
   'mounts': (p) => { at(p, 'headwear-bow').mount = 'back-hair'; at(p, 'neckwear').mount = 'face'; at(p, 'earwear-L').mount = 'nosuch'; at(p, 'nose').mount = 'torso' },
   // (Two ornaments: one that says it is worn on her back hair, and so takes no key; and a pin that is on it by where it
   // lies, turning by a key of its own once her back hair's, which turns the hair under it, is taken off.)
@@ -308,6 +316,25 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
     p.layers.splice(p.layers.indexOf(at(p, 'headwear-bow')) + 1, 0, { ...at(p, 'headwear-bow'), name: 'headwear-pin', x: 204, y: 190, w: 36, h: 44 })
     at(p, 'headwear-bow').mount = 'back-hair'
     numbered(p)
+  },
+  // (Bumps along her jaw from one point of the face's key to the next, evened where the key is bound; the mouth, with no
+  // key, takes the face's, and the nose, keyed across alone, its nod.)
+  'head-keys-bumped-jaw': (p) => {
+    headKeys(p)
+    const grid = 17
+    for (const lattice of Object.values<Json>(p.turnKeyforms.face)) {
+      const coarse: number[] = lattice.back
+      lattice.back = Array.from({ length: grid * grid }, (_, n) => {
+        const [i, j] = [n % grid, Math.floor(n / grid)]
+        const near = (Math.round((j / (grid - 1)) * 2) * 3 + Math.round((i / (grid - 1)) * 2)) * 2
+        const bump = j > grid / 2 ? (((i * 5 + j * 3) % 7) - 3) * 0.8 : 0
+        return [coarse[near]! * 0.2 + bump * 0.5, coarse[near + 1]! * 0.2 + bump]
+      }).flat()
+      lattice.grid = grid
+    }
+    delete p.turnKeyforms.mouth
+    delete p.turnKeyforms.nose.up
+    delete p.turnKeyforms.nose.down
   },
   // Version 9 and its pieces.
   'pieces': (p) => {

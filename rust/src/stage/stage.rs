@@ -640,6 +640,7 @@ impl Stage {
         let (t, elapsed, d, target, responded) = (frame.t, frame.elapsed, frame.driver, frame.target, frame.followed);
         let dt = elapsed as f32;
         let standing = self.body.is_some();
+        let cuts_others = |layer: usize| playback.drawing.as_ref().is_some_and(|drawing| drawing.cuts_others(layer));
         if let Some(drawing) = &playback.drawing {
             // (At once until she has been drawn: what is first seen is not seen changing places.)
             let dt = if self.drawn.is_some() { elapsed } else { f64::INFINITY };
@@ -850,12 +851,12 @@ impl Stage {
         }
         if let Some(shown) = &shown {
             // A split garment's piece swings from where her garment has carried it, before what rides it reads it
-            // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is worked out (`deformLayers`: shown, or
-            // followed by a modelled arm, or ridden by what is: `riders`); one the reference player carries whole by its
-            // transform it never swings (`swings`). Its vertices are where they are drawn: the screen's map is the identity,
-            // as the `layerTransform` of a garment deformed vertex by vertex is, one that fades too (the fading collars of
-            // rust/scripts/piece-oracle.ts).
-            let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
+            // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is worked out (`deformLayers`:
+            // shown, or others cut to it, or followed by a modelled arm, or ridden by what is: `riders`); one the
+            // reference player carries whole by its transform it never swings (`swings`). Its vertices are where they
+            // are drawn: the screen's map is the identity, as the `layerTransform` of a garment deformed vertex by
+            // vertex is, one that fades too (the fading collars of rust/scripts/piece-oracle.ts).
+            let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || cuts_others(layer) || self.modelled.follows_layer(layer);
             let visible: Vec<bool> = self.swings.iter().map(|(layer, _)| worked(*layer) || self.riders(playback, *layer).into_iter().any(worked)).collect();
             for ((layer, swing), visible) in self.swings.iter_mut().zip(visible) {
                 let Some(range) = mesh.ranges[*layer].clone() else { continue };
@@ -946,10 +947,11 @@ impl Stage {
         // and her earrings swing from there.
         // What swings by chains it is given goes over its carry, while it is worked out (`swingOver`), and what is worn on
         // it, laid after it, as it has swung.
-        let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
+        let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || cuts_others(layer) || self.modelled.follows_layer(layer);
         let laid: Vec<bool> = self.carried_swings.iter().map(|s| if s.bridge() { shows(&playback.layers[s.layer], shown[s.layer][0]) } else { worked(s.layer) || self.riders(playback, s.layer).into_iter().any(worked) }).collect();
         let mut swings: Vec<_> = self.carried_swings.iter_mut().zip(laid).filter_map(|(swing, laid)| laid.then_some(swing)).collect();
         let mut carried = Vec::with_capacity(self.attachments.len());
+        let ahead = self.body.as_ref().map_or(0.0, |b| b.head_ahead());
         // (A host's own carry is before those of what it holds: `Attachment::bind_all`.)
         for attachment in &self.attachments {
             for host in attachment.hosts().into_iter().flatten() {
@@ -957,12 +959,15 @@ impl Stage {
                     swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
                 }
             }
-            carried.extend(attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref()));
+            let mut carry = attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
+            if let Some(k) = &mut carry {
+                self.earwear.apply(&mut self.positions, rest, k, mesh, d, t, dt, ahead, frame.physics);
+            }
+            carried.extend(carry);
         }
         for swing in swings {
             swing.apply(mesh, &mut self.positions, &carried, t, frame.physics, frame.idle);
         }
-        self.earwear.apply(&mut self.positions, rest, &mut carried, mesh, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);

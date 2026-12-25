@@ -127,3 +127,29 @@ private func whole(_ ids: [Int]) -> [[Double]] { ids.map { [Double($0), 1] } }
     try drawn(move, switched: [0.25], green, green, green, "coming in there, its own still whole")
     try drawn(move, switched: [0.75], green, [0, 128, 128], green, "fading out of its own")
 }
+
+@Test @MainActor func aHiddenLayerOthersAreCutToMovesWithTheHead() throws {
+    /// How far the closed eye, not shown, is moved by the head's turn.
+    func moved(_ drawing: String) throws -> Float {
+        var document = try #require(JSONSerialization.jsonObject(with: playback(sampleLayers)) as? [String: Any])
+        document["engine"] = nil; document["kind"] = "myriad-figure"; document["version"] = 10; document["credits"] = [["name": "Anime2.5DRig"]]
+        document["drawing"] = try JSONSerialization.jsonObject(with: Data(drawing.utf8))
+        let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: document), atlasData: png(width: 64, height: 64))
+        let bindings = try asset.prepareSceneBindings()
+        let shut = try #require(bindings.geometry.layers.first { $0.entry.source.name == "eye-close-L" }).id
+        func placed(_ angle: Double) throws -> [SIMD2<Float>] {
+            var scene = try RigSceneMotion(bindings: bindings), driver = RigDriver()
+            driver.angleX = angle
+            let input = RigPhysicalMotion.Input(driver: driver, time: 0.5)
+            try scene.step(input, elapsed: 1.0 / 60)
+            let frame = try scene.present(physical: input, visible: .init(driver: driver, time: 0.5, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+            let layer = try #require(frame.layers.first { $0.id == shut })
+            #expect(layer.opacity == 0)
+            return layer.positions
+        }
+        return try zip(placed(0), placed(1)).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0
+    }
+    #expect(try moved(#"{"version": 1, "clips": [{"layers": ["mouth-close"], "outside": ["eye-close-L"]}]}"#) > 1)
+    // (With none cut to it, one not shown is not worked out.)
+    #expect(try moved(#"{"version": 1}"#) == 0)
+}

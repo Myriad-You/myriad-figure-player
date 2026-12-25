@@ -653,6 +653,300 @@
           }
         ]
       }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "9df2b61ca0f4de23aa80237b859fabd7aec8c20b09ce8c4c81b7162bb95d6c80",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "give parts chains of joints, give them others, and take them off",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "chains": [
+              [
+                [
+                  154,
+                  100
+                ],
+                [
+                  154,
+                  120
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "topwear:bow"
+          },
+          {
+            "chains": [
+              [
+                [
+                  178,
+                  124
+                ],
+                [
+                  178,
+                  132
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "earwear:birdcage@r"
+          },
+          {
+            "chains": [
+              [
+                [
+                  154,
+                  100
+                ],
+                [
+                  150.5,
+                  110
+                ],
+                [
+                  148,
+                  122
+                ]
+              ],
+              [
+                [
+                  154,
+                  100
+                ],
+                [
+                  160,
+                  121
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "topwear:bow"
+          },
+          {
+            "chains": [
+              [
+                [
+                  128,
+                  124
+                ],
+                [
+                  128,
+                  132
+                ]
+              ]
+            ],
+            "op": "chain",
+            "target": "earwear:birdcage@l"
+          },
+          {
+            "chains": null,
+            "op": "chain",
+            "target": "earwear:birdcage@r"
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "e9ab8387afa43ea1784eade199ee255bb45dfb97f3bb572898e6c040b1021adc",
+        "outcomes": [
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "move a lock of hair's strands",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "strands",
+            "strands": [
+              {
+                "rootY": 100.5,
+                "tipY": 118,
+                "x": 104
+              },
+              {
+                "rootY": 99,
+                "tipY": 121,
+                "x": 112
+              }
+            ],
+            "target": "front-hair"
+          }
+        ]
+      }
+    },
+    {
+      "arms": "joints",
+      "expect": {
+        "atlas": null,
+        "manifest": "38673ded728bebd07a9295f18a174760c6b98ec4b4c62b03f42c23a2b0d64fb6",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "put a gesture's elbow and wrist, and the hanging arm's joints, elsewhere",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "joint": "elbow",
+            "op": "arm",
+            "pose": "raised",
+            "side": "R",
+            "target": "chest",
+            "x": 113.5,
+            "y": 276
+          },
+          {
+            "joint": "wrist",
+            "op": "arm",
+            "pose": "raised",
+            "side": "R",
+            "target": "chest",
+            "x": 58,
+            "y": 292.25
+          },
+          {
+            "joint": "elbow",
+            "op": "arm",
+            "pose": "rest",
+            "side": "R",
+            "target": "chest",
+            "x": 116,
+            "y": 312
+          },
+          {
+            "joint": "wrist",
+            "op": "arm",
+            "pose": "rest",
+            "side": "R",
+            "target": "wave",
+            "x": 104,
+            "y": 349
+          },
+          {
+            "joint": "shoulder",
+            "op": "arm",
+            "pose": "rest",
+            "side": "R",
+            "target": "wave",
+            "x": 112.25,
+            "y": 209
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "654226e6f8851008fe4fec34d8682fd3ee60a13ff98cdbf28788c0a9a4a69bdb",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "head": true,
+      "name": "put her neck's pivot, an iris and her mouth elsewhere, and her face at a full turn",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "anchor",
+            "target": "neckPivot",
+            "x": 204.5,
+            "y": 262
+          },
+          {
+            "op": "anchor",
+            "target": "irisL",
+            "x": 163.25,
+            "y": 191
+          },
+          {
+            "op": "anchor",
+            "target": "mouth",
+            "x": 203,
+            "y": 226.5
+          },
+          {
+            "op": "anchor",
+            "target": "lidL",
+            "y": 198
+          },
+          {
+            "high": 1.07,
+            "op": "turn",
+            "target": "face",
+            "way": "plus",
+            "wide": 0.93,
+            "x": 6.5,
+            "y": -4
+          }
+        ]
+      }
     }
   ]
 }

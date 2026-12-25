@@ -110,3 +110,34 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
     }
     assert!(wrong.is_empty(), "{} variants drawn otherwise:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+#[test]
+fn a_hidden_piece_others_are_cut_to_swings_as_a_shown_one() {
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/variant-oracle.json")).unwrap();
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let chains = &oracle["variants"].as_array().unwrap().iter().find(|v| v["name"] == "chains").unwrap()["playback"];
+    // Her second top, a garment's piece with chains of its own, after a turn of her torso.
+    let placed = |hidden: bool, cuts: bool| {
+        let mut playback = chains.clone();
+        playback["version"] = 10.into();
+        if hidden {
+            playback["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["name"] == "topwear-2").unwrap()["fade"] = "eyeCry".into();
+        }
+        if cuts {
+            playback["drawing"] = serde_json::json!({ "version": 1, "clips": [{ "layers": ["neckwear"], "outside": ["topwear-2"] }] });
+        }
+        let mut core = FigureCore::read(&serde_json::to_vec(&serde_json::json!({ "anime25dPlayback": playback })).unwrap(), &atlas).unwrap();
+        for i in 0..20 {
+            assert!(core.set("torsoTurn", if i < 5 { 0.0 } else { 1.0 }));
+            core.step(1.0 / 15.0);
+        }
+        let layer = core.layout().layers.iter().position(|l| l.name == "topwear-2").unwrap();
+        let range = core.layout().layers[layer].vertices.clone().unwrap();
+        let frame = core.step(1.0 / 15.0);
+        assert_eq!(hidden, !frame.draws.iter().any(|d| d.kind == DrawKind::Own && d.layer == layer && d.opacity > 0.0));
+        frame.positions[range].to_vec()
+    };
+    let shown = placed(false, false);
+    assert_eq!(placed(true, true), shown);
+    assert_ne!(placed(true, false), shown, "one none is cut to is not swung");
+}

@@ -255,3 +255,17 @@ test('a package whose own face would be meshed past what a figure may have is no
   }
   assert.deepEqual([near(7, true), near(8, false), near(8, true)], [true, true, false])
 })
+
+test('a hidden layer others are cut to moves with the head, as a shown one does', async () => {
+  const cut = ownPackage()
+  cut.drawing.clips = [...cut.drawing.clips, { layers: ['face'], outside: ['eye-smile-R'] }]
+  assert.ok(isAnime25DPlayback(cut))
+  const moved = async (playback: any) => {
+    const [front, turned] = [(await played(playback, [{}]))('eye-smile-R'), (await played(playback, [{ headYaw: 1 }]))('eye-smile-R')]
+    assert.deepEqual([front.opacity, turned.opacity], [0, 0])
+    return Math.max(...front.placed.map((at, i) => Math.abs(at - turned.placed[i]!)))
+  }
+  assert.ok(await moved(cut) > 5)
+  // (With none cut to it, one not shown is not worked out.)
+  assert.ok(await moved(ownPackage()) < 1e-3)
+})

@@ -771,13 +771,26 @@ fn each_case_makes_the_bytes_it_made_before() {
     let update = std::env::var("EDIT_CASES_UPDATE").as_deref() == Ok("1");
     for case in cases["cases"].as_array_mut().unwrap() {
         let record: EditRecord = serde_json::from_value(case["record"].clone()).unwrap();
-        // (`arms`: on the package with an arm's pictures in it, `with_arms`; `"wave"`, with a gesture's model too.)
+        // (`arms`: on the package with an arm's pictures in it, `with_arms`; `"wave"`, with a gesture's model too;
+        // `"joints"`, with two gestures' whole models, `arms`.)
         let manifest = if let Some(arms) = case.get("arms") {
             let mut value = serde_json::from_slice(&manifest).unwrap();
-            if arms == "wave" { with_wave(&mut value) } else { with_arms(&mut value) }
+            match arms.as_str() {
+                Some("wave") => with_wave(&mut value),
+                Some("joints") => self::arms(&mut value),
+                _ => with_arms(&mut value),
+            }
             serde_json::to_vec(&value).unwrap()
         } else {
             manifest.clone()
+        };
+        // (`head`: with the points she moves about and her face's turn keys, `with_head`.)
+        let manifest = if case.get("head").is_some() {
+            let mut value = serde_json::from_slice(&manifest).unwrap();
+            with_head(&mut value);
+            serde_json::to_vec(&value).unwrap()
+        } else {
+            manifest
         };
         let edited = apply_with_images(&manifest, &atlas, &record, BASE, &images()).unwrap();
         let made = json!({
@@ -2366,4 +2379,440 @@ fn a_hold_is_well_formed_or_the_record_is_refused() {
     assert!(refused(|step| step["side"] = json!("l")));
     assert!(refused(|step| step["target"] = json!(" ")));
     assert!(refused(|step| drop(step.as_object_mut().unwrap().remove("up"))));
+}
+
+#[test]
+fn chain_gives_a_piece_s_part_its_chains_or_takes_them_off() {
+    let chains = json!([[[154, 100], [150.5, 110], [148, 122]], [[154, 100], [160, 121]]]);
+    let kept = json!([
+        { "joints": [[154.0, 100.0], [150.5, 110.0], [148.0, 122.0]] },
+        { "joints": [[154.0, 100.0], [160.0, 121.0]] }
+    ]);
+    let step = |target: &str, chains: &Value| json!({ "op": "chain", "target": target, "chains": chains });
+    let table = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [
+            { "id": "topwear:bow", "label": "bow", "kind": "garment", "source": "ai-vision", "motion": null },
+            { "id": "earwear:birdcage@l", "label": "earring", "kind": "accessory", "side": "L", "source": "ai-vision", "motion": { "motion": "dangle" } }
+        ] });
+    };
+    let (manifest, atlas, outcomes) = run_on(table, json!([step("topwear:bow", &chains), step("earwear:birdcage@l", &chains), step("neckwear", &chains)]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    assert!(atlas.is_none(), "no pixel changes");
+    let playback = &manifest["anime25dPlayback"];
+    let parts = playback["partProfile"]["parts"].as_array().unwrap();
+    let (was, _) = package();
+    let was: Value = serde_json::from_slice(&was).unwrap();
+    // Its part takes them and stays as it was.
+    let mut earring = was["anime25dPlayback"]["partProfile"]["parts"][0].clone();
+    earring["chains"] = kept.clone();
+    assert_eq!(parts[0], earring);
+    // A part drawn together with other things is not it: the layer gets one of its own, as one with none does.
+    assert_eq!(parts[1], was["anime25dPlayback"]["partProfile"]["parts"][1]);
+    assert_eq!(parts.len(), 4);
+    let bow = layer(&manifest, "topwear:bow");
+    let side = |at: &str, size: &str| bow[at].as_f64().unwrap() + bow[size].as_f64().unwrap();
+    let motion = json!({ "motion": "flutter", "anchor": [154.0, 100.0], "bone": "chest", "material": "ribbon", "stiffness": 0.3, "weight": 0.3 });
+    let mut part = motion.clone();
+    part["name"] = json!("bow");
+    part["layer"] = json!("topwear:bow");
+    part["separate"] = json!(true);
+    part["box"] = json!([bow["x"].as_f64(), bow["y"].as_f64(), side("x", "w"), side("y", "h")]);
+    part["chains"] = kept.clone();
+    assert_eq!(parts[2], part);
+    assert_eq!([&parts[3]["layer"], &parts[3]["name"], &parts[3]["bone"]], ["neckwear", "neckwear", "chest"]);
+    // The table says the one that held still moves; not its chains.
+    assert_eq!(playback["pieces"]["pieces"][0]["motion"], motion);
+    assert_eq!(playback["pieces"]["pieces"][1]["motion"], json!({ "motion": "dangle" }));
+
+    // An earring with no part swings as metal, on the head; `null` takes chains off and leaves the part.
+    let (manifest, _, outcomes) = run(json!([step("earwear:birdcage@r", &chains), step("earwear:birdcage@l", &chains), step("earwear:birdcage@l", &Value::Null), step("topwear:bow", &Value::Null)]));
+    assert_eq!(outcomes, [Outcome::Done; 4]);
+    let parts = manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3, "taking off what is not there adds nothing");
+    assert_eq!(parts[0], was["anime25dPlayback"]["partProfile"]["parts"][0]);
+    assert_eq!([&parts[2]["motion"], &parts[2]["material"], &parts[2]["bone"]], ["dangle", "metal", "head"]);
+
+    // A package without a profile gets one; with a full one only a part that is there takes chains.
+    let bare = |manifest: &mut Value| drop(manifest["anime25dPlayback"].as_object_mut().unwrap().remove("partProfile"));
+    let (manifest, _, outcomes) = run_on(bare, json!([step("topwear:bow", &Value::Null), step("topwear:bow", &chains)]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["source"], "none");
+    let full = |manifest: &mut Value| {
+        let parts = manifest["anime25dPlayback"]["partProfile"]["parts"].as_array_mut().unwrap();
+        parts.resize(MAX_PARTS, parts[1].clone());
+    };
+    let (_, _, outcomes) = run_on(full, json!([step("topwear:bow", &chains), step("earwear:birdcage@l", &chains)]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TooManyParts), Outcome::Done]);
+}
+
+#[test]
+fn chain_is_skipped_where_the_player_takes_none_and_refused_out_of_its_limits() {
+    let step = |target: &str, chains: Value| json!({ "op": "chain", "target": target, "chains": chains });
+    let line = |joints: usize| json!((0..joints).map(|i| [i, 16_384]).collect::<Vec<_>>());
+    let (manifest, _, outcomes) = run_on(
+        |manifest| manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap().iter_mut().for_each(|layer| {
+            if layer["name"] == "neckwear" { layer["fade"] = json!("raised") }
+        }),
+        json!([step("front-hair", json!([line(2)])), step("neckwear", json!([line(2)])), step("headwear:none", json!([line(2)]))]),
+    );
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::NotEditable), Outcome::Skipped(Skip::NotEditable), Outcome::Skipped(Skip::TargetMissing)]);
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap().len(), 2);
+
+    let (manifest, atlas) = package();
+    let read = |step: Value| {
+        let steps = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] });
+        serde_json::from_value::<EditRecord>(steps).is_ok_and(|record| apply_with_images(&manifest, &atlas, &record, BASE, &images()).is_ok())
+    };
+    assert!(read(step("topwear:bow", json!(vec![line(16); 8]))) && read(step("topwear:bow", json!([line(2)]))));
+    for bad in [json!([]), json!(vec![line(2); 9]), json!([line(1)]), json!([line(17)]), json!([[[0, 0], [0, 16_385]]]), json!([[[0, 0], [1]]]), json!([{ "joints": [[0, 0], [1, 1]] }])] {
+        assert!(!read(step("topwear:bow", bad.clone())), "{bad}");
+    }
+    assert!(!read(json!({ "op": "chain", "target": "topwear:bow" })), "`chains` is written out");
+}
+
+#[test]
+fn strands_take_the_place_of_a_layer_of_hair_s_own() {
+    let own = |manifest: &mut Value| {
+        for layer in manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap() {
+            layer["strands"] = json!([{ "x": 1, "rootY": 2, "tipY": 3 }]);
+        }
+    };
+    let step = |target: &str, strands: Value| json!({ "op": "strands", "target": target, "strands": strands });
+    let two = json!([{ "x": 104, "rootY": 100.5, "tipY": 118 }, { "x": 112, "rootY": 99, "tipY": 121 }]);
+    let (manifest, atlas, outcomes) = run_on(own, json!([
+        step("front-hair", json!([])), step("front-hair", two.clone()), step("front-hair-2", json!([])), step("neckwear", two.clone()), step("front-hair-9", two.clone())
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done, Outcome::Done, Outcome::Skipped(Skip::NotEditable), Outcome::Skipped(Skip::TargetMissing)]);
+    assert!(atlas.is_none(), "no pixel changes");
+    assert_eq!(layer(&manifest, "front-hair")["strands"], json!([{ "x": 104.0, "rootY": 100.5, "tipY": 118.0 }, { "x": 112.0, "rootY": 99.0, "tipY": 121.0 }]));
+    assert_eq!(layer(&manifest, "front-hair-2")["strands"], json!([]), "that layer alone, not the class");
+    assert_eq!(layer(&manifest, "neckwear")["strands"], json!([{ "x": 1, "rootY": 2, "tipY": 3 }]));
+
+    let (manifest, atlas) = package();
+    let read = |strands: Value| {
+        let steps = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step("front-hair", strands)] });
+        serde_json::from_value::<EditRecord>(steps).is_ok_and(|record| apply_with_images(&manifest, &atlas, &record, BASE, &images()).is_ok())
+    };
+    let row = |count: usize| json!((0..count).map(|x| json!({ "x": x, "rootY": 0, "tipY": 1 })).collect::<Vec<_>>());
+    assert!(read(row(0)) && read(row(32)));
+    let at = |x: f64, root: f64, tip: f64| json!({ "x": x, "rootY": root, "tipY": tip });
+    let bad = [row(33), json!([at(2.0, 0.0, 1.0), at(2.0, 0.0, 1.0)]), json!([at(2.0, 0.0, 1.0), at(1.0, 0.0, 1.0)]), json!([at(1.0, 5.0, 5.0)]), json!([at(16_385.0, 0.0, 1.0)]), json!([{ "x": 1, "rootY": 0 }]), Value::Null];
+    for strands in bad {
+        assert!(!read(strands.clone()), "{strands}");
+    }
+}
+
+/// A bust's arm of the side R, its layer at (100, 200): hanging straight down as long as drawn, raised with its elbow a
+/// little toward the viewer; `wave` beside it, the same arm with a forearm of its own.
+fn arms(manifest: &mut Value) {
+    let model = |fore: f64| {
+        json!({
+            "upper": 100, "fore": fore, "radius": [20, 18, 16, 14], "cuff": 0.8, "bare": 9, "bareShift": 2,
+            "restReach": [[20, 20], null, [16, 12], [15, 3]],
+            "rest": { "shoulder": [10, 10, 0], "elbow": [10, 110, 0], "wrist": [10, 110.0 + fore, 0] },
+            "raised": { "shoulder": [10, 10, 0], "elbow": [10, 90, 60], "wrist": [10.0 - fore, 90, 60] },
+        })
+    };
+    for (index, gesture, fore) in [(5, "wave", 40.0), (6, "chest", 50.0)] {
+        let layer = &mut manifest["anime25dPlayback"]["layers"][index];
+        (layer["role"], layer["side"], layer["x"], layer["y"]) = (json!("arm-variant"), json!("R"), json!(100), json!(200));
+        layer["armVariant"] = json!({ "gesture": gesture, "model": model(fore) });
+    }
+}
+
+fn arm_step(pose: &str, joint: &str, x: f64, y: f64) -> Value {
+    json!({ "op": "arm", "target": "chest", "side": "R", "pose": pose, "joint": joint, "x": x, "y": y })
+}
+
+fn armed(step: Value) -> ([Value; 2], Outcome) {
+    let (manifest, _, outcomes) = run_on(arms, json!([step]));
+    let model = |index: usize| manifest["anime25dPlayback"]["layers"][index]["armVariant"]["model"].clone();
+    ([model(5), model(6)], outcomes[0])
+}
+
+fn near(value: &Value, wanted: &[f64]) {
+    let got: Vec<f64> = value.as_array().map_or_else(|| vec![value.as_f64().unwrap()], |list| list.iter().map(|v| v.as_f64().unwrap()).collect());
+    assert!(got.len() == wanted.len() && got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?} for {wanted:?}");
+}
+
+/// Both poses' bones are as long as `upper` and `fore` say.
+fn bones_agree(model: &Value) {
+    let at = |pose: &str, joint: &str| -> Vec<f64> { model[pose][joint].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+    let long = |pose: &str, a: &str, b: &str| at(pose, a).iter().zip(at(pose, b)).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt();
+    for pose in ["rest", "raised"] {
+        near(&model["upper"], &[long(pose, "shoulder", "elbow")]);
+        near(&model["fore"], &[long(pose, "elbow", "wrist")]);
+    }
+}
+
+#[test]
+fn a_raised_wrist_put_elsewhere_makes_the_forearm_that_long_and_leaves_what_is_drawn_where_it_is() {
+    let ([wave, chest], outcome) = armed(arm_step("raised", "wrist", 50.0, 290.0));
+    assert_eq!(outcome, DONE);
+    near(&chest["raised"]["wrist"], &[-50.0, 90.0, 60.0]);
+    near(&chest["fore"], &[60.0]);
+    // The sleeve ended 40 px from the elbow, and does.
+    near(&chest["cuff"], &[40.0 / 60.0]);
+    near(&chest["bareShift"], &[2.0]);
+    // Hanging it goes the way it went, as long.
+    near(&chest["rest"]["wrist"], &[10.0, 170.0, 0.0]);
+    bones_agree(&chest);
+    // Another gesture's forearm is its own.
+    near(&wave["fore"], &[40.0]);
+    // Off to the side: the bare skin stays where it is drawn, the bone going from it.
+    let ([_, chest], _) = armed(arm_step("raised", "wrist", 60.0, 300.0));
+    near(&chest["raised"]["wrist"], &[-40.0, 100.0, 60.0]);
+    let (from, long) = ([10.0, 90.0], 2600f64.sqrt());
+    let at = chest["bareShift"].as_f64().unwrap();
+    // (Its middle, 45 px along the old bone and 2 off it, is as far off the new one.)
+    let p = [-35.0 - from[0], 88.0 - from[1]];
+    assert!((at - (p[1] * -50.0 - p[0] * 10.0) / long).abs() < 1e-9, "{at}");
+    bones_agree(&chest);
+}
+
+/// Off its bone, a sleeve stays where it is drawn as the bone goes from under it, however far the forearm is turned
+/// toward the viewer.
+#[test]
+fn a_sleeve_off_its_bone_stays_where_it_is_drawn() {
+    // Where the sleeve's end lies in the picture (§5.3.6): off the bone as much less as the bone is seen short.
+    let end = |model: &Value| -> [f64; 2] {
+        let at = |joint: &str| -> Vec<f64> { model["raised"][joint].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+        let (e, w, cuff, shift) = (at("elbow"), at("wrist"), model["cuff"].as_f64().unwrap(), model["foreShift"][1].as_f64().unwrap());
+        let [dx, dy] = [w[0] - e[0], w[1] - e[1]];
+        let by = shift / (dx * dx + dy * dy + (w[2] - e[2]).powi(2)).sqrt();
+        [e[0] + dx * cuff - dy * by, e[1] + dy * cuff + dx * by]
+    };
+    for turned in [60.0, 95.0] {
+        let shifted = |manifest: &mut Value| {
+            arms(manifest);
+            let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+            (model["foreShift"], model["raised"]["wrist"][2]) = (json!([0, -7]), json!(turned));
+        };
+        let was = end(&run_on(shifted, json!([])).0["anime25dPlayback"]["layers"][6]["armVariant"]["model"]);
+        for step in [arm_step("raised", "wrist", 60.0, 330.0), arm_step("raised", "elbow", 104.0, 281.0)] {
+            let (manifest, _, outcomes) = run_on(shifted, json!([step]));
+            assert_eq!(outcomes[0], DONE);
+            let model = &manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+            assert_eq!(model["foreShift"][0], json!(0));
+            assert_ne!(model["foreShift"][1], json!(-7));
+            let is = end(model);
+            assert!((is[0] - was[0]).abs() < 1e-9 && (is[1] - was[1]).abs() < 1e-9, "{is:?} for {was:?}");
+        }
+    }
+    // All the way down, its middle lies where it was drawn, however it bends: its elbow moved, its wrist, and both.
+    let bent = |manifest: &mut Value| {
+        arms(manifest);
+        let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+        model["radius"] = json!([20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20]);
+        model["restReach"] = json!([null, null, null, null, null, null, null, null, null, null, null, null]);
+        (model["foreShift"], model["raised"]["wrist"][2]) = (json!([0, -9, -14, -12, -5, -7]), json!(70));
+    };
+    // Its middle's places in the picture, the first at the elbow's end.
+    let middle = |model: &Value| -> Vec<[f64; 2]> {
+        let at = |joint: &str| -> Vec<f64> { model["raised"][joint].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+        let (e, w, cuff) = (at("elbow"), at("wrist"), model["cuff"].as_f64().unwrap());
+        let [dx, dy] = [w[0] - e[0], w[1] - e[1]];
+        let long = (dx * dx + dy * dy + (w[2] - e[2]).powi(2)).sqrt();
+        model["foreShift"].as_array().unwrap().iter().enumerate().map(|(i, shift)| {
+            let (share, by) = ((2.0 * (6 + i) as f64 / 11.0 - 1.0) * cuff, shift.as_f64().unwrap() / long);
+            [e[0] + dx * share - dy * by, e[1] + dy * share + dx * by]
+        }).collect()
+    };
+    let was = middle(&run_on(bent, json!([])).0["anime25dPlayback"]["layers"][6]["armVariant"]["model"]);
+    let (wrist, elbow) = (arm_step("raised", "wrist", 62.0, 326.0), arm_step("raised", "elbow", 106.0, 284.0));
+    for steps in [json!([wrist]), json!([elbow]), json!([wrist, elbow])] {
+        let (manifest, _, outcomes) = run_on(bent, steps.clone());
+        assert!(outcomes.iter().all(|o| *o == DONE), "{steps}");
+        for [x, y] in middle(&manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]).into_iter().skip(2) {
+            // From the line through where it was drawn.
+            let away = was.windows(2).map(|p| {
+                let [dx, dy] = [p[1][0] - p[0][0], p[1][1] - p[0][1]];
+                let t = (((x - p[0][0]) * dx + (y - p[0][1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                ((x - p[0][0] - dx * t).powi(2) + (y - p[0][1] - dy * t).powi(2)).sqrt()
+            }).fold(f64::INFINITY, f64::min);
+            // (A second step goes by the line the first left, a bend between two of its places cut a little short.)
+            assert!(away < if steps.as_array().unwrap().len() == 1 { 1e-9 } else { 0.5 }, "{steps}: {away}");
+        }
+    }
+    // Seen all but end on, across the way it was drawn, the sleeve would have to be further off than the format has room for.
+    let deep = |shift: Value| move |manifest: &mut Value| {
+        arms(manifest);
+        let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+        (model["foreShift"], model["raised"]["wrist"][2]) = (shift.clone(), json!(1560));
+    };
+    assert_eq!(run_on(deep(json!([0, -400])), json!([arm_step("raised", "wrist", 60.0, 291.0)])).2[0], DONE);
+    assert_eq!(run_on(deep(json!([0, -400])), json!([arm_step("raised", "wrist", 110.0, 291.0)])).2[0], skipped(Skip::OutOfRange));
+    assert_eq!(run_on(deep(Value::Null), json!([arm_step("raised", "wrist", 110.0, 291.0)])).2[0], DONE);
+    // Put where it hangs, the raised sleeve is as it was: hanging it is on its bone.
+    let hung = run_on(|manifest| { arms(manifest); manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["foreShift"] = json!([0, -7]); }, json!([arm_step("rest", "wrist", 130.0, 340.0)])).0;
+    assert_eq!(hung["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["foreShift"], json!([0, -7]));
+}
+
+#[test]
+fn an_elbow_put_elsewhere_is_as_deep_as_the_arm_is_long() {
+    // Nearer in the picture, it comes further toward the viewer, the forearm with it.
+    let ([_, chest], outcome) = armed(arm_step("raised", "elbow", 110.0, 270.0));
+    assert_eq!(outcome, DONE);
+    near(&chest["upper"], &[100.0]);
+    near(&chest["raised"]["elbow"], &[10.0, 70.0, 6400f64.sqrt()]);
+    bones_agree(&chest);
+    // Further than the arm was long, it is longer, and hanging as long too, where the portrait has its elbow.
+    let ([wave, chest], _) = armed(arm_step("raised", "elbow", 110.0, 330.0));
+    near(&chest["upper"], &[120.0]);
+    near(&chest["raised"]["elbow"], &[10.0, 130.0, 0.0]);
+    near(&chest["rest"]["elbow"], &[10.0, 110.0, 4400f64.sqrt()]);
+    bones_agree(&chest);
+    bones_agree(&wave);
+}
+
+#[test]
+fn the_hanging_arm_is_one_for_every_gesture_of_its_side() {
+    let (both, outcome) = armed(arm_step("rest", "elbow", 116.0, 310.0));
+    assert_eq!(outcome, DONE);
+    for model in &both {
+        near(&json!(model["rest"]["elbow"].as_array().unwrap()[..2]), &[16.0, 110.0]);
+        // The drawn arm lies where it lay: the bone 6 px to the right at the elbow has more of it on its left (+) side.
+        let sides = &model["restReach"];
+        near(&sides[0], &[20.0, 20.0]);
+        assert!(sides[1].is_null());
+        bones_agree(model);
+    }
+    let long = 2536f64.sqrt();
+    near(&both[1]["restReach"][2], &[16.0 + 220.0 / long, 12.0 - 220.0 / long]);
+    near(&both[1]["restReach"][3], &[15.0 + 60.0 / long, 3.0 - 60.0 / long]);
+    let ([wave, chest], _) = armed(arm_step("rest", "shoulder", 114.0, 210.0));
+    assert_eq!(wave["rest"]["shoulder"], chest["rest"]["shoulder"]);
+    // (Across the bone as it slants now, all but level.)
+    let reach = &chest["restReach"][0];
+    assert!((reach[0].as_f64().unwrap() - 24.0).abs() < 0.01 && (reach[1].as_f64().unwrap() - 16.0).abs() < 0.01, "{reach}");
+    near(&chest["raised"]["shoulder"], &[10.0, 10.0, 0.0]);
+}
+
+#[test]
+fn a_joint_that_cannot_be_there_is_skipped() {
+    assert_eq!(armed(arm_step("raised", "wrist", 110.0, 290.0)).1, skipped(Skip::OutOfRange));
+    assert_eq!(armed(arm_step("raised", "wrist", -16384.0, 290.0)).1, skipped(Skip::OutOfRange));
+    let mut other = arm_step("rest", "elbow", 110.0, 300.0);
+    other["target"] = json!("point");
+    assert_eq!(armed(other).1, skipped(Skip::TargetMissing));
+    let flat = |manifest: &mut Value| {
+        arms(manifest);
+        manifest["anime25dPlayback"]["layers"][6]["armVariant"].as_object_mut().unwrap().remove("model");
+    };
+    assert_eq!(run_on(flat, json!([arm_step("raised", "elbow", 110.0, 300.0)])).2, [skipped(Skip::NoModel)]);
+    let bad = |key: &str, value: Value| {
+        let mut step = arm_step("raised", "elbow", 110.0, 300.0);
+        step[key] = value;
+        let (manifest, atlas) = package();
+        let record = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] });
+        serde_json::from_value::<EditRecord>(record).map_or(true, |record| matches!(apply(&manifest, &atlas, &record, BASE), Err(EditError::Record(_))))
+    };
+    assert!(bad("joint", json!("hand")) && bad("pose", json!("held")) && bad("x", json!(20000)) && bad("side", json!("left")));
+}
+
+#[test]
+fn a_standing_figure_s_hanging_forearm_is_as_long_as_it_is_put() {
+    let standing = |manifest: &mut Value| {
+        arms(manifest);
+        let model = &mut manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"];
+        (model["restFore"], model["restCuff"], model["cuffFrom"]) = (json!(50), json!(0.9), json!(0.6));
+    };
+    let model = |steps: Value| {
+        let (manifest, _, outcomes) = run_on(standing, steps);
+        assert!(outcomes.iter().all(|outcome| *outcome == DONE));
+        manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"].clone()
+    };
+    let hung = model(json!([arm_step("rest", "wrist", 110.0, 370.0)]));
+    near(&hung["rest"]["wrist"], &[10.0, 170.0, 0.0]);
+    near(&hung["restFore"], &[60.0]);
+    near(&hung["fore"], &[50.0]);
+    // The cuff, 45 px from the elbow, and where it begins, 30.
+    near(&hung["restCuff"], &[0.75]);
+    near(&hung["cuffFrom"], &[0.5]);
+    // The raised wrist is no matter of the hanging one's.
+    let raised = model(json!([arm_step("raised", "wrist", 50.0, 290.0)]));
+    near(&raised["rest"]["wrist"], &[10.0, 160.0, 0.0]);
+    near(&raised["restFore"], &[50.0]);
+    // Without `restCuff` its hanging sleeve is as long as its forearm, whatever the raised one's cuff.
+    let bare = |manifest: &mut Value| {
+        standing(manifest);
+        for index in [5, 6] {
+            manifest["anime25dPlayback"]["layers"][index]["armVariant"]["model"].as_object_mut().unwrap().remove("restCuff");
+        }
+    };
+    let (manifest, _, _) = run_on(bare, json!([arm_step("rest", "wrist", 120.0, 360.0)]));
+    let reach = &manifest["anime25dPlayback"]["layers"][6]["armVariant"]["model"]["restReach"];
+    near(&reach[3], &[15.0 + 500.0 / 2600f64.sqrt(), 0.0]);
+    // Two joints that each have a place, too far apart for the length between them to have one.
+    let far = arm_step("raised", "wrist", 16384.0, 16384.0);
+    assert_eq!(run_on(standing, json!([far])).2, [skipped(Skip::OutOfRange)]);
+}
+
+fn with_head(manifest: &mut Value) {
+    let eye = |x: i32| json!({ "x0": x, "y0": 180, "x1": x + 30, "y1": 200, "icx": x + 15, "icy": 190, "closeY": 196 });
+    manifest["anime25dPlayback"]["anchors"] = json!({
+        "neckPivot": { "x": 200, "y": 260 }, "bodyPivot": { "x": 200, "y": 390 }, "neckTop": 250, "neckBottom": 280,
+        "mouth": { "cx": 200, "cy": 230, "x0": 190, "y0": 226, "x1": 212, "y1": 234 }, "eyeL": eye(150),
+    });
+    let lattice = json!({ "box": [100, 120, 300, 260], "grid": 3, "back": (0..18).map(|n| n % 5 - 2).collect::<Vec<i32>>(), "multiply": [1, 0.9, 0.9] });
+    manifest["anime25dPlayback"]["turnKeyforms"]["face"] = json!({ "plus": lattice, "minus": lattice });
+}
+
+#[test]
+fn an_anchor_is_put_where_it_is_given_and_a_mouth_takes_its_bounds_along() {
+    let steps = json!([
+        { "op": "anchor", "target": "neckPivot", "x": 204.5, "y": 262 },
+        { "op": "anchor", "target": "neckBottom", "y": 284 },
+        { "op": "anchor", "target": "irisL", "x": 163, "y": 191.5 },
+        { "op": "anchor", "target": "lidL", "y": 198 },
+        { "op": "anchor", "target": "mouth", "x": 203, "y": 226 },
+        { "op": "anchor", "target": "irisR", "x": 230, "y": 190 },
+        { "op": "anchor", "target": "mouth", "x": 16380, "y": 226 },
+    ]);
+    let (manifest, _, outcomes) = run_on(with_head, steps);
+    assert!(outcomes[..5].iter().all(|outcome| *outcome == DONE), "{outcomes:?}");
+    assert_eq!(outcomes[5..], [skipped(Skip::TargetMissing), skipped(Skip::OutOfRange)]);
+    assert_eq!(
+        manifest["anime25dPlayback"]["anchors"],
+        json!({
+            "neckPivot": { "x": 204.5, "y": 262.0 }, "bodyPivot": { "x": 200, "y": 390 }, "neckTop": 250, "neckBottom": 284.0,
+            "mouth": { "cx": 203.0, "cy": 226.0, "x0": 193.0, "y0": 222.0, "x1": 215.0, "y1": 230.0 },
+            "eyeL": { "x0": 150, "y0": 180, "x1": 180, "y1": 200, "icx": 163.0, "icy": 191.5, "closeY": 198.0 },
+        })
+    );
+    // An anchor there is none of; a height with an x, and a point without one.
+    for step in [json!({ "op": "anchor", "target": "chin", "x": 1, "y": 2 }), json!({ "op": "anchor", "target": "neckTop", "x": 1, "y": 2 }), json!({ "op": "anchor", "target": "mouth", "y": 2 })] {
+        assert!(refused(step.clone()), "{step}");
+    }
+}
+
+#[test]
+fn a_part_is_moved_and_stretched_at_one_full_turn_and_its_points_still_lead_back_to_rest() {
+    let turn = |family: &str, way: &str, x: f64, wide: f64| json!({ "op": "turn", "target": family, "way": way, "x": x, "y": -4, "wide": wide, "high": 1.5 });
+    let (manifest, _, outcomes) = run_on(with_head, json!([turn("face", "plus", 6.0, 0.5), turn("face", "up", 6.0, 0.5), turn("nose", "plus", 6.0, 0.5), turn("face", "minus", 16300.0, 1.0)]));
+    assert_eq!(outcomes, [DONE, skipped(Skip::TargetMissing), skipped(Skip::TargetMissing), skipped(Skip::OutOfRange)]);
+    let mut before = json!({ "anime25dPlayback": { "turnKeyforms": {} } });
+    with_head(&mut before);
+    let face = |manifest: &Value, way: &str| manifest["anime25dPlayback"]["turnKeyforms"]["face"][way].clone();
+    let (was, is) = (face(&before, "plus"), face(&manifest, "plus"));
+    near(&is["box"], &[156.0, 81.0, 256.0, 291.0]);
+    assert_eq!((&is["grid"], &is["multiply"]), (&was["grid"], &was["multiply"]));
+    let rest = |lattice: &Value| -> Vec<f64> {
+        let (bounds, back) = (&lattice["box"], lattice["back"].as_array().unwrap());
+        let side = |k: usize| bounds[k].as_f64().unwrap();
+        (0..18).map(|n| {
+            let (axis, step) = (n % 2, if n % 2 == 0 { n / 2 % 3 } else { n / 6 });
+            side(axis) + (side(axis + 2) - side(axis)) * step as f64 / 2.0 + back[n].as_f64().unwrap()
+        }).collect()
+    };
+    near(&json!(rest(&is)), &rest(&was));
+    assert_eq!(face(&manifest, "minus"), face(&before, "minus"));
+    assert!(refused(turn("face", "plus", 0.0, 0.2)) && refused(turn("face", "left", 0.0, 1.0)));
+}
+
+/// Whether a record of this step alone is refused.
+fn refused(step: Value) -> bool {
+    let (manifest, atlas) = package();
+    let record = json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] });
+    serde_json::from_value::<EditRecord>(record).map_or(true, |record| apply_with_images(&manifest, &atlas, &record, BASE, &images()).is_err())
 }

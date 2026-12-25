@@ -8,13 +8,18 @@
 //! written for the new size. Naming the result (the package id) is the host's.
 
 mod added;
+mod anchor;
+mod arm;
 mod atlas;
+mod chain;
 mod extract;
 mod hold;
 mod picture;
 mod recolor;
 mod record;
 mod region;
+mod strands;
+mod turn;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -26,7 +31,7 @@ use sha2::{Digest, Sha256};
 pub use added::{MAX_LAYERS, MAX_PIECES};
 pub use extract::{Extracted, extract};
 pub use picture::{LayerPicture, layer_picture};
-pub use record::{ADDED_ROLES, Basis, EditRecord, Hand, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Tint, mount_fits, piece_class};
+pub use record::{ADDED_ROLES, ArmJoint, ArmPose, Basis, EditRecord, Hand, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Strand, Tint, TurnWay, mount_fits, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
 pub const EDITABLE_ROLES: [&str; 8] =
@@ -96,7 +101,8 @@ pub enum Skip {
     WouldEmpty,
     /// What another layer is drawn only inside of (`drawing`'s `inside`, playback version 10 on) would all go with it.
     HoldsOthers,
-    /// Its new stacking place would fall outside the coordinates the format allows.
+    /// Its new stacking place would fall outside the coordinates the format allows; or a joint, or it would leave a bone
+    /// no length (`arm`); or what a point (`anchor`) or a turn (`turn`) carries with it.
     OutOfRange,
     /// A new moving part would pass the most `partProfile` holds (`MAX_PARTS`).
     TooManyParts,
@@ -124,7 +130,7 @@ pub enum Skip {
     HoldsPieces,
     /// The playback is of a version before the one that has what the step writes (`region`: `PIECES_VERSION`).
     OldVersion,
-    /// The gesture is drawn flat, without a model of the arm to hold elsewhere (`hold`).
+    /// The gesture is drawn flat, without a model of the arm to hold elsewhere (`hold`) or to put a joint of (`arm`).
     NoModel,
 }
 
@@ -237,6 +243,7 @@ pub fn apply_with_images(
             }
             Step::Order { target, above, below } => order(playback, target, above.as_deref(), below.as_deref()),
             Step::Motion { target, motion } => set_motion(playback, target, motion.as_ref()),
+            Step::Chain { target, chains } => chain::chain(playback, target, chains.as_deref()),
             Step::Add { target, label, image, x, y, mount, above, below, motion } => {
                 let reference = added::Reference { name: above.as_deref().or(below.as_deref()).unwrap_or(""), above: above.is_some() };
                 added::add(playback, &mut work, added::Addition { target, label, image, at: [*x, *y], mount, reference, motion: motion.as_ref() })?
@@ -248,6 +255,10 @@ pub fn apply_with_images(
             Step::Replace { target, of, image } => picture::replace(playback, &mut work, target, of, image)?,
             Step::Rename { target, label } => rename(playback, target, label),
             Step::Hold { target, side, out, up, forward, swivel } => hold::hold(playback, target, *side, [*out, *up, *forward, *swivel]),
+            Step::Arm { target, side, pose, joint, x, y } => arm::arm(playback, target, *side, *pose, *joint, [*x, *y]),
+            Step::Strands { target, strands } => strands::strands(playback, target, strands),
+            Step::Anchor { target, x, y } => anchor::anchor(playback, target, *x, *y),
+            Step::Turn { target, way, x, y, wide, high } => turn::turn(playback, target, *way, [*x, *y], [*wide, *high]),
             Step::Joint { target, x, y } => added::joint(playback, target, *x, *y),
         };
         outcomes.push(outcome);

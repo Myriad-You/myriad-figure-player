@@ -463,7 +463,7 @@ export function deformLayers(
       : true
     // A rigid layer's carry, hidden or not: what follows it (a modelled arm's cut at the picture's edge, the gesture's
     // drawing laid under the arm) reads where it is drawn this frame, as the Rust port places every layer. (A hidden
-    // layer's own vertices stay as last drawn, unless a modelled arm follows them: `worked`.)
+    // layer's own vertices stay as last drawn, unless a modelled arm follows them or others are cut to it: `worked`.)
     if (!layer.attachment && layer.shaderGlobalTransform) {
       writeRigidLayerTransform(layer, context)
     }
@@ -524,12 +524,13 @@ export function deformLayers(
 }
 
 /**
- * Whether a layer's vertices are worked out this frame: shown, or followed by a modelled arm. A bust's drawn arm is
- * hidden while a gesture's arm is up, and the picture's foot and cut sides the modelled arm is cut at are partly its
- * vertices: left as last drawn, the cut would stay where the figure was then, not where she is now.
+ * Whether a layer's vertices are worked out this frame: shown, or others cut to its drawing whatever its own opacity
+ * (clipMasks.ts), or followed by a modelled arm. A bust's drawn arm is hidden while a gesture's arm is up, and the
+ * picture's foot and cut sides the modelled arm is cut at are partly its vertices: left as last drawn, the cut would
+ * stay where the figure was then, not where she is now.
  */
-function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'followedByArms'>): boolean {
-  return shouldDeformLayer(layer.source, layer.frameOpacity) || (layer.followedByArms ?? 0) > 0
+function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'followedByArms' | 'cutsOthers'>): boolean {
+  return shouldDeformLayer(layer.source, layer.frameOpacity) || Boolean(layer.cutsOthers) || (layer.followedByArms ?? 0) > 0
 }
 
 /**

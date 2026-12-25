@@ -757,6 +757,7 @@ Below, `w` and `h` are the owning layer's `w` and `h`, and `n` is the length of 
 | `cuff` | number | yes | along | Where the drawn sleeve ends on the raised forearm. Bare skin lies past it. |
 | `bare` | number | no | bone | Half the drawn bare forearm's width past the cuff. Absent when none shows. |
 | `bareShift` | number | yes | coordinate | How far the bare forearm's middle lies off the elbow–wrist line, across it on screen |
+| `foreShift` | number[] | no | exactly `n / 2` coordinates, the first 0; `radius` then has 4 values or more, an even count | How far the forearm's sleeve lies off the elbow–wrist line at each of `radius`'s places from the elbow to the cuff, across it on screen as `bareShift` is: the positive side is along (−dy, dx) of the elbow-to-wrist direction. It is worn so only raised, not hanging, and less as the forearm turns toward the viewer: on screen it is the number times how long the forearm is seen (elbow to wrist by x and y) over how long it is (by x, y and z). So of a sleeve measured off the drawing, the number is what was measured over that share of `raised`'s. Between two gestures it turns from one's to the other's, as `radius` does. Absent, the sleeve lies on that line. Something worn on the forearm (§5.3.7) goes by the line, not by this. A reader that does not know the field draws the sleeve on the line. |
 | `restEnd` | number | yes | share | When raised, how far down the upper arm (shoulder 0, elbow 0.5) the portrait's own sleeve is worn |
 | `restBand` | [number, number] | no | 2 shares | A band of the portrait's sleeve (shoulder 0, elbow 0.5) that every gesture draws at the wrist instead. It is worn only while the arm hangs. |
 | `restReach` | array | yes | exactly `n` entries, each `null` or [length, length] | Hanging, how far the drawn arm reaches either side of the bone at the radius's places. The positive side is along (−dy, dx) of the bone direction. `null` where off the arm. |
@@ -788,7 +789,7 @@ Sub-kinds used above:
 
 Cross-field invariants:
 
-- `drawnRadius` (when present) and `restReach` have the same length as `radius`.
+- `drawnRadius` (when present) and `restReach` have the same length as `radius`, and `foreShift` (when present) half of it.
 - The `ground` rings of all layers together are limited in area (§5.12).
 
 #### 5.3.7 `mount`: what a piece is worn on
@@ -1129,7 +1130,12 @@ Y = y0 + (y1 − y0) · j / (grid − 1)
 
 and its offset is `back[(j · grid + i) · 2]` (dx) and `back[(j · grid + i) · 2 + 1]` (dy). Points are stored row by
 row from the top, each row left to right. The point at rest is (X + dx, Y + dy). Between points the offset is
-bilinear, and outside the box it is held at the edge. The player inverts the lattice to find, for each rest vertex,
+bilinear, and outside the box it is held at the edge. The `face` key's lattices, wherever they are used, are first
+averaged over their neighbours, across and then down, by a Gaussian whose standard deviation is 0.08 of the box, cut
+at three deviations: the fit along the jaw leaves small bumps that would show in the line of the chin. The average takes over
+down the box, from none at half its height to all of it at 0.8 (`3t² − 2t³` between). Past an edge
+the offsets are taken as twice the edge's less the one as far inside, so a key that only moves or stretches the face
+is used as it is. The player inverts the lattice to find, for each rest vertex,
 where it lies in the turned drawing.
 
 A turn between rest and the full turn mixes the two linearly by the turn's share (−1…1). Partly
@@ -1904,8 +1910,11 @@ versions.
 
 **Layer pose**: `transform` (f32, 9 values, a 3×3 matrix in column order), `opacity` (number), `multiply` (f32 of 3, or
 `null`), `behindFace` (number), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move;
-a modelled gesture arm's layer may have `null`, as every pose written up to 0.5.1 does, and is then drawn as it rests. A
-player of 0.5.1 or before refuses a bust's pose that has them).
+a gesture arm's layer on a side with a modelled arm may have `null`, as a pose written up to 0.5.1 does, and is then
+drawn as it rests. A player of 0.5.1 or before refuses a pose that has them there: a bust's, and a standing figure's with
+a gesture drawn flat on the same side). A layer has as many vertices as the player that wrote it meshes it with, and a
+pose of another number is refused. After 0.5.1 a standing figure's back hair keyed for the turn and the nod is meshed
+finer, and what is worn finer where its package gives it `chains`: poses of either are not read across the two.
 
 **Arm pose**: `side` (`"L"` or `"R"`), `now` and `leaving` (drawn arm or `null`), `cloths` (array, each `null` or
 `{nodes: f32, under: u16, front: u16}`).
@@ -1916,13 +1925,17 @@ player of 0.5.1 or before refuses a bust's pose that has them).
 (`{pos: f32, near, exact: number, toDrawn: number[6] or null}` or `null`), `rest` (`{corners: number[8], alpha}` or
 `null`), `also` (`null` or exactly 2 `{gesture, weight}`), and optionally `switching` (number: how far the arm still has
 to go from one gesture to the next, or on from an aim let go, 1 to 0; otherwise 0, also while it is raised from hanging
-or let down from a gesture it had come to, and while `aimArm` holds it).
+or let down from a gesture it had come to, and while `aimArm` holds it)
+and `foreShift` (number[], half as many as `radius`: how far off its bone the sleeve is worn, §5.3.6).
 
 **Optional fields.** `browOverHair` and `switching` are in every pose written since 0.5.0 and in none before it; both
 are version 2. Without `browOverHair` a pose is drawn with the brows showing as the live figure's do at that moment;
 without `switching` an arm is drawn as one that is there. When present each must be a finite number, or the pose is
 refused. A reader from before 0.5.0 ignores both. `switched` is in a pose of a package with switches alone, which no
 earlier reader draws; without it no layer is moved. When present it must have one finite number for each switch.
+`foreShift` is in a drawn arm of a package whose gestures have it alone; without it the sleeve is drawn on its bone.
+When present it must have one finite number for each of the sleeve's places from the elbow on. A reader from before it
+ignores it.
 
 The layers, `order`, collar and arms are those of the player's prepared figure. That is not the package's `layers`
 array one for one, because the player may split, drop or cut out layers. Their counts and lengths must match the

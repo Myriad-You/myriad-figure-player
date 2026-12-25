@@ -569,10 +569,23 @@ pub(crate) fn lift_forearm(d: &Shape, pose: &Pose) -> Pose {
 }
 
 /// `forearmOver`: what a picture of the arm posed so has lying over its upper sleeve: a band `r`
-/// either side of `from`–`to`.
-pub(crate) fn forearm_over(radius: &[f64], pose: &Pose) -> ([f64; 2], [f64; 2], f64) {
+/// either side of `from`–`to`. A sleeve off its bone (`foreShift`) has the band out to its two sides.
+pub(crate) fn forearm_over(radius: &[f64], fore_shift: Option<&[f64]>, pose: &Pose) -> ([f64; 2], [f64; 2], f64) {
     let r = 1.05 * radius[radius.len() >> 1..].iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let way = sub(pose.w, pose.e);
     let start = (r / len(way).max(1e-6)).min(1.0);
-    ([pose.e[0] + way[0] * start, pose.e[1] + way[1] * start], [pose.hand[9][0], pose.hand[9][1]], r)
+    let from = [pose.e[0] + way[0] * start, pose.e[1] + way[1] * start];
+    let to = [pose.hand[9][0], pose.hand[9][1]];
+    let seen = way[0].hypot(way[1]);
+    let Some(shift) = fore_shift.filter(|_| seen >= 1e-6) else { return (from, to, r) };
+    let turned = seen / len(way).max(1e-6);
+    let widths = &radius[radius.len() - shift.len()..];
+    let mut near = 1.05 * radius[radius.len() - 1];
+    let mut far = near;
+    for (width, s) in widths.iter().zip(shift) {
+        near = near.max(1.05 * width - s * turned);
+        far = far.max(1.05 * width + s * turned);
+    }
+    let by = (far - near) / 2.0 / seen;
+    ([from[0] - way[1] * by, from[1] + way[0] * by], [to[0] - way[1] * by, to[1] + way[0] * by], (near + far) / 2.0)
 }

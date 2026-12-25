@@ -2,7 +2,7 @@ import type { Anime25DArmModel } from '../package/types'
 import type { Arm3DShape } from './arm3dMotion'
 
 /** What an arm looks like whatever it does: its sleeve's widths, its fingers', its palm, its colours. */
-export type Arm3DLook = Pick<Anime25DArmModel, 'radius' | 'drawnRadius' | 'shortSleeve' | 'cuff' | 'restCuff' | 'cuffFrom' | 'bare' | 'bareShift' | 'restEnd' | 'restBand' | 'restReach' | 'fingers' | 'fingerProfile' | 'keyProfile' | 'palmOutline' | 'hiddenFingers' | 'skin' | 'shade' | 'line'>
+export type Arm3DLook = Pick<Anime25DArmModel, 'radius' | 'drawnRadius' | 'shortSleeve' | 'cuff' | 'restCuff' | 'cuffFrom' | 'bare' | 'bareShift' | 'foreShift' | 'restEnd' | 'restBand' | 'restReach' | 'fingers' | 'fingerProfile' | 'keyProfile' | 'palmOutline' | 'hiddenFingers' | 'skin' | 'shade' | 'line'>
 
 /**
  * A bust's sleeve, lifted, is the gestures' own drawing of it about the elbow (along the arm: shoulder 0, elbow
@@ -77,6 +77,7 @@ export function arm3DOneLook(gestures: ReadonlyArray<{ gesture: string; model: A
       ...(first.restCuff === undefined || first.cuffFrom === undefined ? {} : { restCuff: first.restCuff, cuffFrom: first.cuffFrom }),
       ...(first.bare === undefined ? {} : { bare: first.bare }),
       bareShift: first.bareShift,
+      ...(first.foreShift ? { foreShift: first.foreShift } : {}),
       restEnd: first.restEnd,
       ...(first.restBand ? { restBand: first.restBand } : {}),
       restReach: first.restReach,
@@ -94,12 +95,12 @@ export function arm3DOneLook(gestures: ReadonlyArray<{ gesture: string; model: A
 
 /** A gesture's arm (its own bones and poses) in the look all its side's gestures share. */
 export function arm3DInLook(shape: Arm3DShape, look: Arm3DLook): Arm3DShape {
-  const { bare: _bare, restBand: _band, drawnRadius: _drawn, shortSleeve: _short, restCuff: _end, cuffFrom: _from, ...own } = shape
+  const { bare: _bare, restBand: _band, drawnRadius: _drawn, shortSleeve: _short, restCuff: _end, cuffFrom: _from, foreShift: _aside, ...own } = shape
   return { ...own, ...look }
 }
 
 /** What of a bust's sleeve turns from one gesture's into another's on the way between them: its widths, where the portrait's ends, how dark it is lined. */
-export type Arm3DWear = Pick<Arm3DShape, 'radius' | 'restEnd'> & { ink: number }
+export type Arm3DWear = Pick<Arm3DShape, 'radius' | 'foreShift' | 'restEnd'> & { ink: number }
 
 /**
  * How much a bust's sleeve is each of its gestures' (shares, summing to 1), a step on toward being all `to`'s: the
@@ -121,6 +122,9 @@ export function arm3DMixedWear(wears: readonly Arm3DWear[], shares: readonly num
   const main = wears[of]
   const fits = (w: Arm3DWear | undefined): w is Arm3DWear => w !== undefined && w.radius.length === main.radius.length
   let sum = 0
+  // (None of them off its bone, none given: the sleeve stands as it always did.)
+  const off = wears.some((w) => fits(w) && w.foreShift)
+  const aside = off ? main.radius.slice(main.radius.length / 2).map(() => 0) : []
   const mixed: Arm3DWear = { radius: main.radius.map(() => 0), restEnd: 0, ink: 0 }
   wears.forEach((w, i) => {
     const share = fits(w) ? Math.max(0, shares[i] ?? 0) : 0
@@ -128,13 +132,15 @@ export function arm3DMixedWear(wears: readonly Arm3DWear[], shares: readonly num
     sum += share
     w.radius.forEach((r, k) => { mixed.radius[k] += r * share })
     mixed.restEnd += w.restEnd * share
+    w.foreShift?.forEach((s, k) => { aside[k] += s * share })
     mixed.ink += w.ink * share
   })
-  const own: Arm3DWear = sum > 0 ? { radius: mixed.radius.map((r) => r / sum), restEnd: mixed.restEnd / sum, ink: mixed.ink / sum } : main
+  const own: Arm3DWear = sum > 0 ? { radius: mixed.radius.map((r) => r / sum), restEnd: mixed.restEnd / sum, ink: mixed.ink / sum, ...(off ? { foreShift: aside.map((s) => s / sum) } : {}) } : main
   const h = fits(wears[lead]) ? Math.max(0, Math.min(1, hung)) : 0
   if (h <= 0) return own
   const to = wears[lead]
-  return { radius: own.radius.map((r, k) => r + (to.radius[k] - r) * h), restEnd: own.restEnd + (to.restEnd - own.restEnd) * h, ink: own.ink + (to.ink - own.ink) * h }
+  const led = off ? { foreShift: (own.foreShift ?? aside.map(() => 0)).map((s, k) => s + ((to.foreShift?.[k] ?? 0) - s) * h) } : {}
+  return { ...led, radius: own.radius.map((r, k) => r + (to.radius[k] - r) * h), restEnd: own.restEnd + (to.restEnd - own.restEnd) * h, ink: own.ink + (to.ink - own.ink) * h }
 }
 
 /**

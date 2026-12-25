@@ -35,6 +35,7 @@ pub(crate) struct Look {
     pub(crate) rest_cuff: Option<(f64, f64)>,
     pub(crate) bare: Option<f64>,
     pub(crate) bare_shift: f64,
+    pub(crate) fore_shift: Option<Vec<f64>>,
     pub(crate) rest_end: f64,
     pub(crate) rest_band: Option<[f64; 2]>,
     pub(crate) rest_reach: Vec<Option<[f64; 2]>>,
@@ -97,6 +98,7 @@ pub(crate) fn one_look(gestures: &[(&str, &ArmModel)]) -> Option<(usize, Look, b
         rest_cuff: first.rest_cuff.zip(first.cuff_from),
         bare: first.bare,
         bare_shift: first.bare_shift,
+        fore_shift: first.fore_shift.clone(),
         rest_end: first.rest_end,
         rest_band: first.rest_band,
         rest_reach: first.rest_reach.clone(),
@@ -132,6 +134,7 @@ pub(crate) fn in_look(shape: &Shape, look: &Look) -> Shape {
         cuff_from: look.rest_cuff.map(|(_, f)| f),
         bare: look.bare,
         bare_shift: look.bare_shift,
+        fore_shift: look.fore_shift.clone(),
         rest_end: look.rest_end,
         rest_band: look.rest_band,
         rest_reach: look.rest_reach.clone(),
@@ -151,6 +154,7 @@ pub(crate) fn in_look(shape: &Shape, look: &Look) -> Shape {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Wear {
     pub(crate) radius: Vec<f64>,
+    pub(crate) fore_shift: Option<Vec<f64>>,
     pub(crate) rest_end: f64,
     pub(crate) ink: f64,
 }
@@ -174,7 +178,10 @@ pub(crate) fn mixed_wear(wears: &[Wear], shares: &[f64], of: usize, lead: usize,
     let main = &wears[of];
     let fits = |w: Option<&Wear>| w.is_some_and(|w| w.radius.len() == main.radius.len());
     let mut sum = 0.0;
-    let mut mixed = Wear { radius: vec![0.0; main.radius.len()], rest_end: 0.0, ink: 0.0 };
+    // (None of them off its bone, none given: the sleeve stands as it always did.)
+    let off = wears.iter().any(|w| fits(Some(w)) && w.fore_shift.is_some());
+    let mut aside = vec![0.0; main.radius.len() / 2];
+    let mut mixed = Wear { radius: vec![0.0; main.radius.len()], fore_shift: None, rest_end: 0.0, ink: 0.0 };
     for (i, w) in wears.iter().enumerate() {
         // (A share that is NaN stays NaN, and leaves the sum NaN: the shown one's own, as on the web.)
         let share = if fits(Some(w)) { js_max(0.0, shares.get(i).copied().unwrap_or(0.0)) } else { 0.0 };
@@ -186,9 +193,12 @@ pub(crate) fn mixed_wear(wears: &[Wear], shares: &[f64], of: usize, lead: usize,
             mixed.radius[k] += r * share;
         }
         mixed.rest_end += w.rest_end * share;
+        for (k, s) in w.fore_shift.iter().flatten().enumerate() {
+            aside[k] += s * share;
+        }
         mixed.ink += w.ink * share;
     }
-    let own = if sum > 0.0 { Wear { radius: mixed.radius.iter().map(|r| r / sum).collect(), rest_end: mixed.rest_end / sum, ink: mixed.ink / sum } } else { main.clone() };
+    let own = if sum > 0.0 { Wear { radius: mixed.radius.iter().map(|r| r / sum).collect(), fore_shift: off.then(|| aside.iter().map(|s| s / sum).collect()), rest_end: mixed.rest_end / sum, ink: mixed.ink / sum } } else { main.clone() };
     let h = if fits(wears.get(lead)) { hung.clamp(0.0, 1.0) } else { 0.0 };
     if h <= 0.0 {
         return own;
@@ -196,6 +206,10 @@ pub(crate) fn mixed_wear(wears: &[Wear], shares: &[f64], of: usize, lead: usize,
     let to = &wears[lead];
     Wear {
         radius: own.radius.iter().zip(&to.radius).map(|(r, t)| r + (t - r) * h).collect(),
+        fore_shift: off.then(|| {
+            let at = |shift: &Option<Vec<f64>>, k: usize| shift.as_ref().map_or(0.0, |s| s[k]);
+            (0..aside.len()).map(|k| at(&own.fore_shift, k) + (at(&to.fore_shift, k) - at(&own.fore_shift, k)) * h).collect()
+        }),
         rest_end: own.rest_end + (to.rest_end - own.rest_end) * h,
         ink: own.ink + (to.ink - own.ink) * h,
     }

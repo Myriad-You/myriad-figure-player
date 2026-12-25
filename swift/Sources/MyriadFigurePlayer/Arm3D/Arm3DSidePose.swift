@@ -27,7 +27,7 @@ extension Arm3D.Side {
         let also: PoseValue = .of(frame.also) { others in
             .list(others.map { (other) -> PoseValue in .record(["gesture": .text(other.bound.gesture), "weight": .number(other.much)]) })
         }
-        return .record([
+        let taken = PoseValue.record([
             "gesture": .text(bound.gesture),
             "twist": .numberOrNull(draw.twist),
             "cuff": .number(shape.cuff),
@@ -47,6 +47,10 @@ extension Arm3D.Side {
             "also": also,
             "switching": .number(frame.switching),
         ])
+        // (Only of a sleeve off its bone: any other's pose reads as it did.)
+        guard let shift = shape.foreShift, case .record(var fields) = taken else { return taken }
+        fields[RigRawJSON.Key("foreShift")] = .numbers(shift)
+        return .record(fields)
     }
 
     /// `armFits` and `poseFrame`'s arms: the side `code` as a pose says (`own`), its gestures' layers at rest in `rest` and
@@ -108,7 +112,11 @@ extension Arm3D.Side {
             guard worn.count == 2 else { return nil }
             frame.also = worn
         }
+        // (Not said by a pose of a sleeve on its bone.)
+        let shift = it["foreShift"]?.numbers(radius.count / 2)
+        if it["foreShift"] != nil && shift == nil { return nil }
         var parts = g.bound.parts
+        parts.shape.foreShift = shift
         parts.shape.cuff = cuff; parts.shape.radius = radius; parts.shape.restEnd = restEnd; parts.ink = ink.finite
         // (Its elbow's turn of its own: drawing the pose leaves hers where it was.)
         parts.elbowTwist = Arm3D.ElbowTwist(turned.finite)

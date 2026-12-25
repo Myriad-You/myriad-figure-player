@@ -146,6 +146,21 @@ extension Arm3D {
         return (r[i] + (r[i + 1] - r[i]) * (x - Double(i))) * gathered
     }
 
+    /// `sleeveAside`: how far the forearm's sleeve stands off its bone at `v` (elbow 0.5, cuff 1), across it on screen;
+    /// hanging not at all, nor, as the forearm comes to point at the viewer, with no way across it to go by.
+    static func sleeveAside(_ d: Shape, _ e: V3, _ w: V3, _ v: Double, _ rest: Double) -> V3 {
+        guard let s = d.foreShift, v > 0.5 else { return .zero }
+        let fore = sub(w, e)
+        let seen = hypot(fore.x, fore.y)
+        if seen < 1e-6 { return .zero }
+        // (`radius`'s own places, the elbow half way between the last of the upper arm's and the first of the forearm's.)
+        let x = fmax(clamp(v, 0, 1) * Double(d.radius.count - 1) - Double(d.radius.count - s.count), 0)
+        let i = Swift.min(s.count - 2, Int(x.rounded(.down)))
+        let drawn = s[i] + (s[i + 1] - s[i]) * (x - Double(i))
+        let by = drawn * (1 - rest) * (seen / fmax(len(fore), 1e-6))
+        return V3(-fore.y / seen * by, fore.x / seen * by, 0)
+    }
+
     /// `sleeveEnd`: where the sleeve ends along the forearm (elbow 0, wrist 1).
     static func sleeveEnd(_ d: Shape, _ rest: Double) -> Double {
         guard let restCuff = d.restCuff else { return d.restFore == nil ? d.cuff : 1 }
@@ -328,6 +343,7 @@ extension Arm3D {
         let back = rest + (rest4 - rest) * folded
         func worn(_ v: Double) -> Double { bareRow.map { $0 + (v - $0) * back } ?? v }
         let bones: [(V3, V3, Double)] = [(p.s, p.e, 0), (p.e, lerp(p.e, p.w, sleeveEnd(d, rest)), 0.5)]
+        var ends = V3.zero
         for (a, b, v0) in bones {
             var pts: [V3] = [], radii: [Double] = [], vs: [Double] = []
             // A forearm bare from the elbow is the wrist's to draw from there.
@@ -336,7 +352,7 @@ extension Arm3D {
                 let s = Double(i) / Double(half)
                 let row = v0 > 0 ? forearmRow(d, s, sleeved) : s
                 let v = v0 + row * 0.5
-                pts.append(lerp(a, b, s))
+                pts.append(d.foreShift != nil && v0 > 0 ? add(lerp(a, b, s), sleeveAside(d, p.e, p.w, v, rest)) : lerp(a, b, s))
                 var flare = 0.0
                 if let drawn = d.drawnRadius, d.shortSleeve != nil, v0 == 0, !d.worn {
                     let wider = fmax(radiusOf(drawn, d, v) - sleeveRadius(d, v), 0)
@@ -352,6 +368,7 @@ extension Arm3D {
                 vs.append(v0 > 0 && underRow ? worn(v) : v)
             }
             let from = m.count
+            ends = sub(pts[half], pts[half - 1])
             tube(&m, pts, radii, vs, armAround, false, nil)
             // Kept inside, out to the hanging drawing only once all but down.
             let reach = tuck ? rest4 : rest
@@ -382,7 +399,7 @@ extension Arm3D {
             }
         }
         // A forearm drawn bare from the elbow has no cuff on it to show the end of.
-        if !bareFromElbow(d) { cuffFace(d, &m, p, rest, sleeveRadius(d, 1), 1.6 * px) }
+        if !bareFromElbow(d) { cuffFace(d, &m, p, rest, sleeveRadius(d, 1), 1.6 * px, ends) }
         let du = norm(sub(p.e, p.s))
         let df = norm(sub(p.w, p.e))
         let axis = len(add(du, df)) > 1e-3 ? norm(add(du, df)) : du
@@ -552,15 +569,18 @@ extension Arm3D {
     static func wristBare(_ d: Shape, _ p: Pose, rest: Double) -> Bool { wristFit(d, p, rest).bare }
 
     /// `cuffFace`: the cuff's end, from its rim in to just round the wrist; its v past the sleeve's 1.
-    fileprivate static func cuffFace(_ d: Shape, _ m: inout Mesh, _ p: Pose, _ rest: Double, _ rim: Double, _ outline: Double) {
+    fileprivate static func cuffFace(_ d: Shape, _ m: inout Mesh, _ p: Pose, _ rest: Double, _ rim: Double, _ outline: Double, _ ends: V3) {
         let f = wristFit(d, p, rest), h = f.h
-        let dir = norm(sub(f.cuffAt, p.e))
+        // (A sleeve off its bone ends the way it last went, `ends`, as the tube's last ring is turned.)
+        let dir = norm(d.foreShift != nil ? ends : sub(f.cuffAt, p.e))
+        // The end goes with the sleeve, the hole in it stays round the wrist.
+        let cuffAt = d.foreShift != nil ? add(f.cuffAt, sleeveAside(d, p.e, p.w, 1, rest)) : f.cuffAt
         let r = f.bare ? f.arm : fmin(f.size * wristWidth * 1.15, f.cuff)
         let thin = f.bare ? f.arm * 0.85 : r
         let dh = norm(sub(h[9], h[0]))
         let across = norm(cross(norm(cross(sub(h[5], h[0]), sub(h[17], h[0]))), dh))
         var c = f.bare ? add(f.cuffAt, f.off) : add(h[0], mul(f.fore, dot(sub(f.cuffAt, h[0]), f.fore)))
-        c = sub(c, mul(dir, dot(sub(c, f.cuffAt), dir)))
+        c = sub(c, mul(dir, dot(sub(c, cuffAt), dir)))
         let holeA = fmin(rim * 0.97, r * 0.9)
         let holeB = fmin(rim * 0.97, thin * 0.9)
         let frontAt = sub(across, mul(dir, dot(across, dir)))
@@ -589,7 +609,7 @@ extension Arm3D {
         let back: V3? = lined ? mul(dir, -0.45 * rim) : nil
         let base = m.count
         for (t, ra, rb, v) in rings {
-            let at = back.map { add(lerp(f.cuffAt, c, t), mul($0, t)) } ?? lerp(f.cuffAt, c, t)
+            let at = back.map { add(lerp(cuffAt, c, t), mul($0, t)) } ?? lerp(cuffAt, c, t)
             for j in 0...armAround {
                 let th = turnOf(j, armAround)
                 let co = cos(th), si = sin(th)
@@ -620,16 +640,20 @@ extension Arm3D {
         let across = norm(cross(n, dh))
         let palm = size * 0.075
         let aside = d.restFore == nil ? V3.zero : sub(sub(h[0], p.e), mul(fore, dot(sub(h[0], p.e), fore)))
+        // What of it is inside a sleeve standing off its bone goes with the sleeve, else it would come out through its side.
+        let held = sleeveAside(d, p.e, p.w, 1, rest)
         let skinTo = d.restFore != nil && d.restCuff == nil
         let fromElbow = bareFromElbow(d)
         let pts: [V3]
         if f.bare {
-            let start = fromElbow ? p.e : sub(cuffAt, mul(fore, size * 0.5))
-            pts = [add(start, off), add(cuffAt, off), add(lerp(cuffAt, h[0], 0.5), mul(off, 0.6)), h[0], add(h[0], mul(dh, size * 0.12)),
+            let start = fromElbow ? add(p.e, off) : add(sub(cuffAt, mul(fore, size * 0.5)), d.foreShift != nil ? held : off)
+            pts = [start, add(cuffAt, off), add(lerp(cuffAt, h[0], 0.5), mul(off, 0.6)), h[0], add(h[0], mul(dh, size * 0.12)),
                    add(h[0], mul(dh, size * 0.2))]
         } else {
             let in0 = size * (skinTo ? 0.15 : 0.9), in1 = size * (skinTo ? 0.06 : 0.3)
-            pts = [sub(sub(h[0], mul(fore, in0)), aside), sub(sub(h[0], mul(fore, in1)), mul(aside, 0.7)), h[0], add(h[0], mul(dh, size * 0.12)),
+            let inner = add(sub(sub(h[0], mul(fore, in0)), aside), held)
+            let outer = add(sub(sub(h[0], mul(fore, in1)), mul(aside, 0.7)), mul(held, 0.7))
+            pts = [inner, outer, h[0], add(h[0], mul(dh, size * 0.12)),
                    add(h[0], mul(dh, size * 0.2))]
         }
         let k = 0.5 + 0.5 * smoothstep(0.25, 0.7, len(sub(h[0], cuffAt)) / 2 / size)

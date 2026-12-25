@@ -89,6 +89,8 @@ const OWN: Put[] = [
 ]
 /** A drawn hanging hand. */
 const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
+/** The sleeve off its bone, at each of a bake figure's `radius` from the elbow to the cuff. */
+const OFF_BONE = Array.from({ length: 12 }, (_, i) => i * (11 - i) - 2 * i)
 
 const CASES: Case[] = [
   {
@@ -184,6 +186,17 @@ const CASES: Case[] = [
       { driver: { bodyLean: 0.5 }, frames: 12 },
       { driver: { handWaveL: 1, bodyLean: -0.3 }, frames: 24 },
       { driver: { handWaveL: 0, handChestL: 1 }, frames: 12 },
+    ],
+  },
+  {
+    // Her sleeves drawn off the bone their forearms go by, to one side and back.
+    name: 'sleeves worn off their bones',
+    figure: BAKE,
+    changes: models('foreShift', OFF_BONE),
+    stretches: [
+      { driver: { handWaveL: 1, bodyLean: 0.3 }, frames: 24 },
+      { driver: { handWaveL: 0, handChestL: 1, handWaveR: 1 }, frames: 14 },
+      { driver: { handChestL: 0 }, frames: 14 },
     ],
   },
   {

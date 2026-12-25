@@ -452,11 +452,25 @@ extension Arm3D {
     }
 
     /// `forearmOver`: what a picture of the arm posed so has lying over its upper sleeve: a band `r` either side of
-    /// `from`–`to`.
-    static func forearmOver(_ radius: [Double], _ pose: Pose) -> (from: P2, to: P2, r: Double) {
+    /// `from`–`to`. A sleeve off its bone (`foreShift`) has the band out to its two sides.
+    static func forearmOver(_ radius: [Double], _ foreShift: [Double]?, _ pose: Pose) -> (from: P2, to: P2, r: Double) {
         let r = 1.05 * radius[(radius.count >> 1)...].reduce(-Double.infinity) { Swift.max($0, $1) }
         let way = sub(pose.w, pose.e)
         let start = Swift.min(r / Swift.max(len(way), 1e-6), 1)
-        return (P2(pose.e.x + way.x * start, pose.e.y + way.y * start), P2(pose.hand[9].x, pose.hand[9].y), r)
+        let from = P2(pose.e.x + way.x * start, pose.e.y + way.y * start), to = P2(pose.hand[9].x, pose.hand[9].y)
+        let seen = hypot(way.x, way.y)
+        guard let shift = foreShift, seen >= 1e-6 else { return (from, to, r) }
+        let turned = seen / fmax(len(way), 1e-6)
+        let first = radius.count - shift.count
+        var near = 1.05 * radius[radius.count - 1]
+        var far = near
+        for (k, s) in shift.enumerated() {
+            let wide: Double = 1.05 * radius[first + k]
+            near = fmax(near, wide - s * turned)
+            far = fmax(far, wide + s * turned)
+        }
+        let by = (far - near) / 2 / seen
+        let x = -way.y * by, y = way.x * by
+        return (P2(from.x + x, from.y + y), P2(to.x + x, to.y + y), (near + far) / 2)
     }
 }

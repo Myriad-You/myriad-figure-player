@@ -49,18 +49,76 @@ pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<
     }
     let key = measured(keyforms, layer, &family);
     if !["mouth", "nose", "brow:L", "brow:R"].contains(&family.as_str()) {
-        return key.cloned();
+        let face = keyforms.get("face");
+        return key.map(|key| if family == "face" && face.is_some_and(|face| std::ptr::eq(face, key)) { evened_face(key) } else { key.clone() });
     }
-    let Some(key) = key else { return keyforms.get("face").cloned() };
     let face = keyforms.get("face");
-    match (key.up.is_some() && key.down.is_some(), face.and_then(|f| f.up.clone().zip(f.down.clone()))) {
-        (false, Some((mut up, mut down))) => {
-            up.multiply = None;
-            down.multiply = None;
-            Some(TurnKey { up: Some(up), down: Some(down), ..key.clone() })
+    let Some(key) = key else { return face.map(evened_face) };
+    match face.and_then(|f| f.up.as_ref().zip(f.down.as_ref())) {
+        Some((up, down)) if key.up.is_none() || key.down.is_none() => {
+            let plain = |lattice: &Lattice| Some(Lattice { multiply: None, ..evened(lattice) });
+            Some(TurnKey { up: plain(up), down: plain(down), ..key.clone() })
         }
         _ => Some(key.clone()),
     }
+}
+
+/// How far the face's key is evened, as a share of its box: the standard deviation of the average it is taken by.
+const FACE_EVENING: f64 = 0.08;
+/// Where down its box the face's key begins to be evened, and from where it is wholly so: her jaw, not her temples.
+const EVENED_FROM: f64 = 0.5;
+const EVENED_BY: f64 = 0.8;
+
+/// `evenedFace`: the face's key, evened. It is fitted along the drawn line of her jaw, and the fit
+/// leaves small bumps there from one lattice point to the next, which draw her chin flat or with a
+/// corner either side. The skin has no feature of its own to keep in place, so its key can be averaged
+/// over its neighbours; above the jaw it is left as fitted, where it meets her ears. A mouth, nose or
+/// brow that takes the face's key takes it evened too, and stays on the skin.
+fn evened_face(face: &TurnKey) -> TurnKey {
+    TurnKey { plus: evened(&face.plus), minus: evened(&face.minus), up: face.up.as_ref().map(evened), down: face.down.as_ref().map(evened) }
+}
+
+/// `evenedLattice`: a lattice with its lower part averaged over its neighbours, across and then down. Past an edge the
+/// offsets go on as they came to it (each the edge's twice less the one as far inside), so a key that
+/// only moves or stretches the part is left as it is.
+pub(crate) fn evened(lattice: &Lattice) -> Lattice {
+    let grid = lattice.grid;
+    let last = grid - 1;
+    let deviation = FACE_EVENING * last as f64;
+    let reach = (3.0 * deviation).ceil() as usize;
+    let weights: Vec<f64> = (0..=2 * reach).map(|n| n as f64 - reach as f64).map(|d| (-0.5 * d * d / (deviation * deviation)).exp()).collect();
+    let total: f64 = weights.iter().sum();
+    let averaged = |values: &[f64], step: usize, across: usize| {
+        let mut out = vec![0.0; values.len()];
+        for line in 0..grid {
+            for c in 0..2 {
+                let at = |n: usize| values[(line * across + n * step) * 2 + c];
+                for n in 0..grid {
+                    let mut sum = 0.0;
+                    for (k, weight) in weights.iter().enumerate() {
+                        // `n + k − reach`, turned about the edge it is past.
+                        let m = n + k;
+                        let value = if m < reach {
+                            2.0 * at(0) - at(reach - m)
+                        } else if m - reach > last {
+                            2.0 * at(last) - at(2 * last - (m - reach))
+                        } else {
+                            at(m - reach)
+                        };
+                        sum += weight * value;
+                    }
+                    out[(line * across + n * step) * 2 + c] = sum / total;
+                }
+            }
+        }
+        out
+    };
+    let even = averaged(&averaged(&lattice.back, 1, grid), grid, 1);
+    let back = lattice.back.iter().zip(&even).enumerate().map(|(n, (v, even))| {
+        let t = (((n / 2 / grid) as f64 / last as f64 - EVENED_FROM) / (EVENED_BY - EVENED_FROM)).clamp(0.0, 1.0);
+        v + (even - v) * t * t * (3.0 - 2.0 * t)
+    });
+    Lattice { back: back.collect(), ..lattice.clone() }
 }
 
 /// `measuredKey`: the key measured on the layer or its family, before what a feature borrows from the face.

@@ -1155,6 +1155,17 @@ test('a bust\'s sleeve is its gestures\' by their shares, the leading one\'s han
   assert.deepEqual(arm3DMixedWear([chin, { radius: [1, 2], restEnd: 0, ink: 0 }], [0.5, 0.5], 0, 1, 1), chin)
 })
 
+test('a bust\'s sleeve off its bone turns onto another gesture\'s as its widths do, one that has none lying on it', () => {
+  const chest = { radius: [20, 20, 10, 10], foreShift: [0, -8], restEnd: 0.6, ink: 0.8 }
+  const wave = { radius: [40, 40, 40, 40], restEnd: 1, ink: 0.6 }
+  assert.deepEqual(arm3DMixedWear([chest, wave], [1, 0], 0, 1, 0).foreShift, [0, -8])
+  assert.deepEqual(arm3DMixedWear([chest, wave], [0.25, 0.75], 1, 1, 0).foreShift, [0, -2])
+  assert.deepEqual(arm3DMixedWear([chest, wave], [1, 0], 0, 1, 0.5).foreShift, [0, -4])
+  assert.deepEqual(arm3DMixedWear([chest, wave], [0, 1], 1, 0, 1).foreShift, [0, -8])
+  // None of them off its bone, nothing is said of it.
+  assert.ok(!('foreShift' in arm3DMixedWear([wave, { ...wave, ink: 0 }], [0.5, 0.5], 0, 1, 0.5)))
+})
+
 test('a bust\'s sleeve turns to another gesture\'s step by step, with no jump when turned again on the way', () => {
   let shares = [1, 0, 0]
   shares = arm3DTurnWear(shares, 1, 0.25)
@@ -1236,6 +1247,29 @@ test('a sleeve is lined as dark as its picture lines its arm, never darker than 
   assert.equal(arm3DInk(picture(20, 220), w, h), ARM3D_INK)
   // Too little to measure: as ever.
   assert.equal(arm3DInk(new Uint8ClampedArray(w * h * 4), w, h), ARM3D_INK)
+})
+
+test('the end of a sleeve off its bone goes on from the sleeve\'s last ring, no crack between', () => {
+  const off = { ...shape, foreShift: shape.radius.slice(shape.radius.length >> 1).map((_, k) => k * 5) }
+  const m = arm3DSleeveMesh(off, new Arm3DMotion(off, false).keyPose(1, off.rest.s), 0, 2)
+  const ring = (v: number) => Array.from({ length: m.pos.length / 3 }, (_, i) => i).filter(i => Math.abs(m.uv[i * 2 + 1] - v) < 1e-4).map(i => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]] as V3)
+  // (1.02: its rim, 1.01 the outline's just outside that.)
+  const [last, first] = [ring(1), ring(1.02)]
+  assert.ok(last.length > 8 && first.length > 8, `${last.length} ${first.length}`)
+  for (const p of first) assert.ok(Math.min(...last.map(q => Math.hypot(...sub3(p, q)))) < 1e-3)
+})
+
+test('a sleeve off its bone lies over the upper one where it is drawn', () => {
+  const hand: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3)
+  hand[9] = [0, 0, 0]
+  // The forearm straight up; its sleeve, all of it 40 wide, 60 off it to the right (+, along (-dy, dx)) further down.
+  const pose = { s: [0, 0, 0] as V3, e: [0, 300, 0] as V3, w: [0, 100, 0] as V3, hand }
+  const over = forearmOver({ radius: [40, 40, 40, 40, 40, 40], foreShift: [0, 60, 60] }, pose)
+  // From 42 left of the bone, where the hand is, to 102 right of it.
+  assert.ok(Math.abs(over.r - 72) < 1e-9 && Math.abs(over.from[0] - 30) < 1e-9 && Math.abs(over.to[0] - 30) < 1e-9, JSON.stringify(over))
+  assert.equal(over.from[1], forearmOver({ radius: [40, 40, 40, 40, 40, 40] }, pose).from[1])
+  // The other way, the other side.
+  assert.ok(Math.abs(forearmOver({ radius: [40, 40, 40, 40, 40, 40], foreShift: [0, -60, -60] }, pose).to[0] + 30) < 1e-9)
 })
 
 test('a forearm folded back up its upper sleeve lies over it from a sleeve past the elbow to the knuckle', () => {

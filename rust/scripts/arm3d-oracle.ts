@@ -9,11 +9,14 @@ import { arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDraw
 import { arm3DOneSleeve } from './arm3d/arm3dSleeveFit'
 import { draped, swung } from './arm3d/arm3dSwing'
 import { arm3DWornOn } from './arm3d/arm3dCarry'
+import { arm3DTouched } from './arm3d/arm3dTouch'
 import { arm3DAway } from './arm3d/arm3dGap'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
-import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, spreadFill } from './arm3d/arm3dPrepare'
+import { runSteps } from './bind/steps'
+import { arm3DCutSides, arm3DForeAside, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, splitArm3DLayer, spreadFill } from './arm3d/arm3dPrepare'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
 import { IDENTITY_DRIVER } from './motion/driver'
+import { installPaintPage } from './arms/armFigure.test-support'
 import { Anime25DGestureCarry } from './arms/gestureCarry'
 
 const out: Record<string, unknown> = {}
@@ -140,6 +143,9 @@ out.inLook = arm3DInLook(arm3DShape({ ...bust, drawnRadius: bust.radius, shortSl
 out.turnWear = [arm3DTurnWear([0.2, 0.5, 0.3], 0, 0.3), arm3DTurnWear([1, 0, 0], 2, 0.5), arm3DTurnWear([0.2, 0.8], 1, 0.9)]
 const wears = [{ radius: [10, 9, 8, 7], restEnd: 0.4, ink: 0.2 }, { radius: [12, 11, 9, 8], restEnd: 0.5, ink: 0.4 }, { radius: [8, 7], restEnd: 0.6, ink: 0.1 }]
 out.mixedWear = [arm3DMixedWear(wears, [0.3, 0.7, 0.4], 0, 1, 0.25), arm3DMixedWear(wears, [0, 0, 1], 0, 1, 0), arm3DMixedWear(wears, [0.6, 0.4, 0], 1, 0, 1)]
+// Their sleeves off their bones (`foreShift`), one of them not.
+const aside = [{ ...wears[0], foreShift: [0, -6] }, wears[1], { radius: [13, 12, 9, 7], foreShift: [0, 4], restEnd: 0.3, ink: 0.3 }]
+out.mixedAside = [arm3DMixedWear(aside, [0.3, 0.5, 0.4], 0, 1, 0.25), arm3DMixedWear(aside, [0, 1, 0], 1, 0, 0.6), arm3DMixedWear(aside, [0, 0, 1], 2, 1, 0), arm3DMixedWear(aside, [0, 0, 0], 1, 2, 0.5)]
 out.wearDrawn = [[[0.5, 0.5, 0], 0, 1, 0.3], [[0.45, 0.55, 0], 1, 0, 0], [[0.1, 0.3, 0.6], 2, 0, 0.5], [[0, 1, 0], 0, -1, 1], [[1, 0, 0], 0, 0, 0.4], [[0.2, 0.2, 0.6], 1, 2, 0]].map(([shares, drawn, lead, hung]) => arm3DWearDrawn(shares as number[], drawn as number, lead as number, hung as number))
 out.oneSleeve = arm3DOneSleeve([bust, third, { ...bust, radius: bust.radius.map((r, i) => r - (i % 3)) }]).map((m) => m.radius)
 const posed = new Arm3DMotion(a, false).keyPose(1, a.rest.s)
@@ -152,6 +158,7 @@ const summary = (m: any) => {
   return { n: m.pos.length / 3, idx: m.idx.length, idxSum: sum(m.idx), pos: sum(m.pos), nrm: sum(m.nrm), uv: sum(m.uv), along: sum(m.along), tip: sum(m.tip), part: sum(m.part), face: sum(m.face), own: sum(m.own),
     gained: m.gained ?? null, twist: m.twist ?? null, tubes: m.tubes ?? null, elbow: m.elbow ?? null, pick: pick(m.pos, 3), pickUv: pick(m.uv, 2) }
 }
+const SHIFT = [0, -4, -13, -20, -22, -24, -25, -26, -28, -29, -30, -14]
 const palm: Array<[number, number]> = [[0, -0.3], [0.4, -0.45], [0.9, -0.35], [1.05, 0], [0.95, 0.4], [0.5, 0.5], [0.05, 0.35], [-0.1, 0]]
 const kinds = {
   bust,
@@ -160,6 +167,10 @@ const kinds = {
   worn: { ...figure, shortSleeve: 0.35, drawnRadius: bust.radius.map((r) => r * 1.6) },
   bare: { ...bust, cuff: 0.1, bare: 18, bareShift: 3 },
   lined: { ...figure, restCuff: 1.08, cuffFrom: 0.85, restBand: [0.2, 0.25] as [number, number] },
+  // Their forearms' sleeves drawn off their bones.
+  shifted: { ...bust, foreShift: SHIFT },
+  shiftedBare: { ...bust, cuff: 0.35, bare: 18, bareShift: 3, foreShift: SHIFT },
+  shiftedFigure: { ...figure, restCuff: 1.08, cuffFrom: 0.85, foreShift: SHIFT.map(s => -s) },
   palmed: { ...bust, palmOutline: palm, hiddenFingers: [2], keyProfile: [[], [5, 6, 5, 4]], fingerProfile: [[5, 5, 4], [], [6, 6, 5, 4, 3]] },
 }
 out.meshModels = kinds
@@ -189,6 +200,15 @@ for (const [name, model] of Object.entries(kinds)) {
   meshes[name + 'Cap'] = arm3DCapReach(shape)
 }
 out.meshes = meshes
+// What of an arm is touched over its forearm's box, its sleeve on its bone and off it, up and a little hung.
+{
+  const say = { fore: 'f', upper: 'u' }
+  out.touched = [bust, kinds.shifted, kinds.shiftedBare].map((model) => {
+    const shape = arm3DShape(model, 100, 50)
+    const pose = new Arm3DMotion(shape, false, 0).keyPose(1, shape.rest.s)
+    return [0, 0.4].map(rest => Array.from({ length: 27 * 23 }, (_, i) => { const at = arm3DTouched(shape, pose, 220 + (i % 27) * 12, 480 + Math.floor(i / 27) * 14, rest); return at ? say[at] : '-' }).join(''))
+  })
+}
 // A bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
 // turned by itself; a figure's, never.
 out.away = [bust, figure].map((model) => {
@@ -267,6 +287,24 @@ for (const still of [false, true]) {
   const u = arm3DUpperArmAlone(gesture, portraitPx, front, aw, ah, small, 1.3, portraitArm, still)
   out[still ? 'upperStill' : 'upper'] = { over: hex(u.over), beside: hex(u.beside), fore: u.fore ? hex(u.fore) : null, foreFront: u.foreFront ? hex(u.foreFront) : null }
 }
+// The sleeve drawn off its bone; and the layer split so, its sleeve on its bone and off it.
+// (Its forearm toward the viewer, seen at two thirds of its length: its sleeve is drawn off by as much less.)
+const off = { ...small, raised: { ...small.raised, wrist: [35, 70, 48] }, foreShift: SHIFT.map(s => s / 6) }
+for (const still of [false, true]) {
+  const u = arm3DUpperArmAlone(gesture, portraitPx, front, aw, ah, off, 1.3, portraitArm, still)
+  out[still ? 'upperAsideStill' : 'upperAside'] = { over: hex(u.over), beside: hex(u.beside), fore: u.fore ? hex(u.fore) : null, foreFront: u.foreFront ? hex(u.foreFront) : null }
+}
+// What lies over the upper sleeve, and where the held arm is cut away, a sleeve on its bone and off it.
+out.overAside = [kinds.shifted, kinds.shiftedFigure].map((model) => {
+  const shape = arm3DShape(model as any, 100, 50)
+  return forearmOver(shape, new Arm3DMotion(shape, false).keyPose(1, shape.rest.s))
+})
+const page = installPaintPage()
+out.groundAside = [small, off].map(model => hex(runSteps(arm3DGroundClipSteps([[[0, 0], [aw, 0], [aw, ah], [0, ah]]], model.raised.shoulder, model.raised.elbow, model.raised.wrist, 40, 6, function* (rect) {
+  return new Uint8ClampedArray(rect.w * rect.h * 4)
+}, false, arm3DForeAside(model)))!.pixels))
+out.split = [small, off].map(model => hex(splitArm3DLayer({ pixels: gesture, width: aw, height: ah }, { ...model, hand: model.hand.map(([x, y]: number[]) => [x / 6, y / 6]) }, 1.3, { whole: portraitPx, arm: new Uint8ClampedArray(portraitPx.length), near: front }).arm))
+page.restore()
 out.upperIn = { gesture: hex(gesture), portrait: hex(portraitPx), front: hex(front), arm: Array.from(portraitArm) }
 const disk = new Uint8ClampedArray(picture(200, 200, (x, y) => ((x - 100) ** 2 + (y - 100) ** 2 < 80 ** 2 ? 255 : 0)))
 for (let y = 0; y < 200; y += 1) for (let x = 0; x < 200; x += 1) { const i = (y * 200 + x) * 4; const r = Math.hypot(x - 100, y - 100); if (r < 80) disk.set(r > 74 ? [120, 110, 105] : [200, 180, 170], i) }

@@ -24,9 +24,9 @@ import { Arm3DClothLayer } from './arm3dClothLayer'
 import { arm3DHungSleeve } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
-import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh, sleeveAside } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DMendHandSteps, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DForeAside, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DMendHandSteps, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
@@ -605,6 +605,7 @@ export class Arm3DSide {
             return on
           },
           !laid,
+          arm3DForeAside(model),
         )
         : null
       kept.ground = laid
@@ -690,7 +691,7 @@ export class Arm3DSide {
       }
       kept.hand = kept.drawn = kept.full = undefined
       // The body the portrait's arm leaves bare: drawn in the arm's place.
-      this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, held: this.heldOff(layer, shape, motion), own: { radius: [...shape.radius], restEnd: shape.restEnd, ink } })
+      this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, held: this.heldOff(layer, shape, motion), own: { radius: [...shape.radius], ...(shape.foreShift ? { foreShift: [...shape.foreShift] } : {}), restEnd: shape.restEnd, ink } })
       }
       if (standing) {
         waiting.push({ lead: layer === lead, shape, px, tone, passes, made, drop })
@@ -711,7 +712,10 @@ export class Arm3DSide {
               { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px },
               // Turned past what it drew of the elbow, the forearm's cloth (from up it): that sleeve's folds and pattern
               // go on round the elbow, where one plain tone stood as a bare ball.
-              ...ARM3D_ELBOW_FROM.map((along): Arm3DBakePass => ({ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, inset: 6 * px, shift: [(raised.w[0] - raised.e[0]) * along, (raised.w[1] - raised.e[1]) * along] })),
+              ...ARM3D_ELBOW_FROM.map((along): Arm3DBakePass => {
+                const [ax, ay] = sleeveAside(shape, raised, 0.5 + 0.5 * Math.min(1, along / Math.max(1e-6, shape.cuff)), 0)
+                return { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, inset: 6 * px, shift: [(raised.w[0] - raised.e[0]) * along + ax, (raised.w[1] - raised.e[1]) * along + ay] }
+              }),
             ]),
           )
           drop()
@@ -1217,7 +1221,7 @@ export class Arm3DSide {
     if (!g || !now) return null
     const { pose, foot, sides, hanging } = now.frame
     if (hanging > 0.5) return { hanging: true, on: null, upper: false, crossed: false }
-    const part = arm3DInPicture(foot, sides, x, y) ? arm3DTouched(g.bound.shape, pose, x, y) : null
+    const part = arm3DInPicture(foot, sides, x, y) ? arm3DTouched(g.bound.shape, pose, x, y, hanging) : null
     return { hanging: false, on: part && g.layer, upper: part === 'upper', crossed: part === 'fore' && arm3DFolded(pose) }
   }
 
@@ -1244,7 +1248,7 @@ export class Arm3DSide {
       const wears = this.gestures.map((it) => it.own)
       const shown = Math.max(0, this.gestures.indexOf(this.shown ?? g))
       const wear = arm3DMixedWear(wears, this.wear, shown, lead, hung)
-      Object.assign(g.bound.shape, { radius: wear.radius, restEnd: wear.restEnd })
+      Object.assign(g.bound.shape, { radius: wear.radius, foreShift: wear.foreShift, restEnd: wear.restEnd })
       g.bound.ink = wear.ink
       const drawn = arm3DWearDrawn(this.wear, this.gestures.indexOf(g), lead, hung)
       also = [{ bound: (drawn.other ? this.gestures[drawn.other[0]] : g).bound, weight: drawn.other ? drawn.other[1] : 0 }, { bound: (this.rests ?? g).bound, weight: drawn.lead }]

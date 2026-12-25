@@ -296,3 +296,22 @@ test('a package of a version this player does not read is refused by name', () =
     assert.throws(() => writeAnime25DPlayback(packageV9(), version as never), FigureError)
   }
 })
+
+test('a gesture\'s sleeve off its bone has as many places as its forearm\'s widths, from none at the elbow', () => {
+  const { anime25dPlayback } = JSON.parse(readFileSync(new URL('../../rust/fixtures/bake-figure/manifest.json', import.meta.url), 'utf8'))
+  const { model } = anime25dPlayback.layers.find((layer: { armVariant?: { model?: unknown } }) => layer.armVariant?.model).armVariant
+  const widths = { radius: model.radius, restReach: model.restReach }
+  const says = (foreShift: unknown, n = widths.radius.length) => {
+    Object.assign(model, { radius: widths.radius.slice(0, n), restReach: widths.restReach.slice(0, n), foreShift })
+    return isAnime25DPlayback(anime25dPlayback)
+  }
+  const aside = Array.from({ length: widths.radius.length / 2 }, (_, i) => -i)
+  assert.equal(says(undefined), true)
+  assert.equal(says(aside), true)
+  assert.equal(says([0, 5], 4), true)
+  for (const bad of [null, [], 3, aside.slice(1), [...aside, 1], aside.map(s => s + 1), aside.map(String), aside.map(s => s * 1e5)]) assert.equal(says(bad), false, JSON.stringify(bad))
+  // With one width for the forearm there is no way along it to go by.
+  assert.equal(says([0], 2), false)
+  assert.equal(says([0], 3), false)
+  assert.equal(says(undefined, 2), true)
+})

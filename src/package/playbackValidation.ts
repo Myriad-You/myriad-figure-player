@@ -288,6 +288,7 @@ function isArmModel(value: unknown, w: number, h: number): value is Anime25DArmM
     isAlong(value.cuff) &&
     isOptional(value.bare, isBone) &&
     isCoordinate(value.bareShift) &&
+    isOptional(value.foreShift, (v) => Array.isArray(v) && radii.length >= 4 && v.length === radii.length / 2 && everyItem(v, isCoordinate) && v[0] === 0) &&
     isShare(value.restEnd) &&
     isOptional(value.restBand, (v) => isNumbers(v, 2, isShare)) &&
     Array.isArray(value.restReach) && value.restReach.length === radii.length &&

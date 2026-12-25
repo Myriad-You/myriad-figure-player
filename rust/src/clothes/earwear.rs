@@ -393,16 +393,17 @@ impl Earwear {
 
     /// Swings each earring in `positions` (carried by her head) at `t`; without her `physics` it
     /// hangs as her head carries it, neither swung nor twisted (`earwearPhysics.ts` `!enabled`).
-    /// `held`: the carries of the accessories held rigid this frame (`Attachment::apply`); each earring swings from
-    /// its carry, as the reference player's does from its `layerTransform`, and `rest` is what that carries (its own
+    /// `k`: the carry this frame of an accessory held rigid (`Attachment::apply`); if it is one of these it swings from
+    /// it, as the reference player's does from its `layerTransform`, and `rest` is what that carries (its own
     /// vertices as they rest this frame). What swings whole is left its swing as its carry is drawn (`Carried::drawn`).
+    /// Right after its carry, before those of what is worn on it (`layAttached`).
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &mut [crate::attach::Carried], mesh: &Mesh, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
+    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], k: &mut crate::attach::Carried, mesh: &Mesh, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
         let (yaw, nod) = (d[Key::angleX], d[Key::angleY]);
-        for e in &mut self.earrings {
+        let layer = k.layer;
+        for e in self.earrings.iter_mut().filter(|e| e.layer == layer) {
             e.pendulum.ahead = ahead;
-            // It hangs from its carry this frame (`Attachment::apply`); without one there is nothing for it to swing from.
-            let (Some(range), Some(k)) = (mesh.ranges[e.layer].clone(), held.iter_mut().find(|k| k.layer == e.layer)) else { continue };
+            let Some(range) = mesh.ranges[e.layer].clone() else { continue };
             let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
             match &e.hang {
                 None => swing_carried(&mut e.pendulum, k, grid, rest, t, yaw, nod, dt, physics),

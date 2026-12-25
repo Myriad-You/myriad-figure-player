@@ -237,6 +237,11 @@ export interface Anime25DArmModel {
   bare?: number
   /** How far the drawn bare forearm's middle lies off the elbow–wrist line, across it on screen. */
   bareShift: number
+  /**
+   * How far the forearm's sleeve lies off the elbow–wrist line at each of `radius`'s places from the elbow to the
+   * cuff, across it on screen as `bareShift` is; 0 at the elbow. Absent, it lies on the line.
+   */
+  foreShift?: number[]
   /** Raised, how far down the upper arm (shoulder 0, elbow 0.5) the portrait's own sleeve is worn. */
   restEnd: number
   /**

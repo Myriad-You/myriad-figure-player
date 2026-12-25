@@ -7,7 +7,7 @@
 //! anti-aliasing by some levels of 255 along their edges, and blurred as Skia blurs.
 
 use super::canvas;
-use super::math::smoothstep;
+use super::math::{len, smoothstep, sub};
 use super::mesh::Mesh;
 use super::model::{ArmModel, Shape};
 
@@ -181,7 +181,7 @@ const BORDER: usize = 8;
 /// forearm. `portrait_on`: the portrait's own picture on a rect, softened. `past`: however far past the elbow's end, too
 /// (a bust's sleeve hangs on there, off the drawing). None when nothing is cut.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w: [f64; 2], reach: f64, fore_reach: f64, portrait_on: &dyn Fn(Rect) -> Vec<u8>, past: bool) -> Option<(Vec<u8>, Rect)> {
+pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w: [f64; 2], reach: f64, fore_reach: f64, portrait_on: &dyn Fn(Rect) -> Vec<u8>, past: bool, aside: Option<&ArmModel>) -> Option<(Vec<u8>, Rect)> {
     let points: Vec<[f64; 2]> = ground.iter().flatten().copied().collect();
     if points.is_empty() {
         return None;
@@ -198,11 +198,6 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
     for p in pixels.chunks_mut(4) {
         p[3] = 255;
     }
-    let along = |x: f64, y: f64, a: [f64; 2], b: [f64; 2]| {
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
-        (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t))
-    };
     let (ax, ay) = (e[0] - s[0], e[1] - s[1]);
     let aa = (ax * ax + ay * ay).max(1e-6);
     let mut any = false;
@@ -217,8 +212,8 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
         if edge + cut <= 0.0 {
             continue;
         }
-        let (_, up_d) = along(x, y, s, e);
-        let (fore_t, fore_d) = along(x, y, e, w);
+        let (_, up_d) = along(x, y, s, e, None);
+        let (fore_t, fore_d) = along(x, y, e, w, aside);
         let not_fore = 1.0 - smoothstep(0.12, 0.25, fore_t) * (1.0 - smoothstep(fore_reach * 0.9, fore_reach * 1.1, fore_d));
         let about = (1.0 - smoothstep(reach * 0.9, reach * 1.1, up_d)).max(if past { smoothstep(1.0, 1.05, ((x - s[0]) * ax + (y - s[1]) * ay) / aa) } else { 0.0 });
         let zone = about * not_fore * (1.0 - smoothstep(0.02, 0.2, portrait[p * 4 + 3] as f64 / 255.0));
@@ -544,7 +539,8 @@ pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: 
         let k = (0.5 + 0.5 * t) * (r.len() - 1) as f64;
         let j = (r.len() - 2).min(k.floor() as usize);
         let rr = 0.8 * (r[j] + (r[j + 1] - r[j]) * (k - j as f64));
-        let d = (x - ex - vx * t).hypot(y - ey - vy * t);
+        let aside = aside_at(model, k);
+        let d = (x - ex - vx * t + fy / fl * aside).hypot(y - ey - vy * t - fx / fl * aside);
         ((rr - d) * scale + 0.5).clamp(0.0, 1.0) * 255.0
     };
     let bare = model.bare.is_some();
@@ -976,6 +972,25 @@ pub(crate) struct UpperArm {
     pub(crate) fore_front: Option<Vec<u8>>,
 }
 
+/// `asideAt`: how far off its bone the raised forearm's sleeve is drawn, `k` the place among all of `radius`: as
+/// `sleeve_aside` has it there.
+fn aside_at(model: &ArmModel, k: f64) -> f64 {
+    let Some(s) = &model.fore_shift else { return 0.0 };
+    let x = (k - (model.radius.len() - s.len()) as f64).max(0.0);
+    let i = (s.len() - 2).min(x.floor() as usize);
+    let fore = sub(model.raised.wrist, model.raised.elbow);
+    (s[i] + (s[i + 1] - s[i]) * (x - i as f64)) * (fore[0].hypot(fore[1]) / len(fore).max(1e-6))
+}
+
+/// How far down the bone `a`–`b` (0 to 1) `x`, `y` is, and how far off it, or off `sleeve`'s forearm sleeve as raised there.
+fn along(x: f64, y: f64, a: [f64; 2], b: [f64; 2], sleeve: Option<&ArmModel>) -> (f64, f64) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
+    let Some(m) = sleeve.filter(|m| m.fore_shift.is_some()) else { return (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t)) };
+    let k = aside_at(m, (0.5 + 0.5 * (t / m.cuff.max(1e-6)).min(1.0)) * (m.radius.len() - 1) as f64) / dx.hypot(dy).max(1e-6);
+    (t, (x - a[0] - dx * t + dy * k).hypot(y - a[1] - dy * t - dx * k))
+}
+
 /// `arm3DUpperArmAlone`: the gesture as drawn about its upper arm and elbow alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn upper_arm_alone(gesture: &[u8], portrait: &[u8], front: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait_arm: &[f64], still: bool) -> UpperArm {
@@ -989,15 +1004,12 @@ pub(crate) fn upper_arm_alone(gesture: &[u8], portrait: &[u8], front: &[u8], w: 
     let upper_r = 1.25 * r[..=half].iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let fore_r = 1.1 * r[half..].iter().sum::<f64>() / (r.len() - half) as f64;
     let fore_wide = fore_r.max(1.1 * r[half..].iter().copied().fold(f64::NEG_INFINITY, f64::max));
-    let along = |x: f64, y: f64, a: [f64; 3], b: [f64; 3]| {
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
-        (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t))
-    };
+    let on = |at: [f64; 3]| [at[0], at[1]];
+    let (s, e, wr) = (on(s), on(e), on(wr));
     for p in 0..w * h {
         let (x, y) = ((p % w) as f64 / scale, (p / w) as f64 / scale);
-        let (_, up_d) = along(x, y, s, e);
-        let (fore_t, fore_d) = along(x, y, e, wr);
+        let (_, up_d) = along(x, y, s, e, None);
+        let (fore_t, fore_d) = along(x, y, e, wr, Some(model));
         let past_elbow = smoothstep(0.12, 0.25, fore_t);
         let not_fore = 1.0 - past_elbow * (1.0 - smoothstep(fore_r * 0.9, fore_r * 1.1, fore_d));
         let keep = (1.0 - smoothstep(upper_r * 0.9, upper_r * 1.1, up_d)) * not_fore;
