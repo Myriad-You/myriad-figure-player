@@ -187,11 +187,11 @@ extension Arm3D {
         var leaves: [Bool] { [0, 1].map { i in sides.first { $0.index == i }.map { $0.side.gone && !$0.side.aimAsked } ?? true } }
 
         /// `applyOpacity`, both sides: steps each to `t` and writes its layers' opacities into `opacities` (by id; a layer
-        /// not there is left out).
-        mutating func applyOpacity(time t: Double, _ opacities: inout [Int: Double]) {
+        /// not there is left out). What an arm does held comes round in `loop` seconds (0: none).
+        mutating func applyOpacity(time t: Double, loop: Double = 0, _ opacities: inout [Int: Double]) {
             let ids = self.ids
             for k in sides.indices {
-                sides[k].side.applyOpacity(t) { layer, value in
+                sides[k].side.applyOpacity(t, loop: loop) { layer, value in
                     let id = ids[layer]
                     if opacities[id] != nil { opacities[id] = value }
                 }

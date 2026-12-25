@@ -3,7 +3,7 @@
 //
 // - `kinds`, `materials`, `softLimit`: how a part is told a kind and given a material, and how a turn is limited.
 // - `runs`: `piecePhysicsFor` on small meshes, and each piece stepped frame by frame (`PiecePhysics.apply`) as its
-//   garment is carried (`steps`: each frame's time, switches, the garment's move and the screen's map); its vertices
+//   garment is carried (`steps`: each frame's time, switches, the loop its air comes round in if any, the garment's move and the screen's map); its vertices
 //   after each sampled step. A garment's vertices at a step are, from its rest, x + dx + shear·y and y + dy, each kept
 //   as a single.
 // - `hangs`: earrings and charms (`EarwearPhysics`) carried to and fro, stopped and tilted; their matrices after each step.
@@ -99,7 +99,7 @@ function eased(u: number): number {
   return t * t * t * (10 - 15 * t + 6 * t * t)
 }
 
-interface Step { time: number, physics: boolean, wind: boolean, dx: number, dy: number, shear: number, transform: number[] }
+interface Step { time: number, physics: boolean, wind: boolean, loop?: number, dx: number, dy: number, shear: number, transform: number[] }
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 function steps(count: number, fps: number, at: (f: number, t: number) => Partial<Step>, start = 0): Step[] {
   return Array.from({ length: count }, (_, f) => {
@@ -125,6 +125,7 @@ const RUNS: Run[] = [
   // A lurch far past what a body does (380 px in a tenth of a second): its push is held to a body's.
   { name: 'bow-lurch', layer: { name: 'topwear', role: 'topwear', piece: 'topwear:sailor-bow' }, parts: [{ motion: 'flutter', material: 'satin', box: [140, 70, 260, 330], anchor: [200, 100] }], mesh: bowMesh(), faceHeight: 300, every: 4, steps: steps(120, 60, (_, t) => ({ dx: 380 * eased((t - 0.5) / 0.1) })) },
   { name: 'bow-wind', layer: { name: 'bow', role: 'topwear', piece: 'topwear:sailor-bow' }, parts: [{ layer: 'bow', motion: 'flutter', material: 'chiffon', box: [140, 70, 260, 330], anchor: [200, 100] }], mesh: bowMesh(), faceHeight: 300, every: 20, steps: steps(400, 30, () => ({ wind: true }), 5.3) },
+  { name: 'bow-wind-loop', layer: { name: 'bow', role: 'topwear', piece: 'topwear:sailor-bow' }, parts: [{ layer: 'bow', motion: 'flutter', material: 'chiffon', box: [140, 70, 260, 330], anchor: [200, 100] }], mesh: bowMesh(), faceHeight: 300, every: 20, steps: steps(200, 30, () => ({ wind: true, loop: 3.4 }), 5.3) },
   { name: 'collar-turned', layer: { name: 'topwear', role: 'topwear', piece: 'topwear:trim' }, label: 'Sailor collar', parts: [{ motion: 'sway', material: 'cotton', box: [0, 0, 240, 160], anchor: [120, 10] }], mesh: sheet(0, 0, 12, 8, 20), faceHeight: 260, every: 4, steps: steps(120, 60, (_, t) => ({ transform: turned(0.3 * eased((t - 0.1) / 0.6), 0.8 + 0.2 * eased(t - 0.5), 40 * eased((t - 0.2) / 0.5), 12), dx: 6 * Math.sin(3 * t) })) },
   { name: 'skirt-shear', layer: { name: 'skirt', role: 'bottomwear', piece: 'bottomwear:pleated-skirt' }, parts: [{ layer: 'skirt', motion: 'sway', material: 'cotton', box: [0, 0, 240, 300], anchor: [120, 0], stiffness: 0.5, weight: 0.6 }], mesh: sheet(0, 0, 12, 15, 20), faceHeight: 300, every: 10, steps: steps(240, 30, (_, t) => ({ shear: 0.15 * eased((t - 0.5) / 0.8), dx: 10 * Math.sin(2 * t) })) },
   // A skirt turned on screen about a point well aside of it: each of its chains is carried at its own speed, and a
@@ -180,7 +181,7 @@ function runs(): unknown[] {
           deformed[i] = rest[i]! + step.dx + step.shear * rest[i + 1]!
           deformed[i + 1] = rest[i + 1]! + step.dy
         }
-        const moved = physics.apply(step.time, step.physics, step.wind, rest, deformed, Float32Array.from(step.transform))
+        const moved = physics.apply(step.time, step.physics, step.wind, rest, deformed, Float32Array.from(step.transform), step.loop)
         if (index % every === every - 1 || index === steps.length - 1) samples.push({ step: index, moved, deformed: Array.from(deformed) })
       })
     }
@@ -277,6 +278,8 @@ interface Figure {
   drop?: string[]
   /** Her right arm waved from frame 2 on (`handWaveR`). */
   wave?: boolean
+  /** The seconds she is asked to come round whole in (`setLoop`). */
+  loop?: number
 }
 /** A brooch on her top: her nose's pixels below her collarbone, held rigid on her torso (`mount`). */
 const BROOCH = { name: 'brooch', role: 'neckwear', z: 1, depth: 0.92, group: 'body', phys: null, fade: null, side: null, x: 144, y: 300, w: 12, h: 10, strands: [], mount: 'torso' }
@@ -292,6 +295,7 @@ const FIGURES: Figure[] = [
   { name: 'bake-figure-collar-fading-arms-down', about: 'the bake figure\'s fading collar without her necklace or hands: what rides her top now are her gesture arms, hidden while down, so it is not worked out hidden, nor swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure', drop: ['neckwear', 'handwear-L', 'handwear-R'] },
   { name: 'bake-figure-collar-fading-bare-neck', about: 'the bake figure\'s fading collar without her necklace: what rides it now are her gesture arms, hidden while down, but her modelled arms follow it, so it is worked out hidden, and swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure', drop: ['neckwear'] },
   { name: 'bake-figure-collar-fading-waving', about: 'the same, her right arm waving from frame 2: its gesture arm rides her top shown (no modelled arm: her hands are left out), so her top is worked out hidden, and swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure', drop: ['neckwear', 'handwear-L', 'handwear-R'], wave: true },
+  { name: 'test-figure-skirt-loop', about: 'the skirt, the breeze coming round whole in 3.4 s (`setLoop`)', role: 'bottomwear', piece: 'bottomwear:pleated-skirt', label: 'Pleated skirt', part: { name: 'skirt', motion: 'sway', material: 'cotton', box: [28, 258, 272, 360], anchor: [150, 258], stiffness: 0.4, weight: 0.5 }, loop: 3.4 },
 ]
 
 async function figures(): Promise<unknown[]> {
@@ -299,7 +303,7 @@ async function figures(): Promise<unknown[]> {
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
   const out: unknown[] = []
   try {
-    for (const { name, about, role, piece, label, part: given, standing, torsoOff, fade, from, brooch, drop, wave } of FIGURES) {
+    for (const { name, about, role, piece, label, part: given, standing, torsoOff, fade, from, brooch, drop, wave, loop } of FIGURES) {
       const dir = DIRS[from ?? 'test-figure']
       const atlas = readFileSync(new URL('atlas.png', dir))
       const manifest = asEight(JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')))
@@ -334,9 +338,9 @@ async function figures(): Promise<unknown[]> {
       const sampled = Array.from({ length: FRAMES / 10 }, (_, i) => i * 10 + 9)
       // Breathing, its lift and the breeze on; nothing the player would play by itself (blinks, sway, talking).
       const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
-      const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
+      const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches, loop })
       const { samples, riders } = await page.evaluate(`GarmentOracle.run(${request})`) as { samples: unknown[], riders: unknown[] }
-      out.push({ name, about, playback: { role, piece, pieces: playback.pieces, partProfile: playback.partProfile, ...(standing && { groundY: anchors.groundY }), ...(torsoOff && { torsoShell: false }), ...(fade && { fade: fade.by }), ...(from && { from }), ...(brooch && { brooch: BROOCH }), ...(drop && { drop }) }, riders, dt: DT, switches, frames, samples })
+      out.push({ name, about, playback: { role, piece, pieces: playback.pieces, partProfile: playback.partProfile, ...(standing && { groundY: anchors.groundY }), ...(torsoOff && { torsoShell: false }), ...(fade && { fade: fade.by }), ...(from && { from }), ...(brooch && { brooch: BROOCH }), ...(drop && { drop }) }, riders, dt: DT, switches, ...(loop && { loop }), frames, samples })
       await page.close()
     }
   }

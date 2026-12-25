@@ -37,8 +37,8 @@ public enum RigHairPhysics {
         public var sample: RigSecondaryDeformation.SpringSample {
             .init(stiff: .init(dx: 0),soft: .init(dx: 0),vertical: .init(dx: 0),rootX: rootX,amplitudeScale: amplitudeScale,chain: chain)
         }
-        public mutating func step(frontHair: Bool, wind: Bool, faceScale: Double, time: Double, frontSoft: Double, rearSoft: Double, elapsed: Double) {
-            let breeze = (wind ? 1.0 : 0) * (1.8 * sin(time * 0.8 + phase) + sin(time * 1.9 + phase * 2.3))
+        public mutating func step(frontHair: Bool, wind: Bool, faceScale: Double, time: Double, frontSoft: Double, rearSoft: Double, elapsed: Double, loop: Double = 0) {
+            let breeze = (wind ? 1.0 : 0) * RigLoopRate.breeze(time,phase,loop: loop)
             let base = frontHair ? RigHairPhysics.frontChain : RigHairPhysics.rearChain
             let softness = frontHair ? frontSoft : rearSoft
             let soft = softness.isNaN ? Double.nan : max(0,softness)

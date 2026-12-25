@@ -17,6 +17,8 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     /// The frame last presented, and her driver as it was drawn; none before one, nor on a package just taken.
     /// Held apart from her: a frame is large, and she is copied often.
     private var drawn: RigDrawnFrame?
+    /// The loop asked for (`setLoop`), seconds; 0 for none.
+    private var loopSeconds = 0.0
     /// The seconds she has moved through, which her driver is written for (`animationTime`).
     public var time: Double { clock.time }
     /// The body controls a driving may direct.
@@ -110,6 +112,14 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     /// of a pose, and a touch is told by a tick's frame.
     public func poseFrame(_ pose: FigurePose) -> RigSceneMotion.Frame? { scene.frame(of: pose) }
 
+    /// Makes her, held in a pose, come round whole in `seconds`, for a recording that is to loop: the sway of a modelled
+    /// arm held up, its wave, and the breeze in her hair and clothes each run at the rate nearest their own that goes a
+    /// whole number of times into it; nil, as at first, lets each run at its own (player.ts `setLoop`). Her breath comes
+    /// round every 3.4 s: ask for a whole number of those, and before what is recorded, for her hand and the breeze jump
+    /// to where the new rates have them. Her idle sway, her crying, her thinking sticker and a light's atmosphere
+    /// keep their own rates.
+    public mutating func setLoop(_ seconds: Double?) { loopSeconds = RigLoopRate.length(seconds) }
+
     /// Puts `side`'s hand where `aim` says until told otherwise (`RigSceneMotion.aimArm`); nil lets it follow the driver.
     public mutating func aimArm(_ side: RigArmChoreography.Side, _ aim: RigArmAim?) { scene.aimArm(side, aim) }
 
@@ -128,6 +138,7 @@ public struct RigFigurePlayer<Driving: RigDriving> {
         }
         var input = posture.step(carried, followed: driving.current, scene: scene, time: time, elapsed: dt, directedAuthority: authority)
         input.jawEmphasis = driving.jawBoost
+        input.loopSeconds = loopSeconds
         input.stylized = driving.stickerFaceMotion
         input.stylizedHeadShare = driving.stickerFaceHeadShare
         try scene.step(input, elapsed: dt)

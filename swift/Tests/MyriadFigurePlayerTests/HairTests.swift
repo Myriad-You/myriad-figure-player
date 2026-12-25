@@ -183,6 +183,13 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     try locksOfHairSwing(as: "rust/fixtures/hair-wind-oracle.json", wind: true)
 }
 
+/// The breeze to come round whole in a loop a recording asks for (`setLoop`; `rust/fixtures/hair-loop-oracle.json`,
+/// `hair-motion-oracle.ts loop`).
+@Test func aBreezeInALoopStirsHerHairAsTheTypeScriptPlayerDoes() throws {
+    #expect(oracleNumber(try hairOracle("rust/fixtures/hair-loop-oracle.json")["loop"]) == 3.4)
+    try locksOfHairSwing(as: "rust/fixtures/hair-loop-oracle.json", wind: true, cells: [1])
+}
+
 /// The back hair of a standing figure, drawn in finer cells than it swings by where its turn and nod are keyed, and in
 /// those it swings by where they are computed (`rust/fixtures/hair-standing-oracle.json`, `hair-motion-oracle.ts standing`).
 @Test func aStandingFiguresBackHairIsDrawnBetweenTheCellsItSwingsByAsTheTypeScriptPlayerDrawsIt() throws {
@@ -289,7 +296,8 @@ private func locksSwing(_ run: [String: Any], played: [String: Any], wind: Bool,
             d.idle = false; d.hairWind = wind; d.blink = false; d.breathing = false; d.talk = false; d.phys = physics
             return d
         }
-        let input = posture.step(try driver("carried"), followed: try driver("followed"), scene: scene, time: time, elapsed: dt)
+        var input = posture.step(try driver("carried"), followed: try driver("followed"), scene: scene, time: time, elapsed: dt)
+        input.loopSeconds = played["loop"].map { oracleNumber($0) } ?? 0
         try scene.step(input, elapsed: dt)
         let frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
         guard next < samples.count, oracleNumber(samples[next]["frame"]) == Double(index) else { continue }

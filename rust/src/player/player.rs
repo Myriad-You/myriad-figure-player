@@ -9,6 +9,7 @@ use crate::driving::{BasicDriving, BoundBody, Driving, FrameSample};
 use crate::gesture_carry::GestureCarry;
 use crate::arm3d::reach::Aim as ArmAim;
 use crate::hit::{Hit, Region};
+use crate::loop_rate::loop_length;
 use crate::mesh::Mesh;
 use crate::package::{Rig, RigError, Side};
 use crate::pose::FigurePose;
@@ -72,6 +73,8 @@ pub struct FigurePlayer<D: Driving = BasicDriving> {
     lids: [f32; 2],
     /// The thinking sticker, eased after what her driving asks.
     thinking: Thinking,
+    /// The loop asked for (`set_loop`), seconds; 0 for none.
+    loop_seconds: f64,
 }
 
 /// How far the thinking sticker shows, eased toward what the driving asks each substep (`SpinnerSticker.update`): in
@@ -129,7 +132,7 @@ impl<D: Driving> FigurePlayer<D> {
     /// (`measure_capabilities`, playerSwap.ts).
     pub fn with_driving(rig: Rig, driving: D) -> Result<FigurePlayer<D>, RigError> {
         let Prepared { rig, mesh, stage } = Prepared::of(rig)?;
-        let mut player = FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: true, lids: [1.0; 2], thinking: Thinking::default() };
+        let mut player = FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: true, lids: [1.0; 2], thinking: Thinking::default(), loop_seconds: 0.0 };
         player.bind_driving();
         Ok(player)
     }
@@ -223,6 +226,7 @@ impl<D: Driving> FigurePlayer<D> {
         frame.breathing = switches.lifts();
         frame.idle = switches.hair_wind;
         frame.physics = switches.physics;
+        frame.loop_seconds = self.loop_seconds;
         if drawn {
             return Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
         }
@@ -292,6 +296,16 @@ impl<D: Driving> FigurePlayer<D> {
     /// the next tick goes on from where she was. (What `region_at` finds is her own last frame's still.)
     pub fn pose_frame(&self, pose: &FigurePose) -> Option<PoseFrame> {
         self.stage.pose_frame(&self.rig.playback, &self.mesh, pose)
+    }
+
+    /// Makes her, held in a pose, come round whole in `seconds`, for a recording that is to loop: the sway of a modelled
+    /// arm held up, its wave, and the breeze in her hair and clothes each run at the rate nearest their own that goes a
+    /// whole number of times into it; `None`, as at first, lets each run at its own (`setLoop`). Her breath comes round
+    /// every 3.4 s: ask for a whole number of those, and before what is recorded, for her hand and the breeze jump to
+    /// where the new rates have them. Her idle sway, her crying, her thinking sticker and a light's
+    /// atmosphere keep their own rates.
+    pub fn set_loop(&mut self, seconds: Option<f64>) {
+        self.loop_seconds = loop_length(seconds);
     }
 
     /// Puts `side`'s hand where `aim` says until told otherwise (`Stage::aim_arm`); none lets it follow the driver again.

@@ -323,8 +323,8 @@ export class Anime25DBodyFrames {
     topwearMotionAtChest(drive, this.chestGeometry, this.chestParentTarget)
   }
 
-  /** One physics substep: jaw, chest, hair roots and springs, arms, soft volumes. */
-  updateSprings(dt: number, layers: readonly Anime25DGpuLayer[], time: number): void {
+  /** One physics substep: jaw, chest, hair roots and springs, arms, soft volumes. The wind comes round in `loop` seconds (0: never). */
+  updateSprings(dt: number, layers: readonly Anime25DGpuLayer[], time: number, loop = 0): void {
     const anchors = this.anchors
     const e = this.current
     stepJawMotion(this.jaw, jawMotionTarget(e, this.driving.jawBoost), dt)
@@ -375,6 +375,7 @@ export class Anime25DBodyFrames {
       }
     }
     hairSpringFrame.time = time
+    hairSpringFrame.loop = loop
     stepAnime25DHairLayerSprings(layers, hairSpringFrame, dt)
     for (const layer of layers) {
       if (layer.hairTails) stepHairTails(layer.hairTails, e.headYaw, dt, e.physics)

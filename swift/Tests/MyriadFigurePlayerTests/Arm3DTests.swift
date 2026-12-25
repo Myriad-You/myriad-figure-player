@@ -47,13 +47,15 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         ("bustWave", "bust", true, 0, false, false, 0), ("figureChin", "figure", false, -1, false, false, -1),
         ("figureKept", "figure", true, 1, true, false, 1), ("bustHung", "bust", false, 0, false, true, 0),
         ("bustHeld", "bust", false, 0, false, false, 1), ("bustWaveAway", "bust", true, 0, false, true, -1),
-        ("bustCaught", "bust", false, 0, false, false, -1),
+        ("bustCaught", "bust", false, 0, false, false, -1), ("bustHeldLoop", "bust", false, 0, false, false, 1),
+        ("bustWaveLoop", "bust", true, 0, false, false, 0), ("figureWaveLoop", "figure", true, 1, true, false, 1),
     ]
     for (name, modelName, wave, side, keep, hang, away) in cases {
         let shape = Arm3D.Shape.of(try model(modelName), x: 100, y: 50)
         let rest = Arm3D.Bones(s: shape.rest.s, e: V3(shape.rest.e.x + 20, shape.rest.e.y - 10, 5), w: V3(shape.rest.w.x + 30, shape.rest.w.y - 30, 10))
         let hung = hang ? Arm3D.Hang(rest: rest, upper: 220, fore: 270) : nil
         var motion = Arm3D.Motion(shape, wave: wave, out: side, keepHand: keep, hang: hung, away: away)
+        if name.hasSuffix("Loop") { motion.loop = 3.4 }
         let anchor = shape.rest.s
         let expected = oracle[name]
         #expect(expected != .null, "\(name)")

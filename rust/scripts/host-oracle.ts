@@ -1,7 +1,7 @@
 // What a host asks of the TypeScript player's figure (`Anime25DStage.armVariantGestures`, `raisedArmVariants`,
 // `aimArm`, `armGestureAim`, `hitTestTouch`), for rust/src/tests/tests_host.rs and
 // swift/Tests/MyriadFigurePlayerTests/HostTests.swift: which gestures each arm has and the aim that holds each, where an
-// aimed arm goes, and what of her is under a pointer everywhere on her canvas. Run from the repository root, with
+// aimed arm goes, and one held in a loop (`setLoop`), and what of her is under a pointer everywhere on her canvas. Run from the repository root, with
 // Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/host-oracle.ts > rust/fixtures/host-oracle.json
@@ -115,6 +115,19 @@ const CASES: Case[] = [
       { driver: {}, swap: true, frames: 1 },
       { driver: { handWaveR: 1 }, frames: 20 },
       { driver: {}, aims: { L: { out: 0.4, up: 0.5, forward: 0.3 } }, frames: 20 },
+    ],
+    every: 97,
+  },
+  {
+    // Waving and held up to come round whole in 3.4 s, on through another package, then each at its own rate again.
+    name: 'arms held up in a loop',
+    figure: BAKE,
+    changes: [],
+    stretches: [
+      { driver: { handWaveL: 1, handWaveR: 1, hairWind: true }, loop: 3.4, frames: 100 },
+      { driver: { handWaveL: 0, handChestL: 1 }, frames: 110 },
+      { driver: {}, swap: true, frames: 90 },
+      { driver: {}, loop: null, frames: 1 },
     ],
     every: 97,
   },

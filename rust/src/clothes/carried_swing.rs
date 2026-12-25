@@ -3,6 +3,7 @@
 //! vertices as her body deforms them (`Stage`'s `swings`).
 
 use crate::attach::{Attachment, Carried};
+use crate::loop_rate::Air;
 use crate::mesh::Mesh;
 use crate::piece_swing::PiecePhysics;
 use crate::stage::pose::{Whole, placed};
@@ -54,12 +55,12 @@ impl CarriedSwing {
     }
 
     /// Swings it in `positions`, where its carry has put it, at `t`. `held`: this frame's carries.
-    pub(crate) fn apply(&mut self, mesh: &Mesh, positions: &mut [[f32; 2]], held: &[Carried], t: f64, physics: bool, wind: bool) {
+    pub(crate) fn apply(&mut self, mesh: &Mesh, positions: &mut [[f32; 2]], held: &[Carried], t: f64, physics: bool, air: Air) {
         let Some(range) = mesh.ranges[self.layer].clone() else { return };
         let (rest, at) = (&mesh.rest[range.clone()], &mut positions[range]);
         let transform = match &self.by {
             By::Bridge => {
-                self.swing.apply(t, physics, wind, rest, at, &IDENTITY);
+                self.swing.apply(t, physics, air, rest, at, &IDENTITY);
                 return;
             }
             By::Host => {
@@ -75,7 +76,7 @@ impl CarriedSwing {
                 transform
             }
         };
-        self.swing.apply(t, physics, wind, rest, &mut self.own, &transform);
+        self.swing.apply(t, physics, air, rest, &mut self.own, &transform);
         self.place(mesh, &transform, positions);
     }
 

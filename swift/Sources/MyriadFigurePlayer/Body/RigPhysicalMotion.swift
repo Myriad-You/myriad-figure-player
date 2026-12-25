@@ -16,6 +16,9 @@ public struct RigPhysicalMotion: Sendable {
         /// How much of each independently directed body control is directed (`directedAuthority`), by the driver key
         /// it moves: `torsoTurn`, `bodyLift`, `bodyPitch`, `armRaiseL`/`R`, `armSwingL`/`R`. None is undirected.
         public var directedAuthority: [RigDriver.Key:Double] = [:]
+        /// The loop a modelled arm's held sway and wave and the breeze come round in, seconds; 0 for none
+        /// (`RigFigurePlayer.setLoop`).
+        public var loopSeconds = 0.0
         /// Her driver at a time, everything else at rest: no jaw emphasis, no shell turned on, no sticker face, nothing directed.
         public init(driver: RigDriver, time: Double, jawEmphasis: Double = 0, shellActivation: Double = 0, torsoRotation: RigTorso.Rotation = .init(yaw: 0),
                     stylized: RigStylizedSample? = nil, stylizedHeadShare: Double = 1, bodyPosture: RigBodyLift.Motion = .init(), directedAuthority: [RigDriver.Key:Double] = [:]) {
@@ -100,7 +103,7 @@ public struct RigPhysicalMotion: Sendable {
         if e.phys {
             for i in hair.indices {
                 hair[i].updatePoseCorrections(driver: e.poseCorrectionInput)
-                try hair[i].step(frame: frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),wind: e.hairWind,time: input.time,elapsed: elapsed)
+                try hair[i].step(frame: frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),wind: e.hairWind,time: input.time,elapsed: elapsed,loop: input.loopSeconds)
             }
         } else {
             // Without her physics her hair's tails hang still, wherever her head turns.

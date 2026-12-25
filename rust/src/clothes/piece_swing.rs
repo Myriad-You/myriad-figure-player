@@ -19,6 +19,7 @@
 //! the platform's, which may differ from the reference runtime's in their last bit.
 
 use crate::given_chains::{self, Joint, Weights};
+use crate::loop_rate::Air;
 use crate::rest_brake::RestBrake;
 use crate::package::{Layer, Part, PartMotion, PartProfile, Playback};
 
@@ -259,11 +260,6 @@ fn pendulum_frequency(length: f64, face_height: f64) -> f64 {
     (9.81 / metres).sqrt() / (2.0 * std::f64::consts::PI)
 }
 
-/// The air through a figure: the hair's wind (`windAt`).
-fn wind_at(time: f64, phase: f64) -> f64 {
-    1.8 * (time * 0.8 + phase).sin() + (time * 1.9 + phase * 2.3).sin()
-}
-
 /// `CHEST_DROP`, `BELOW_CHEST`: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow
 /// on the hips or a limb is carried by.
 const CHEST_DROP: f64 = 0.45;
@@ -338,6 +334,7 @@ pub struct PiecePhysics {
     /// Whether its chains are the package's, not worked out here.
     pub(crate) given: bool,
     time: f64,
+    air: Air,
     /// Frames left that hang it as it is carried (`hanging`).
     hanging: u8,
     phase: f64,
@@ -393,7 +390,7 @@ impl PiecePhysics {
             .collect();
         // Chains given are given as the package is drawn: down is down there, whatever pose they are first met in.
         let rest_map = given.map(|_| [1.0, 0.0, 0.0, 1.0]);
-        PiecePhysics { kind, material, chains, skins, weights: bent.map(|given| given_chains::weights(given, rest)), given: given.is_some(), time: f64::NAN, hanging: 0, phase, rest_map, face_height, settles }
+        PiecePhysics { kind, material, chains, skins, weights: bent.map(|given| given_chains::weights(given, rest)), given: given.is_some(), time: f64::NAN, air: Air { wind: false, loop_seconds: 0.0 }, hanging: 0, phase, rest_map, face_height, settles }
     }
 
     /// For a package taken in place of another: its next two frames hang it as it is carried (`hangStill`).
@@ -403,14 +400,15 @@ impl PiecePhysics {
 
     /// Moves the garment's vertices (`deformed`, the layer's px, as `transform` puts them on screen: a 3 × 3 matrix by
     /// columns) by the chains, after stepping them to `time` (s). With `physics` off it holds them where the garment
-    /// carries them; with `wind`, idle air stirs them as it does the hair. Whether a vertex moved (`apply`).
-    pub fn apply(&mut self, time: f64, physics: bool, wind: bool, rest: &[[f32; 2]], deformed: &mut [[f32; 2]], transform: &[f32; 9]) -> bool {
+    /// carries them; with wind in `air`, that stirs them as it does the hair. Whether a vertex moved (`apply`).
+    pub fn apply(&mut self, time: f64, physics: bool, air: Air, rest: &[[f32; 2]], deformed: &mut [[f32; 2]], transform: &[f32; 9]) -> bool {
         let dt = if self.time.is_finite() { js_min(1.0 / 15.0, js_max(0.0, time - self.time)) } else { 0.0 };
         let settle = !self.time.is_finite() || !physics || self.hanging > 0;
         if dt > 0.0 || !self.time.is_finite() {
             self.hanging = self.hanging.saturating_sub(1);
         }
         self.time = time;
+        self.air = air;
         let [a, b, _, c, d, _, tx, ty, _] = transform.map(f64::from);
         let [ra, rb, rc, rd] = *self.rest_map.get_or_insert([a, b, c, d]);
         for chain in &mut self.chains {
@@ -484,7 +482,7 @@ impl PiecePhysics {
             }
             let steps = js_max(1.0, (dt / (1.0 / 120.0)).ceil()) as usize;
             for s in 0..steps {
-                let at = if wind { time - dt + (s + 1) as f64 * dt / steps as f64 } else { f64::NAN };
+                let at = if air.wind { time - dt + (s + 1) as f64 * dt / steps as f64 } else { f64::NAN };
                 for c in 0..self.chains.len() {
                     // A braked spring is a quicker one: a short chain's is stepped finer, or it would run away.
                     let chain = &self.chains[c];
@@ -540,7 +538,7 @@ impl PiecePhysics {
     /// acceleration and aside by the air (at `time`; none when it is not a number), each joint sprung again toward the
     /// line of the joint before it.
     fn step(&mut self, index: usize, h: f64, time: f64, [ra, rb, rc, rd]: [f64; 4]) {
-        let (kind, m, phase, face_height, settles) = (self.kind, self.material, self.phase, self.face_height, self.settles);
+        let (kind, m, phase, face_height, settles, air) = (self.kind, self.material, self.phase, self.face_height, self.settles, self.air);
         let chain = &mut self.chains[index];
         let (root_x, root_y) = (chain.carried[0] as f64, chain.carried[1] as f64);
         let face = face_height * (ra * rd - rb * rc).abs().sqrt();
@@ -565,7 +563,7 @@ impl PiecePhysics {
             let omega = chain.brake.rate(2.0 * std::f64::consts::PI * chain.frequency[i] as f64);
             let s = chain.along[i] as f64;
             let pushed = s.powf(lever);
-            let blown = if sway != 0.0 && !sway.is_nan() { sway * s * wind_at(time, across - 0.9 * s) * omega * omega } else { 0.0 };
+            let blown = if sway != 0.0 && !sway.is_nan() { sway * s * air.at(time, across - 0.9 * s) * omega * omega } else { 0.0 };
             let (ux, uy) = (chain.offset[i * 2] as f64, chain.offset[i * 2 + 1] as f64);
             let (vx, vy) = (chain.velocity[i * 2] as f64, chain.velocity[i * 2 + 1] as f64);
             let mut ax = omega * omega * (target_x - ux) - 2.0 * damping * omega * vx - drive * pushed * chain.carried_acceleration[i * 2] as f64 + blown;

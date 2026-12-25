@@ -19,9 +19,11 @@ interface Request {
   sampled: number[]
   dt: number
   switches: Partial<Anime25DDriver>
+  /** The seconds she is asked to come round whole in (`setLoop`). */
+  loop?: number
 }
 
-export async function run({ manifest, frames, sampled, dt, switches }: Request): Promise<{ garments: unknown[], samples: unknown[], riders: unknown[] }> {
+export async function run({ manifest, frames, sampled, dt, switches, loop }: Request): Promise<{ garments: unknown[], samples: unknown[], riders: unknown[] }> {
   const canvas = document.createElement('canvas')
   const playback = manifest.anime25dPlayback
   // With no blinks, sway or pointer, nothing in it is random; seeded all the same.
@@ -34,6 +36,7 @@ export async function run({ manifest, frames, sampled, dt, switches }: Request):
   const garments = player.inspect().layers
     .filter(layer => GARMENT_MESH_ROLES.has(layer.role))
     .map(layer => ({ name: layer.name, rest: Array.from(layer.rest), indices: Array.from(layer.indices) }))
+  if (loop) player.setLoop(loop)
   const samples: unknown[] = []
   for (let frame = 0; frame < frames.length; frame++) {
     player.set({ ...IDENTITY_DRIVER, ...switches, ...frames[frame] })

@@ -37,6 +37,7 @@ private func aim(_ of: JSONValue) -> RigArmAim? {
         let touch = RigSceneTouchSurface(geometry: her.scene.bindings.geometry)
         for (k, (each, after)) in zip(of["stretches"].array, of["after"].array).enumerated() {
             if each["swap"] != .null { try her.replace(bindings: posedPlayer(of).scene.bindings) }
+            if let seconds = each.object["loop"] { her.setLoop(seconds.finiteNumber) }
             for (side, code) in sides { if let to = each["aims"].object[code] { her.aimArm(side, aim(to)) } }
             let frame = try movePosed(&her, each), what = "\(name) \(k)"
             for (i, (_, code)) in sides.enumerated() { #expect(her.scene.raisedGestures[i] == after["raised"][code].string, "\(what) \(code)") }
@@ -52,5 +53,5 @@ private func aim(_ of: JSONValue) -> RigArmAim? {
             }
         }
     }
-    #expect(aimed == 24 && found > 15800)
+    #expect(aimed == 27 && found > 15800)
 }

@@ -1024,6 +1024,15 @@ fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
     locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), 2, true, 0.0);
 }
 
+/// The breeze to come round whole in a loop a recording asks for (`set_loop`; rust/fixtures/hair-loop-oracle.json,
+/// `hair-motion-oracle.ts loop`).
+#[test]
+fn a_breeze_in_a_loop_stirs_her_hair_as_the_typescript_player_does() {
+    let oracle = include_str!("../../fixtures/hair-loop-oracle.json");
+    assert_eq!(serde_json::from_str::<serde_json::Value>(oracle).unwrap()["loop"], 3.4);
+    locks_of_hair_swing_as(oracle, 1, true, 0.0);
+}
+
 /// The back hair of a standing figure, drawn in finer cells than it swings by where its turn and nod are keyed, and in
 /// those it swings by where they are computed (rust/fixtures/hair-standing-oracle.json, `hair-motion-oracle.ts standing`).
 #[test]
@@ -1111,6 +1120,7 @@ fn locks_swing_as(run: &serde_json::Value, played: &serde_json::Value, wind: boo
         frame.followed = &followed;
         frame.target = &followed;
         (frame.idle, frame.breathing, frame.breath, frame.physics) = (wind, false, false, physics);
+        frame.loop_seconds = played["loop"].as_f64().unwrap_or(0.0);
         stage.step(&rig.playback, &mesh, &frame);
         frame.physics = false;
         still.step(&rig.playback, &mesh, &frame);

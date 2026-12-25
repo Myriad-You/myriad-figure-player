@@ -908,8 +908,9 @@ extension Arm3D {
 
         /// `applyOpacity`: steps the arm to `time` and writes the layers' opacities (`set`, by layer): the gesture's
         /// body patch shown, her drawn arm hidden while the model is.
-        mutating func applyOpacity(_ time: Double, _ set: (Int, Double) -> Void) {
+        mutating func applyOpacity(_ time: Double, loop: Double = 0, _ set: (Int, Double) -> Void) {
             guard let shown else { return }
+            for k in gestures.indices { gestures[k].motion.loop = loop }
             dt = self.time.map { clamp(time - $0, 0, 0.1) } ?? 0
             self.time = time
             let handover = gestures[shown].bound.shape.restFore != nil && !oneLook

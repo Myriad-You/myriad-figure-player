@@ -163,8 +163,6 @@ public struct RigPieceSwing: Sendable {
         let metres = jsMax(0.02,(length / jsMax(1,faceHeight)) * 0.22)
         return (9.81 / metres).squareRoot() / (2 * Double.pi)
     }
-    /// windAt: the hair's wind, so cloth and hair stir together.
-    static func windAt(_ time: Double, _ phase: Double) -> Double { 1.8 * sin(time * 0.8 + phase) + sin(time * 1.9 + phase * 2.3) }
 
     /// Chain: its joints at rest (the layer's px), each joint's three nearest drawn vertices and their weights, and its
     /// joints as simulated on screen.
@@ -192,6 +190,8 @@ public struct RigPieceSwing: Sendable {
     /// Whether its chains are the package's, not worked out here.
     public let given: Bool
     var time = Double.nan
+    /// The loop its air comes round in, seconds; 0 for none.
+    var loop = 0.0
     /// Frames left that hang it as it is carried (`hangStill`).
     var hanging = 0
     let phase: Double
@@ -259,11 +259,12 @@ public struct RigPieceSwing: Sendable {
     /// matrix by columns) by the chains, after stepping them to `time` (s). With `physics` off it holds them where the
     /// garment carries them; with `wind`, idle air stirs them as it does the hair. Whether a vertex moved.
     @discardableResult
-    public mutating func apply(time: Double, physics: Bool, wind: Bool, rest: [SIMD2<Float>], deformed: inout [SIMD2<Float>], transform: [Float]) -> Bool {
+    public mutating func apply(time: Double, physics: Bool, wind: Bool, rest: [SIMD2<Float>], deformed: inout [SIMD2<Float>], transform: [Float], loop: Double) -> Bool {
         let dt = self.time.isFinite ? Self.jsMin(1.0 / 15,Self.jsMax(0,time - self.time)) : 0
         let settle = !self.time.isFinite || !physics || hanging > 0
         if hanging > 0, dt > 0 || !self.time.isFinite { hanging -= 1 }
         self.time = time
+        self.loop = loop
         let a = Double(transform[0]), b = Double(transform[1]), c = Double(transform[3]), d = Double(transform[4]), tx = Double(transform[6]), ty = Double(transform[7])
         if restMap == nil { restMap = [a,b,c,d] }
         for k in chains.indices { Self.carry(&chains[k],rest: rest,deformed: deformed,a,b,c,d,tx,ty) }
@@ -324,7 +325,7 @@ public struct RigPieceSwing: Sendable {
                 for n in chains.indices {
                     // A braked spring is a quicker one: a short chain's is stepped finer, or it would run away.
                     let cuts = Self.jsMax(1,(chains[n].brake.rate(2 * Double.pi * chains[n].quickest) * (dt / Double(steps)) / Self.finest).rounded(.up))
-                    for _ in 0..<Int(cuts) { Self.step(&chains[n],h: dt / Double(steps) / cuts,time: at,map: map,kind: kind,material: material,phase: phase,faceHeight: faceHeight,settles: settles) }
+                    for _ in 0..<Int(cuts) { Self.step(&chains[n],h: dt / Double(steps) / cuts,time: at,map: map,kind: kind,material: material,phase: phase,faceHeight: faceHeight,settles: settles,loop: loop) }
                 }
             }
         }
@@ -375,7 +376,7 @@ public struct RigPieceSwing: Sendable {
     /// step: one step of a chain, a damped spring back toward hanging as drawn, pushed the other way by the body's
     /// acceleration and aside by the air (at `time`; none when it is not a number), each joint sprung again toward the
     /// line of the joint before it.
-    static func step(_ chain: inout Chain, h: Double, time: Double, map: [Double], kind: Kind, material m: Material, phase: Double, faceHeight: Double, settles: Bool) {
+    static func step(_ chain: inout Chain, h: Double, time: Double, map: [Double], kind: Kind, material m: Material, phase: Double, faceHeight: Double, settles: Bool, loop: Double) {
         let ra = map[0], rb = map[1], rc = map[2], rd = map[3]
         let rootX = Double(chain.carried[0]), rootY = Double(chain.carried[1])
         let face = faceHeight * abs(ra * rd - rb * rc).squareRoot()
@@ -395,7 +396,7 @@ public struct RigPieceSwing: Sendable {
             let omega = chain.brake.rate(2 * Double.pi * Double(chain.frequency[i]))
             let s = Double(chain.along[i])
             let pushed = pow(s,lever)
-            let blown = sway != 0 && !sway.isNaN ? sway * s * Self.windAt(time,across - 0.9 * s) * omega * omega : 0
+            let blown = sway != 0 && !sway.isNaN ? sway * s * RigLoopRate.breeze(time,across - 0.9 * s,loop: loop) * omega * omega : 0
             let ux = Double(chain.offset[i * 2]), uy = Double(chain.offset[i * 2 + 1])
             let vx = Double(chain.velocity[i * 2]), vy = Double(chain.velocity[i * 2 + 1])
             var ax = omega * omega * (targetX - ux) - 2 * damping * omega * vx - m.inertia * pushed * Double(chain.carriedAcceleration[i * 2]) + blown

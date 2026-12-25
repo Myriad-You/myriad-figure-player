@@ -1,5 +1,6 @@
 import type { Anime25DArmModel } from '../package/types'
 import type { V3 } from './arm3dMath'
+import { loopRate } from '../motion/loopRate'
 import { add, bspline, carry, HAND_CHAINS, len, lerp, mul, norm, slerp, smoothstep, spin, sub } from './arm3dMath'
 
 /** A gesture arm's model on the playback canvas: the archive's, moved from its layer's corner. */
@@ -183,6 +184,8 @@ export class Arm3DMotion {
   private walkF: number[] = [0]
   private walkA: number[] = [0]
   wanted = false
+  /** The loop its held motion comes round in, seconds; 0 for none. */
+  loop = 0
 
   private readonly figure: boolean
 
@@ -520,9 +523,10 @@ export class Arm3DMotion {
     const ramp = this.sway
     let turn = Math.max(0, this.p.x - 1) * -0.9
     const waveAmp = this.figure ? 0.2 : BUST_WAVE
-    const waveHz = this.figure ? 1.6 : BUST_WAVE_HZ
+    const rate = (hz: number) => loopRate(hz, this.loop, 1)
+    const waveHz = rate(this.figure ? 1.6 : BUST_WAVE_HZ)
     if (this.wave) turn += ramp * waveAmp * Math.sin(this.held * 2 * Math.PI * waveHz)
-    else turn += ramp * (0.025 * Math.sin(this.held * 2 * Math.PI * 0.4) + (this.figure ? 0 : HOLD_DRIFT) * Math.sin(this.held * 2 * Math.PI * 0.13))
+    else turn += ramp * (0.025 * Math.sin(this.held * 2 * Math.PI * rate(0.4)) + (this.figure ? 0 : HOLD_DRIFT) * Math.sin(this.held * 2 * Math.PI * rate(0.13)))
     df = spin(df, turn)
     // The picture draws a wave with the elbow at the waist, the hand by the face: small on a whole figure seen
     // from far. Held, a figure's elbow comes out from the body, the forearm leaning with it.
@@ -535,7 +539,7 @@ export class Arm3DMotion {
     const w = add(e, mul(df, this.foreAt(this.p.x)))
     const wristTurn = turn + this.flick.x + (this.wave
       ? -ramp * (this.figure ? 0.12 : 0.08) * Math.sin(this.held * 2 * Math.PI * waveHz - 0.9)
-      : ramp * (this.figure ? 0 : HOLD_WRIST) * Math.sin(this.held * 2 * Math.PI * 0.21))
+      : ramp * (this.figure ? 0 : HOLD_WRIST) * Math.sin(this.held * 2 * Math.PI * rate(0.21)))
     return { s, e, w, hand: hand.map((o) => add(w, spin(o, wristTurn))) }
   }
 }

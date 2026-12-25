@@ -995,8 +995,11 @@ impl Side {
 
     /// `applyOpacity`: steps the arm to `time` and writes the layers' opacities (`[opacity, …]`
     /// by layer): the gesture's body patch shown, her drawn arm hidden while the model is.
-    pub(crate) fn apply_opacity(&mut self, time: f64, opacities: &mut [[f32; 4]]) {
+    pub(crate) fn apply_opacity(&mut self, time: f64, loop_seconds: f64, opacities: &mut [[f32; 4]]) {
         let Some(shown) = self.shown else { return };
+        for g in &mut self.gestures {
+            g.motion.loop_seconds = loop_seconds;
+        }
         self.dt = self.time.map_or(0.0, |t| (time - t).clamp(0.0, 0.1));
         self.time = Some(time);
         let handover = self.gestures[shown].bound.shape.rest_fore.is_some() && !self.one_look;

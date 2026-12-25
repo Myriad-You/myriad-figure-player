@@ -501,6 +501,30 @@ test('a gesture that holds its hand off its drawing brings it there, a bust\'s w
   }
 })
 
+test('asked for a loop, a waved hand on either side comes round whole in it, and not without one', () => {
+  const apart = (loop?: number) => {
+    const { presenter, outfit, done } = setUp()
+    try {
+      presenter.adopt(outfit({ L: ['wave'], R: ['wave'] }).binding)
+      for (const side of ['L', 'R'] as const) presenter.request(side, 'wave')
+      const seen: Array<ReadonlyArray<readonly number[]>> = []
+      for (let i = 0; i <= 60 * 9.4; i++) {
+        presenter.applyOpacity(i / 60, loop)
+        presenter.applyLift(i / 60)
+        if (i === 60 * 6 || i === Math.round(60 * 9.4)) seen.push(presenter.drawnArms().map(arm => [...arm.now!.frame.pose.w]))
+      }
+      return seen[0]!.map((wrist, side) => Math.hypot(...wrist.map((v, k) => v - seen[1]![side]![k]!)))
+    }
+    finally {
+      done()
+    }
+  }
+  const [looped, own] = [apart(3.4), apart()]
+  assert.equal(looped.length, 2)
+  assert.ok(looped.every(off => off < 1e-3), `${looped} px off after a loop`)
+  assert.ok(own.every(off => off > 0.1), `${own} px off without one`)
+})
+
 test('a bust\'s gesture layer is gone from under an arm put off its drawing, and whole under one left to its gestures', () => {
   const { presenter, outfit, frame, done } = setUp()
   try {

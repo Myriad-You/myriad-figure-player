@@ -53,6 +53,8 @@ export interface LayerDeformationContext {
   anchors: Anime25DPlaybackAnchors
   current: Anime25DDriver
   time: number
+  /** The loop the air comes round in, seconds; 0 or absent for none. */
+  loop?: number
   deformationFrame: Anime25DMouthDeformationFrame & Anime25DExpressionDeformationFrame
   secondaryDeformationFrame: Anime25DSecondaryDeformationFrame
   irisRebound: Anime25DIrisRebound
@@ -322,6 +324,8 @@ export function settleDependentLayers(
   secondaryDeformationFrame: Anime25DSecondaryDeformationFrame,
   time: number,
   current: Anime25DDriver,
+  /** The loop the air comes round in, seconds; 0 for none. */
+  loop = 0,
 ): number {
   let savedUploadBytes = 0
   for (const layer of layers) {
@@ -346,7 +350,7 @@ export function settleDependentLayers(
   // Hosts may be later in draw order. Resolve attachments only after all host
   // vertices include this frame's shell, breathing and hair physics.
   laid.clear()
-  for (const layer of layers) layAttached(layer, secondaryDeformationFrame, time, current)
+  for (const layer of layers) layAttached(layer, secondaryDeformationFrame, time, current, loop)
   laid.clear()
   return savedUploadBytes
 }
@@ -364,10 +368,11 @@ function layAttached(
   secondaryDeformationFrame: Anime25DSecondaryDeformationFrame,
   time: number,
   current: Anime25DDriver,
+  loop: number,
 ): void {
   if (!(layer.neckwearBridge || layer.attachment || layer.piecePhysics) || laid.has(layer)) return
   laid.add(layer)
-  for (const host of layer.attachmentHosts ?? []) layAttached(host, secondaryDeformationFrame, time, current)
+  for (const host of layer.attachmentHosts ?? []) layAttached(host, secondaryDeformationFrame, time, current, loop)
   if (
     layer.neckwearBridge &&
     shouldDeformLayer(layer.source, layer.frameOpacity)
@@ -408,7 +413,7 @@ function layAttached(
     if (layer.earSide) layer.behindFace = earBehindFace(layer.earSide, secondaryDeformationFrame.headTurn?.sine ?? 0)
     leanAnime25DAttachment(layer.attachment, secondaryDeformationFrame, layer.layerTransform)
   }
-  if (layer.piecePhysics && swingsWhole(layer) && drawnFor(layer)) swingOver(layer, layer.piecePhysics, time, current)
+  if (layer.piecePhysics && swingsWhole(layer) && drawnFor(layer)) swingOver(layer, layer.piecePhysics, time, current, loop)
 }
 
 /**
@@ -426,9 +431,9 @@ function drawnFor(layer: Anime25DGpuLayer): boolean {
 }
 
 /** A layer carried whole swung by the chains it is given, over where its host has carried it and its keys have turned it. */
-function swingOver(layer: Anime25DGpuLayer, swing: PiecePhysics, time: number, current: Anime25DDriver): void {
+function swingOver(layer: Anime25DGpuLayer, swing: PiecePhysics, time: number, current: Anime25DDriver, loop: number): void {
   if (!layer.neckwearBridge && !layer.attachmentTurn) layer.deformed.set(layer.rest)
-  swing.apply(time, current.physics, current.hairWind, layer.rest, layer.deformed, layer.layerTransform)
+  swing.apply(time, current.physics, current.hairWind, layer.rest, layer.deformed, layer.layerTransform, loop)
   layer.geometryDirty = layer.vertexBuffer !== null
   // Its keys are laid anew under its next swing, as far as she has turned or not.
   if (layer.attachmentTurn) layer.attachmentTurn.amount = Number.NaN
@@ -506,7 +511,7 @@ export function deformLayers(
       context,
       jellyFor(layer),
     )
-    const swung = !swingsWhole(layer) && Boolean(layer.piecePhysics?.apply(context.time, context.current.physics, context.current.hairWind, layer.rest, layer.deformed, layer.layerTransform))
+    const swung = !swingsWhole(layer) && Boolean(layer.piecePhysics?.apply(context.time, context.current.physics, context.current.hairWind, layer.rest, layer.deformed, layer.layerTransform, context.loop))
     const geometryChanged = based || swung
     if (layer.deformationPlan.cacheable) {
       markAnime25DLayerGeometryUpdated(layer.deformationPlan)

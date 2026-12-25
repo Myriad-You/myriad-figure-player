@@ -51,6 +51,9 @@ fn a_host_is_answered_as_the_typescript_player_answers_it() {
             if each.get("swap").is_some() {
                 her.swap(prepared(case));
             }
+            if let Some(seconds) = each.get("loop") {
+                her.set_loop(seconds.as_f64());
+            }
             for (side, code) in SIDES {
                 if let Some(to) = each.get("aims").and_then(|aims| aims.get(code)) {
                     her.aim_arm(side, aim(to));
@@ -78,5 +81,5 @@ fn a_host_is_answered_as_the_typescript_player_answers_it() {
             }
         }
     }
-    assert!(aimed == 24 && found > 15800, "{aimed} aims, {found} hits");
+    assert!(aimed == 27 && found > 15800, "{aimed} aims, {found} hits");
 }

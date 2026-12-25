@@ -137,6 +137,16 @@ player.setLight(null) // 渐变到关闭
 
 半身像默认在画布下沿直接截断。`player.setBustFade(true)` 后改为在下沿最后 12% 的高度里平滑淡出（smoothstep）。淡出作用在画完的整个人物上，光照也包括在内，所以叠在一起的图层会一起淡出。全身像（包里有 `groundY`）不受影响。宿主如果已经在自己的视图里给人物做了淡出，就不要打开，否则会淡两次。Rust 端是 `Renderer::set_bust_fade`，Swift 端是 `RigSceneRenderer.bustFade`。
 
+### 录成首尾相接的循环（`setLoop`）
+
+举着的手会自己轻轻晃，挥手会来回摆，头发和衣服里有微风（`hairWind`）。这些动作各走各的节奏，录成循环时首尾对不上。`player.setLoop(秒数)` 让它们各自取离原来最近、又能在这段时间里走完整数圈的节奏，录满这么长就能接回开头；`setLoop(null)`（默认）时一切照旧。
+
+- 呼吸固定 3.4 秒一次，所以秒数要取 3.4 的整数倍，并且秒数乘帧率要是整数。每秒 30 或 60 帧时 3.4 秒就行，24 帧时要录 17 秒。循环越短，慢的晃动被带快得越多。
+- 先调用，等手举稳、头发静下来再开始录：节奏一换，手和风会跳到新位置。
+- 只管上面这几样。待机轻晃（`idleSway`）、自动眨眼、哭脸、思考时的转圈贴纸和光照氛围仍按自己的节奏走，录循环时请关掉或由宿主自己对齐。
+
+Rust 端是 `FigurePlayer::set_loop`（或 `FigureCore::set_loop`），Swift 端是 `RigFigurePlayer.setLoop`。
+
 ### 自定义驱动（`Anime25DStage`）
 
 若需自行控制每帧参数写入，可直接构造舞台并传入实现 `Anime25DDriving` 的驱动对象：

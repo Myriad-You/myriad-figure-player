@@ -9,7 +9,7 @@ import { IDENTITY_DRIVER } from '../motion/driver'
 import { FigurePlayer } from '../player/player'
 import { fakeCanvas, installStagePage, newGlLedger } from '../stage/stage.test-support'
 
-interface Play { dt: number, switches: Partial<Anime25DDriver>, frames: Partial<Anime25DDriver>[] }
+interface Play { loop?: number, dt: number, switches: Partial<Anime25DDriver>, frames: Partial<Anime25DDriver>[] }
 interface Run extends Partial<Play> {
   playback: Anime25DPlaybackDocument
   samples: { frame: number, layers: { name: string, placed: number[] }[] }[]
@@ -23,6 +23,7 @@ async function replay(t: TestContext, play: Play, run: Run, each: (at: string, n
   t.after(() => player.dispose())
   player.resize(300, 400, 1)
   await player.loadAtlas('https://figure.test/atlas.png')
+  if (play.loop !== undefined) player.setLoop(play.loop)
   let next = 0
   play.frames.forEach((asked, frame) => {
     player.set({ ...IDENTITY_DRIVER, ...play.switches, ...asked })
@@ -38,13 +39,13 @@ async function replay(t: TestContext, play: Play, run: Run, each: (at: string, n
 
 // The native ports are held to these files, so they have to say what this player does now: a change to how hair swings,
 // its files not written again, would pass here and on both ports.
-for (const name of ['motion', 'wind', 'tails']) {
+for (const name of ['motion', 'wind', 'loop', 'tails']) {
   test(`the swinging the native ports are held to is this player's, to the bit (hair-${name}-oracle.json)`, async (t) => {
     t.after(installStagePage(fakePage({ width: 64, height: 64 })))
     const oracle = read(name)
-    assert.equal(oracle.runs.length, name === 'tails' ? 4 : 2)
+    assert.equal(oracle.runs.length, { motion: 2, wind: 2, loop: 1, tails: 4 }[name])
     for (const [i, run] of oracle.runs.entries()) {
-      const play = { dt: run.dt ?? oracle.dt!, switches: run.switches ?? oracle.switches!, frames: run.frames ?? oracle.frames! }
+      const play = { loop: oracle.loop, dt: run.dt ?? oracle.dt!, switches: run.switches ?? oracle.switches!, frames: run.frames ?? oracle.frames! }
       await replay(t, play, run, (at, _, own, recorded) => {
         assert.equal(own.length, recorded.length)
         const off = recorded.findIndex((value, n) => Math.fround(value) !== own[n])
