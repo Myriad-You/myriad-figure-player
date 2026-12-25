@@ -647,8 +647,10 @@ fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_ou
         assert_eq!(whole[(y * 60 + 30) * 4], 0, "{y}");
     }
     // What comes to the foot aslant keeps its slant, coming in as going out.
-    let (out, _) = cut(vec![[0.0, 0.0], [10.0, 0.0], [50.0, 80.0], [0.0, 80.0]]);
+    let slant = vec![[0.0, 0.0], [10.0, 0.0], [50.0, 80.0], [0.0, 80.0]];
+    let (out, _) = cut(slant.clone());
     assert!(out[(60 * 50 + 33) * 4] > 200, "{}", out[(60 * 50 + 33) * 4]);
+    assert!(cut(slant.into_iter().rev().collect()).0 == out, "whichever way round it is drawn");
     let (into, _) = cut(vec![[0.0, 0.0], [50.0, 0.0], [10.0, 80.0], [0.0, 80.0]]);
     assert_eq!(into[(75 * 50 + 17) * 4..(75 * 50 + 17) * 4 + 2], [0, 0]);
 }

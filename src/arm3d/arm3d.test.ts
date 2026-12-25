@@ -765,8 +765,10 @@ test('a held arm is cut away under an elbow drawn a few pixels off the picture\'
     const whole = clip(80).pixels
     for (let y = 60; y < 80; y += 1) assert.equal(whole[(y * 60 + 30) * 4], 0, `${y}`)
     // What comes to the foot aslant keeps its slant, coming in as going out.
-    const out = cut([[0, 0], [10, 0], [50, 80], [0, 80]])
+    const slant: Array<[number, number]> = [[0, 0], [10, 0], [50, 80], [0, 80]]
+    const out = cut(slant)
     assert.ok(out.pixels[(60 * out.rect.w + 33) * 4] > 200)
+    assert.deepEqual(cut(slant.toReversed()).pixels, out.pixels, 'whichever way round it is drawn')
     const into = cut([[0, 0], [50, 0], [10, 80], [0, 80]])
     assert.deepEqual([...into.pixels.slice((75 * into.rect.w + 17) * 4, (75 * into.rect.w + 17) * 4 + 2)], [0, 0])
   } finally {

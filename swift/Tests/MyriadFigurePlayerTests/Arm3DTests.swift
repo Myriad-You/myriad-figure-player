@@ -1192,8 +1192,11 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let whole = try clip(80)
     for y in 60..<80 { #expect(whole.pixels[(y * 60 + 30) * 4] == 0, "\(y)") }
     // What comes to the foot aslant keeps its slant, coming in as going out.
-    let out = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(10, 0), Arm3D.P2(50, 80), Arm3D.P2(0, 80)])
+    let slant: [Arm3D.P2] = [Arm3D.P2(0, 0), Arm3D.P2(10, 0), Arm3D.P2(50, 80), Arm3D.P2(0, 80)]
+    let out = try cutOf(slant)
     #expect(out.pixels[(60 * 50 + 33) * 4] > 200)
+    let round = try cutOf(Array(slant.reversed()))
+    #expect(round.pixels == out.pixels, "whichever way round it is drawn")
     let into = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(50, 0), Arm3D.P2(10, 80), Arm3D.P2(0, 80)])
     #expect(Array(into.pixels[(75 * 50 + 17) * 4..<(75 * 50 + 17) * 4 + 2]) == [0, 0])
 }
