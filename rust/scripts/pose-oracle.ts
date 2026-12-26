@@ -268,8 +268,8 @@ const CASES: Case[] = [
   },
   {
     // Turned either way: the earring on her long ear, two pieces of it one below the other, stays before her face, and the
-    // one on the other side goes behind it, a cat's ear drawn in one layer with the plain ear it hangs from, and with it
-    // its chain, whose middle alone is on no side.
+    // one on the other side does too, a cat's ear drawn in one layer with the plain ear it hangs from: the chain it touches
+    // runs over her face.
     name: 'an earring on a long ear',
     figure: TEST,
     changes: [
@@ -282,6 +282,18 @@ const CASES: Case[] = [
       added('nose', { name: 'chain', role: 'earwear', group: 'head', x: 100, y: 226, w: 114, h: 8 }),
     ],
     stretches: [{ driver: { headYaw: -1 }, frames: 40 }, { driver: { headYaw: 1 }, frames: 60 }],
+  },
+  {
+    // An earring beside her face and the chain it touches, clear of it: behind it with her head turned that side away, still
+    // as she comes nearly back, before it once she is, and still as she turns as little again.
+    name: 'an earring beside her face',
+    figure: TEST,
+    changes: [
+      [['turnKeyforms'], KEYS],
+      added('nose', { name: 'drop', role: 'earwear', group: 'head', x: 212, y: 150, w: 12, h: 90 }),
+      added('nose', { name: 'chain', role: 'earwear', group: 'head', x: 214, y: 226, w: 40, h: 8 }),
+    ],
+    stretches: [{ driver: { headYaw: 1 }, frames: 40 }, { driver: { headYaw: 0.05 }, frames: 90 }, { driver: { headYaw: 0 }, frames: 90 }, { driver: { headYaw: 0.05 }, frames: 90 }],
   },
   {
     // (Her irides' place in the atlas, two drawings apart, for a pin either side of her face: a layer each.)

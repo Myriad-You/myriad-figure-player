@@ -254,13 +254,50 @@ fn long_ear(side: f32, playback: &Playback) -> bool {
     })
 }
 
+/// An earring drawn over her face by more than this share of it lies on it; one beside it only touches its edge
+/// (`LIES_ON_FACE`).
+const LIES_ON_FACE: f64 = 0.02;
+
+/// `liesOnFace`: whether an earring, all its layers together (`pieces`), is drawn over her face at rest: it stays there,
+/// in front, however her head turns.
+fn lies_on_face<'a>(pieces: impl Iterator<Item = &'a Layer>, face: &Layer, atlas: &Atlas) -> bool {
+    let Some(skin) = Image::of(face, atlas) else { return false };
+    let [face_x, face_y, face_w, face_h] = face.rect();
+    let (mut drawn, mut over) = (0usize, 0usize);
+    for piece in pieces {
+        let Some(image) = Image::of(piece, atlas) else { continue };
+        let [x, y, w, h] = piece.rect();
+        for row in 0..image.height {
+            for column in (0..image.width).filter(|&column| image.alpha(column, row) >= 128) {
+                drawn += 1;
+                let across = ((x + ((column as f64 + 0.5) * w) / image.width as f64 - face_x) * skin.width as f64 / face_w).floor();
+                let down = ((y + ((row as f64 + 0.5) * h) / image.height as f64 - face_y) * skin.height as f64 / face_h).floor();
+                if across < 0.0 || down < 0.0 || across >= skin.width as f64 || down >= skin.height as f64 {
+                    continue;
+                }
+                over += usize::from(skin.alpha(across as usize, down as usize) >= 128);
+            }
+        }
+    }
+    over as f64 > drawn as f64 * LIES_ON_FACE
+}
+
+/// An earring on a side of her head, and whether it is behind her face now.
+#[derive(Debug, Clone)]
+struct Beside {
+    layer: usize,
+    /// +1 on the right of the picture (`earSideOf`).
+    side: f32,
+    behind: bool,
+}
+
 /// Her swinging earrings.
 #[derive(Debug, Clone)]
 pub(crate) struct Earwear {
     earrings: Vec<Earring>,
-    /// The earrings on a side of her head, +1 the right of the picture (`earSideOf`): not one in front of her face, nor
-    /// on a long ear (`long_ear`), which never go behind it.
-    sides: Vec<(usize, f32)>,
+    /// The earrings on a side of her head: not one in front of her face or drawn over it (`lies_on_face`), nor on a long
+    /// ear (`long_ear`), which never go behind it.
+    sides: Vec<Beside>,
 }
 
 impl Earwear {
@@ -269,6 +306,14 @@ impl Earwear {
         let face_height = face.height() as f64;
         let mut earrings = Vec::new();
         let mut sides = Vec::new();
+        let groups = crate::attach::earring_groups(playback, &playback.attachments);
+        let skin = playback.layers.iter().find(|l| l.role == "face");
+        // By all the layers it is drawn in (`earringSide`).
+        let on_face = |layer: usize| {
+            let group = groups.iter().find(|group| group.iter().any(|&k| playback.attachments[k].0 == layer));
+            let pieces = group.map_or_else(|| vec![layer], |group| group.iter().map(|&k| playback.attachments[k].0).collect());
+            skin.zip(atlas).is_some_and(|(skin, atlas)| lies_on_face(pieces.iter().map(|&i| &playback.layers[i]), skin, atlas))
+        };
         for (index, layer) in playback.layers.iter().enumerate() {
             if mesh.ranges.get(index).is_none_or(|r| r.is_none()) || layer.cut.is_some() {
                 continue;
@@ -285,8 +330,8 @@ impl Earwear {
             let image = atlas.and_then(|atlas| Image::of(layer, atlas));
             let anchor = [hold.anchor[0] as f32, hold.anchor[1] as f32];
             let out = (anchor[0] - face.center().0) / ((face.x1 - face.x0) / 2.0).max(1.0);
-            if earwear && out.abs() >= 0.3 && !long_ear(out.signum(), playback) {
-                sides.push((index, out.signum()));
+            if earwear && out.abs() >= 0.3 && !long_ear(out.signum(), playback) && !on_face(index) {
+                sides.push(Beside { layer: index, side: out.signum(), behind: false });
             }
             // By chains it is given it bends instead (`carried_swing`).
             if crate::given_chains::of(layer, playback.part_profile.as_ref()).is_some() {
@@ -372,18 +417,15 @@ impl Earwear {
         self.earrings.iter().find(|e| e.layer == layer).and_then(|e| e.hang.as_ref()).map(|h| &h.weights[..])
     }
 
-    /// The earrings her head's turn (`sine`, toward +x) takes behind her face: from about 6° of
-    /// turn away to 20° (`earBehindFace`).
-    pub fn behind(&self, sine: f64) -> Vec<(usize, f32)> {
-        let (from, hidden) = (6f64.to_radians().sin(), 20f64.to_radians().sin());
-        self.sides
-            .iter()
-            .filter_map(|&(layer, side)| {
-                let t = ((side as f64 * sine - from) / (hidden - from)).clamp(0.0, 1.0);
-                let b = (t * t * (3.0 - 2.0 * t)) as f32;
-                (b > 0.0).then_some((layer, b))
-            })
-            .collect()
+    /// The earrings her face hides what it covers of, her head turned by `sine` toward +x: each from its side's turning
+    /// away by 2° until it is back within 0.5°, so a head held still by either does not go back and forth
+    /// (`earBehindFace`). Beside her face at rest, it is nowhere on it yet as that begins.
+    pub fn behind(&mut self, sine: f64) -> Vec<(usize, f32)> {
+        let (from, to) = (2f64.to_radians().sin(), 0.5f64.to_radians().sin());
+        for e in &mut self.sides {
+            e.behind = e.side as f64 * sine >= (if e.behind { to } else { from });
+        }
+        self.sides.iter().filter(|e| e.behind).map(|e| (e.layer, 1.0)).collect()
     }
 
     #[cfg(test)]

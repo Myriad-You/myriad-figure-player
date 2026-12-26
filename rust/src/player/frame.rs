@@ -135,13 +135,26 @@ pub enum Clip {
     FaceCoverage,
 }
 
+/// Where a draw of what is seen from behind her face is made, all of it there and nothing elsewhere: her face's soft edge
+/// is laid over the one, and each pixel is drawn by one of the two. A host that does not read it (`Draw::by_face`) leaves
+/// out the first (`DrawKind::Behind`), and so draws such a layer once, whole, in its own place; drawing both, its soft edges
+/// come out heavier, and it lies over what is drawn between it and her face.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ByFace {
+    /// Only where her face's coverage channel is at least `painted`: just before her face (`DrawKind::Behind`).
+    On { painted: f32 },
+    /// Only where it is less: in its own place.
+    Past { painted: f32 },
+}
+
 /// Why a layer is drawn where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawKind {
     /// In its place in the order; part way of a switch (docs/format.md §5.15.1), in both its places, each at a share of
     /// its opacity.
     Own,
-    /// Again just before her face, as much as it is seen from behind it (`Pose::behind`); faded from its own place.
+    /// Again just before her face, where that hides it (`Pose::behind`, `ByFace::On`): in its own place it is drawn only
+    /// past it (`ByFace::Past`).
     Behind,
     /// Her back hair again just after her face, as her scalp over it (`Clip::Crown`).
     Crown,
@@ -161,6 +174,8 @@ pub struct Draw {
     /// Multiplies the colour (not alpha) before the opacity.
     pub tint: [f32; 3],
     pub clip: Clip,
+    /// Besides `clip`, for what is seen from behind her face.
+    pub by_face: Option<ByFace>,
     /// It fades as `Layout::neck` says.
     pub neck_fade: bool,
 }
@@ -197,7 +212,8 @@ pub struct AtlasPatch {
 
 /// A glint on a piece of her jewellery (`crate::glint`): the star of `Layout::star` drawn on a square right after its
 /// piece's own draw, blended as a draw is (premultiplied), its colour multiplied by `tint` and then everything by
-/// `opacity`. What is drawn over its piece covers it.
+/// `opacity`; only past her face, as its piece's own draw is, where that is `ByFace::Past`. What is drawn over its piece
+/// covers it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Glint {
     /// Its piece's layer.
@@ -309,13 +325,28 @@ pub fn body_point(pose: &Pose, p: [f32; 2]) -> [f32; 2] {
     [f[0] + (p[0] - f[0]) / (1.0 + gradient).sqrt(), p[1] - amount * t * t * (3.0 - 2.0 * t)]
 }
 
-/// Which of `count` layers are drawn at all, by their `states` (`opacity · (1 − behind)` first):
+/// Which of `count` layers are drawn at all, by their `states` (its opacity first):
 /// none fainter than 0.004, as `drawLayer` and `redrawAnime25DLayers` leave them out, but those
 /// `retained` (an eye white, which `drawLayer` keeps; nothing `redrawAnime25DLayers` draws is one).
 /// Drawing one that shows nothing is not quite drawing nothing: where it lies a pixel can come out a
 /// level off.
 pub(crate) fn drawn(states: &[[f32; 4]], retained: &[bool], count: usize) -> Vec<bool> {
     (0..count).map(|i| retained.get(i).copied().unwrap_or(false) || !states.get(i).is_some_and(|s| s[0] < 0.004)).collect()
+}
+
+/// Where her face is painted at least this much it is what hides, its soft edge laid over what is behind it
+/// (`FACE_PAINTED`).
+pub(crate) const FACE_PAINTED: f32 = 1.0 / 16.0;
+
+/// Her `face` as what is behind it is hidden by it, and how opaque it is by `states`; none while it is not drawn (`markFace`).
+pub(crate) fn hiding_face(face: Option<usize>, spans: &[Range<u32>], states: &[[f32; 4]]) -> Option<(usize, f32)> {
+    let face = face?;
+    states.get(face).map(|s| s[0]).filter(|opacity| *opacity >= 0.004 && !spans[face].is_empty()).map(|opacity| (face, opacity))
+}
+
+/// The layers `pose` has seen from behind her face that are drawn at all, and how opaque (`seenFromBehind`).
+pub(crate) fn behind_face(pose: &Pose, states: &[[f32; 4]]) -> impl Iterator<Item = (usize, f32)> {
+    pose.behind.iter().filter(|(_, b)| *b != 0.0).filter_map(|&(i, _)| Some((i, states.get(i)?[0]))).filter(|(_, opacity)| *opacity >= 0.004)
 }
 
 /// Her `crown` (face, back hair, band) where her scalp is drawn again over her face this frame: not over a face not
@@ -329,20 +360,14 @@ pub(crate) fn crowned(crown: Option<(usize, usize, [f32; 4])>, count: usize, dra
 pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh: &Mesh, pose: &Pose) -> (Vec<MaskDraw>, Vec<Draw>) {
     let layer_count = fixed.spans.len();
     let count = pose.layers.len().min(layer_count);
-    // What is seen from behind the face fades from its place as it shows behind it, and is drawn again there.
-    let mut states = pose.layers[..count].to_vec();
-    let mut behind = Vec::new();
-    for &(i, b) in pose.behind.iter().filter(|_| fixed.face.is_some()) {
-        if let Some(state) = states.get_mut(i) {
-            state[0] *= 1.0 - b;
-            if b >= 0.004 && state[0] >= 0.004 {
-                behind.push((i, state[0]));
-            }
-        }
-    }
+    let states = pose.layers[..count].to_vec();
     // None too faint to draw (`drawLayer`), nor her scalp drawn again over a face not drawn or too faint itself.
     let drawn = drawn(&states, &fixed.retained, layer_count);
     let crown = crowned(fixed.crown, count, &drawn, &pose.layers);
+    // What is seen from behind her face is drawn just before it where they share, and in its own place past it.
+    let hiding = hiding_face(playback.layers.iter().position(|l| l.role == "face"), &fixed.spans, &states);
+    let behind: Vec<(usize, f32)> = behind_face(pose, &states).filter(|_| hiding.is_some()).collect();
+    let painted = hiding.map_or(0.0, |(_, opacity)| FACE_PAINTED / opacity);
     let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..layer_count).collect());
     let stack = crate::draw_switches::switched_stack(&sequence, playback.drawing.as_deref(), &pose.switched, |i| fixed.spans.get(i).is_some_and(|span| !span.is_empty()), None);
     let brows_after = (pose.brows_over_hair > 0.0 && !fixed.brows.is_empty() && !fixed.head_face.is_empty())
@@ -363,6 +388,9 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
         for &face in &fixed.head_face {
             masks.push(MaskDraw { layer: face, triangles: vec![fixed.spans[face].clone()], channel: Channel::FaceCoverage, weight: 1.0 });
         }
+    }
+    if let Some((face, _)) = hiding.filter(|(face, _)| !behind.is_empty() && (brows_after.is_none() || !fixed.head_face.contains(face))) {
+        masks.push(MaskDraw { layer: face, triangles: vec![fixed.spans[face].clone()], channel: Channel::FaceCoverage, weight: 1.0 });
     }
     for (layer, triangles) in eye_white_runs(playback, mesh) {
         let s = state(layer);
@@ -400,6 +428,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
                     opacity: opacity * share,
                     tint: tint(b),
                     clip: Clip::None,
+                    by_face: Some(ByFace::On { painted }),
                     neck_fade: false,
                 }));
             }
@@ -413,6 +442,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             opacity: s[0] * share,
             tint: tint(i),
             clip: eye_clip(s),
+            by_face: behind.iter().any(|(b, _)| *b == i).then_some(ByFace::Past { painted }),
             neck_fade: false,
         }));
         if let Some((_, back, band)) = crown.filter(|_| at_face && shown) {
@@ -424,6 +454,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
                 opacity: state(back)[0],
                 tint: tint(back),
                 clip,
+                by_face: None,
                 neck_fade: false,
             });
         }
@@ -437,6 +468,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
                     opacity: opacity * share,
                     tint: tint(brow),
                     clip: Clip::FaceCoverage,
+                    by_face: None,
                     neck_fade: false,
                 }));
             }

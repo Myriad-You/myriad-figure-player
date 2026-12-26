@@ -7,7 +7,7 @@ import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { BustFade } from '../render/bustFade'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
 import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT } from '../light/light'
-import { drawAnime25DFrame, redrawAnime25DLayers } from '../render/renderer'
+import { drawAnime25DFrame, markAnime25DFace, redrawAnime25DLayers } from '../render/renderer'
 import { switchedStack } from './drawSwitches'
 
 /** All that drawing one frame takes: the live figure's, or a pose's. */
@@ -54,6 +54,11 @@ export function drawFrame(parts: DrawingParts, atlas: WebGLTexture | null, frame
   // A modelled arm goes onto the surface as it goes onto the figure, flat and in front of all the rest: what lies
   // behind a raised hand (hair, the body's edge) is not the hand's surface.
   const kept = surface && parts.lighting.surfaceTarget()
+  if (surface && kept && frame.arms.length > 0) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, kept)
+    markAnime25DFace(gl, program, bindings, layers, surface, frame.renderFrame)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
   parts.armVariants.drawModelled(frame.arms, gl.drawingBufferWidth, gl.drawingBufferHeight,
     (layers, cut) => redrawAnime25DLayers(gl, program, bindings, switched(layers), atlas, frame.renderFrame, cut),
     surface && kept ? { framebuffer: kept, height: FIGURE_ARM_HEIGHT, hand: FIGURE_HAND_HEIGHT, redraw: (layers) => redrawAnime25DLayers(gl, program, bindings, switched(layers), surface, frame.renderFrame, 0, true) } : null)

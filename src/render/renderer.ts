@@ -386,7 +386,8 @@ function drawLayer(
  * shoulder stays in front of it. `cut`, only where they are at least that
  * opaque (to mark where they are drawn, not to draw them). With `surface`, `atlasTexture` is the light atlas and
  * they are drawn as the figure's surface is: no tint, and none that carries a texture of its own. One seen from behind
- * the face (behindFace) is still only past it, by the mark the frame left (FACE_STENCIL), within the caller's own mark.
+ * the face (behindFace) is still only past it, by the mark the frame left (FACE_STENCIL; on the surface, markAnime25DFace),
+ * within the caller's own mark.
  */
 export function redrawAnime25DLayers(
   gl: WebGL2RenderingContext,
@@ -707,13 +708,35 @@ function markFace(
   gl.colorMask(false, false, false, false)
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
   bindLayerUniforms(gl, bindings, face, frame)
-  gl.uniform1f(bindings.cut, FACE_PAINTED)
+  gl.uniform1f(bindings.cut, FACE_PAINTED / face.frameOpacity)
   gl.bindVertexArray(face.vao)
   gl.drawElements(gl.TRIANGLES, face.indexCount, gl.UNSIGNED_SHORT, 0)
   if (work) work.drawCalls += 1
   gl.colorMask(true, true, true, true)
   gl.disable(gl.STENCIL_TEST)
   return true
+}
+
+/**
+ * Marks the face (FACE_STENCIL) in a buffer other than the frame's own, bound now, for what is drawn again there
+ * (redrawAnime25DLayers): the figure's surface, whose stencil the frame's own mark is not in. Nothing to do while
+ * nothing is seen from behind the face.
+ */
+export function markAnime25DFace(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  bindings: Readonly<Anime25DRendererBindings>,
+  layers: readonly Anime25DRenderableLayer[],
+  atlasTexture: WebGLTexture,
+  frame: Readonly<Anime25DRenderFrame>,
+): void {
+  if (!layers.some(seenFromBehind)) return
+  gl.useProgram(program)
+  gl.activeTexture(gl.TEXTURE0)
+  gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
+  markFace(gl, bindings, layers, frame, atlasTexture)
+  gl.bindVertexArray(null)
+  if (bindings.atlasLevels) gl.bindSampler(0, null)
 }
 
 /** Keeps what is drawn next to where the face is marked (`onFace`), or to where it is not; until the test is disabled. */

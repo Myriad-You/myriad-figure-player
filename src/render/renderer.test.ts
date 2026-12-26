@@ -592,6 +592,24 @@ test('a layer seen from behind the face is drawn whole: where the face is painte
   assert.ok(calls.filter(call => call.startsWith('uniform1f:opacity')).every(call => call === 'uniform1f:opacity:1'))
 })
 
+test('the face hides what is behind it by how much of it shows: a fading face from a fuller pixel of its picture', () => {
+  const cuts = (opacity: number) => {
+    const calls: string[] = []
+    let boundVao = 'none'
+    const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+    const set = gl.uniform1f
+    const seen: number[] = []
+    Object.assign(gl, { uniform1f: (at: unknown, value: number) => { if (at === fakeBindings().cut && value > 0) seen.push(value); set.call(gl, at as WebGLUniformLocation, value) } })
+    drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), [renderLayer('face', 'face', opacity, 18), { ...renderLayer('drop', 'earwear', 1, 6), behindFace: 0.5 }], 'atlas' as unknown as WebGLTexture, null, {
+      viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+    })
+    return { seen, drops: calls.filter(call => call === 'draw:drop:6').length }
+  }
+  // (Behind it by half, as an older pose may say, is behind it.)
+  assert.deepEqual(cuts(1), { seen: [1 / 16], drops: 2 })
+  assert.deepEqual(cuts(0.5), { seen: [1 / 8], drops: 2 })
+})
+
 test('over a modelled arm a layer seen from behind the face is drawn again only past the face, within the arm\'s mark', () => {
   const calls: string[] = []
   let boundVao = 'none'

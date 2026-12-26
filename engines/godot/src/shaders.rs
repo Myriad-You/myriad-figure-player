@@ -11,8 +11,10 @@ render_mode blend_premul_alpha, unshaded;
 uniform sampler2D atlas : filter_linear_mipmap, repeat_disable;
 // The mask channel this draw is clipped by, the size of her canvas in it.
 uniform sampler2D mask : filter_linear, repeat_disable;
-// 0 not clipped, 1 by the mask, 2 by the mask and her scalp's band.
+// 0 not clipped, 1 by the mask, 2 by the mask and her scalp's band, 3 only where the mask is at least `painted`, 4 only
+// where it is not.
 uniform int clip = 0;
+uniform float painted = 0.0;
 uniform vec2 canvas_size = vec2(1.0);
 // Her scalp over her face: (start, end) of the band down the back hair's height, its place in the atlas (y, h).
 uniform vec4 crown = vec4(0.0);
@@ -67,7 +69,10 @@ void fragment() {
 	vec4 color = atlas_at(UV);
 	color.rgb *= draw_state.rgb;
 	float k = draw_state.a;
-	if (clip >= 1) {
+	if (clip >= 3) {
+		// All of it where her face covers enough to hide it (3), or everywhere else (4).
+		k *= (texture(mask, canvas_uv).a >= painted) == (clip == 3) ? 1.0 : 0.0;
+	} else if (clip >= 1) {
 		k *= texture(mask, canvas_uv).a;
 	}
 	if (clip == 2 && crown.y > crown.x) {

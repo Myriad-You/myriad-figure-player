@@ -49,6 +49,32 @@ private func ornament(width: Int = 20, height: Int = 40, pinned: Range<Int> = 0.
     #expect(start(nil) == nil)
 }
 
+@Test func theFaceHidesAFarEarringFromALittleWayOutUntilItIsBack() {
+    func behind(_ side: Double, _ degrees: Double, _ before: Bool = false) -> Bool { RigEarwearPhysics.behindFace(side: side,turnSine: sin(degrees * .pi / 180),before: before) }
+    #expect(behind(1,30) && !behind(-1,30) && behind(-1,-30) && !behind(1,0) && !behind(1,0,true))
+    // Swaying about where it changes, it changes once.
+    var was = false
+    let seen = [0, 1.5, 2.1, 1.9, 2.1, 1.5, 2.5, 8, 13, 8, 2, 0.5, -0.1, 0.5, 1.9, -3].map { degrees -> Bool in was = behind(1,degrees,was); return was }
+    #expect(seen.map { $0 ? 1 : 0 } == [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0])
+}
+
+@Test func anEarringDrawnOverTheFaceLiesOnItWithAllItsLayers() throws {
+    func source(_ id: Int, _ x: Double, _ y: Double, _ w: Double, _ h: Double) throws -> RigLayerAttachment.Source {
+        let atlas = #""atlas":{"x":0,"y":0,"w":1,"h":1}"#
+        let json = #"{"name":"\#(id)","role":"\#(id == 0 ? "face" : "earwear")","group":"head","x":\#(x),"y":\#(y),"w":\#(w),"h":\#(h),"z":0,"depth":1,"strands":[],\#(atlas)}"#
+        return .init(layer: try JSONDecoder().decode(RigPlaybackDocument.Layer.self,from: Data(json.utf8)),id: id)
+    }
+    let face = try source(0,300,200,400,400)
+    func solid(_ w: Int, _ h: Int) -> RigContactRaster { .init(width: w,height: h,pixels: .init(repeating: 255,count: w * h * 4)) }
+    func over(_ at: [Double], _ read: RigLayerAttachment.ReadPixels? = nil) throws -> Bool {
+        let drops = try at.enumerated().map { try source($0.offset + 1,$0.element,400,50,100) }
+        return RigEarwearPhysics.liesOnFace(drops,face: face,readPixels: read ?? { $0.id == 0 ? solid(200,200) : solid(25,50) })
+    }
+    #expect(try !over([250]) && !over([700]) && over([260]) && over([280]) && over([400]))
+    #expect(try over([250,400]))
+    #expect(try !over([280]) { $0.id == 0 ? solid(200,200) : nil } && !over([280]) { $0.id == 0 ? nil : solid(25,50) })
+}
+
 @Test func whatHangsFromAHeadOrnamentSwingsFromWhereItStartsToHang() throws {
     // Pendula alike but for where they hang from: one hung from the bottom of its pinned piece swings there whatever
     // anchor it is given, as one with no such point given that anchor does.

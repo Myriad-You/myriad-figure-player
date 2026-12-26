@@ -214,11 +214,32 @@ extension RigEarwearPhysics {
                 && (side > 0 ? ear.x + ear.w - face.x1 : face.x0 - ear.x) > 0.5 * (face.x1 - face.x0) / 2
         }
     }
-    /// earBehindFace (layerFrameDeformation.ts:437): an earring goes behind the face as the head turns its side away,
-    /// from about 6° of turn to 20°; a computed turn (11°) barely starts it, a keyed one (30°) hides it.
-    public static func behindFace(side: Double,turnSine: Double) -> Double {
-        let from = sin(6 * Double.pi / 180), hidden = sin(20 * Double.pi / 180)
-        let t = max(0,min(1,(side * turnSine - from) / (hidden - from)))
-        return t * t * (3 - 2 * t)
+    /// liesOnFace (earwearPhysics.ts): whether an earring, all its layers together (`pieces`), is drawn over the face at rest
+    /// by more than a fiftieth of it (one beside it only touches its edge): it stays there, in front, however the head turns.
+    static func liesOnFace(_ pieces: [RigLayerAttachment.Source],face: RigLayerAttachment.Source,readPixels: @escaping RigLayerAttachment.ReadPixels) -> Bool {
+        guard let skin = RigLayerAttachment.image(face,readPixels) else { return false }
+        var drawn = 0, over = 0
+        for piece in pieces {
+            guard let image = RigLayerAttachment.image(piece,readPixels) else { continue }
+            for row in 0..<image.height {
+                for column in 0..<image.width where image.pixels[(row * image.width + column) * 4 + 3] >= 128 {
+                    drawn += 1
+                    let px: Double = piece.x + ((Double(column) + 0.5) * piece.w) / Double(image.width)
+                    let py: Double = piece.y + ((Double(row) + 0.5) * piece.h) / Double(image.height)
+                    let x: Double = (((px - face.x) * Double(skin.width)) / face.w).rounded(.down)
+                    let y: Double = (((py - face.y) * Double(skin.height)) / face.h).rounded(.down)
+                    guard x >= 0, y >= 0, x < Double(skin.width), y < Double(skin.height) else { continue }
+                    let at: Int = Int(y) * skin.width + Int(x)
+                    if skin.pixels[at * 4 + 3] >= 128 { over += 1 }
+                }
+            }
+        }
+        return Double(over) > Double(drawn) * 0.02
+    }
+    /// earBehindFace (layerFrameDeformation.ts): whether the face hides what it covers of an earring: from the head's
+    /// turning its side away by 2° until it is back within 0.5° (`before`: whether it did), so a head held still by either
+    /// does not go back and forth. Beside the face at rest, it is nowhere on it yet as that begins.
+    public static func behindFace(side: Double,turnSine: Double,before: Bool = false) -> Bool {
+        side * turnSine >= sin((before ? 0.5 : 2) * Double.pi / 180)
     }
 }

@@ -305,10 +305,15 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   draw `draws` in order over a transparent target with premultiplied blending (one, one minus source alpha),
   multiplying the sampled colour by `tint` and then everything by `opacity`, and clipping by the mask as `Clip`
   says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow shown
-  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. Right after the draw a
+  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. What is seen from behind her
+  face (an earring on the side her head turns away) is there twice, whole each time, with `by_face` saying where:
+  `On`, just before her face, only where the face's coverage is at least `painted`, so that the face's own soft edge is
+  laid over it, and `Past`, in its own place, only where it is less. A plugin that does not read `by_face` leaves out
+  the first (`DrawKind::Behind`), and so draws it once, whole, in its own place, as before her head turned; drawing both,
+  its soft edges come out heavier, and it lies over what is drawn between it and her face. Right after the draw a
   glint names, draw the star on its square (two triangles, `0, 1, 2` and `2, 1, 3`, the star's corners at its
   corners, read at its full size with bilinear filtering and no mipmaps), blended and multiplied as a draw is and
-  not clipped; what is drawn after covers it. A host may fade a bust's
+  not clipped, but past the face only where the draw it names is `Past` it; what is drawn after covers it. A host may fade a bust's
   lower edge as `bottom_fade` says (off by default, as the TypeScript player draws the cut). Upload the atlas as it
   is (no sRGB decode) and blend in gamma space, as the player does; sample its mipmaps no coarser than level 1.5
   (its regions are 8 pixels apart). That is what the TypeScript player draws, step by step, but for what
