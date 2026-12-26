@@ -414,6 +414,7 @@ Every version holds the same content besides its identity, with two exceptions: 
 | `editRecord` | record | no | §5.13 |
 | `editBase` | string | no | §5.13 |
 | `pieces` | record | no; from version 9 | §5.14.3 |
+| `madeFrom` | record | no | §5.16 |
 
 Package-wide limits that span several blocks are collected in §5.12.
 
@@ -1671,6 +1672,41 @@ one key between them, a move and a stretch, and the stretch is of the lips as th
 
 A layer `ownFace` names is moved by this and by none of the eye and mouth rules of §5.3.2; the expressions that change
 an eye or a mouth for another drawing (dizzy, squeezed, silly, crying) change these for it too.
+
+### 5.16 `madeFrom`: what the figure was converted from
+
+Optional, in every version; not read by the player, not checked by the validator. Written by a program that makes a
+package out of a character in another format: whose work the character is and on what terms, so that this goes where the
+package goes. The character is named here only. It is not added to the identity's credits (§4), which name what the
+package is made with and which version 7 cannot add to.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `format` | string | yes | The format converted from: the extension of its files, in lower-case ASCII, without the dot. At most 64 characters. |
+| `name` | string | no | The character's name |
+| `author` | record | no | `name` (string, required; several authors in one line) and `url` (string, optional) |
+| `license` | record | no | `id` (string: an SPDX identifier where there is one), `url` (string) and `text` (string: what the source itself says of its terms), each optional, at least one present |
+| `watermark` | record | no | The mark the source asks to be shown with the character: `kind`, `text` and `center`, as below |
+| `lost` | record | no | What the conversion left out, in the converting program's own fields. Any other program carries it and does not interpret it. |
+
+`license.text` is at most 65536 UTF-16 code units, and every other string here but `format` and those in `lost` at most
+512. Of terms longer than that, `text` holds the beginning and says at its end that it was cut.
+
+`watermark.kind` is `"none"` (the source asks for no mark), `"text"` (the words of `text`, then required) or the name
+the source format has for a mark of its own. With a mark of its own, `center` (boolean) says whether it is asked for
+over the middle of the figure as well as beside it; absent, it is `true`. A host that does not know a `kind` treats the
+figure as one that asks for a mark it cannot draw, never as `"none"`.
+
+- A field the source says nothing about is left out: the writer makes none up. Where the source format itself says what
+  leaving something out means, the writer writes that meaning out.
+- The player draws no mark. A host that shows or passes on the figure sees to the mark and the terms itself, and does
+  not take a missing `license` for permission.
+- Anyone may have written a package. A host takes a field that is not of its type here for absent, shows the strings as
+  plain text, with the whole of a shortened `license.text` still to be had, and makes a link of a `url` only when it is
+  an `https:` one without a user name or password.
+- A program that changes the package or writes it in another version (§3.4) carries the field unchanged.
+- It speaks of the figure as a whole. It does not say that every layer is that character's, and a program that takes
+  layers into another package does not bring their terms along by it, and sees to that itself.
 
 ## 6. Pose corrections
 
