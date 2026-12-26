@@ -759,17 +759,18 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
                                     atlasData: atlasPNG(patches: [(rect: [48, 16, 16, 16], rgb: [250, 140, 200])]))
     var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
     let drop = try #require(scene.bindings.geometry.layers.first { $0.entry.source.name == "drop" }).id
+    let face = try #require(scene.bindings.geometry.layers.first { $0.entry.source.role == "face" }).id
     var driver = RigDriver.workbench
     driver.breathing = false
     let frame = try present(&scene, driver, 1)
     let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
     let (width, height) = (225, 325)
-    func drawn(_ behind: Double, _ opacity: Double = 1) throws -> [UInt8] {
+    func drawn(_ behind: Double, _ opacity: Double = 1, face faceOpacity: Double = 1) throws -> [UInt8] {
         let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
         let target = try #require(device.makeTexture(descriptor: description)), commands = try renderer.makeCommandBuffer()
         let shown = relayered(frame) { l in
-            RigSceneMotion.Layer(id: l.id, positions: l.positions, transform: l.transform, opacity: l.id == drop ? opacity : l.opacity, geometryChanged: l.geometryChanged,
+            RigSceneMotion.Layer(id: l.id, positions: l.positions, transform: l.transform, opacity: l.id == drop ? opacity : l.id == face ? faceOpacity : l.opacity, geometryChanged: l.geometryChanged,
                                  multiply: l.multiply, behindFace: l.id == drop ? behind : l.behindFace)
         }
         try renderer.encode(shown, to: target, commandBuffer: commands)
@@ -784,6 +785,11 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
     #expect(at(front, 275, 200) != at(none, 275, 200) && at(front, 330, 200) != at(none, 330, 200))
     #expect(at(behind, 275, 200) == at(none, 275, 200) && at(behind, 330, 200) == at(front, 330, 200), "\(at(behind, 275, 200)) \(at(behind, 330, 200))")
     #expect(try drawn(0.5) == behind)
+    // Her face too faint to hide anything, or gone: drawn whole, as if it were not behind her face.
+    for shown in [0.03, 0] {
+        let whole = try drawn(1, face: shown)
+        #expect(try whole == drawn(0, face: shown) && at(whole, 275, 200) != at(drawn(0, 0, face: shown), 275, 200))
+    }
 }
 
 /// Her modelled arm, drawn into its own target (upside down there, its rows up from the bottom as GL's go) and laid on her

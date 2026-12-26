@@ -68,4 +68,11 @@ test('the face is marked on the surface too, before a modelled arm goes onto it 
   const marks = (behindFace: number, arms: unknown[]) => drawn({ layers: [layer('face', 'face'), layer('drop', 'earwear', behindFace)], arms: arms as DrawnFrame['arms'] }, 'surface').join().includes('to surface,face,to null,arm')
   assert.ok(marks(1, [{}]))
   assert.ok(!marks(0, [{}]) && !marks(1, []))
+  // Kept without a stencil, the surface has no arm laid onto it, nor a mark: the face is marked and drawn on the canvas,
+  // for the surface and for the colours, and no more.
+  const faces = (kept: string | null) => {
+    const calls = drawn({ layers: [layer('face', 'face'), layer('drop', 'earwear', 1)], arms: [{}] as unknown as DrawnFrame['arms'] }, kept)
+    return calls.slice(0, calls.indexOf('arm')).filter(call => call === 'face').length
+  }
+  assert.deepEqual([faces(null), faces('surface')], [4, 5])
 })

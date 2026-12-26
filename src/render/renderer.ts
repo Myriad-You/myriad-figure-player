@@ -689,7 +689,10 @@ function seenFromBehind(layer: Readonly<Anime25DRenderableLayer>): boolean {
   return Boolean(layer.behindFace && layer.frameOpacity >= 0.004 && layer.vao && !layer.editLook?.hidden)
 }
 
-/** Marks FACE_STENCIL where the face is painted, for the rest of the frame; false without a face. */
+/**
+ * Marks FACE_STENCIL where the face is painted, for the rest of the frame; false without a face drawn, with no mark of a
+ * frame before left either. A face fainter than FACE_PAINTED all over marks nothing: it hides nothing.
+ */
 function markFace(
   gl: WebGL2RenderingContext,
   bindings: Readonly<Anime25DRendererBindings>,
@@ -699,10 +702,10 @@ function markFace(
   work?: Anime25DFrameWork,
 ): boolean {
   const face = layers.find((layer) => layer.source.role === 'face')
-  if (!face?.vao || face.frameOpacity < 0.004 || face.editLook?.hidden) return false
-  gl.enable(gl.STENCIL_TEST)
   gl.stencilMask(FACE_STENCIL)
   gl.clear(gl.STENCIL_BUFFER_BIT)
+  if (!face?.vao || face.frameOpacity < 0.004 || face.editLook?.hidden) return false
+  gl.enable(gl.STENCIL_TEST)
   gl.stencilFunc(gl.ALWAYS, FACE_STENCIL, FACE_STENCIL)
   gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
   gl.colorMask(false, false, false, false)

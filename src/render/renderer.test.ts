@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createAnime25DFrameWork } from '../player/performanceTelemetry'
 import { fakeGl as countingGl } from '../stage/stage.test-support'
-import { anime25DLayerUsesOwnGeometry, drawAnime25DFrame, redrawAnime25DLayers } from './renderer'
+import { anime25DLayerUsesOwnGeometry, drawAnime25DFrame, markAnime25DFace, redrawAnime25DLayers } from './renderer'
 
 test('renderer preserves collar stencil and eye mask order while skipping hidden art', () => {
   const calls: string[] = []
@@ -608,6 +608,27 @@ test('the face hides what is behind it by how much of it shows: a fading face fr
   // (Behind it by half, as an older pose may say, is behind it.)
   assert.deepEqual(cuts(1), { seen: [1 / 16], drops: 2 })
   assert.deepEqual(cuts(0.5), { seen: [1 / 8], drops: 2 })
+  // Fainter than a sixteenth it is nowhere enough to be marked (no pixel is more than 1), and what is behind it is drawn
+  // whole in its place; not drawn, there is no mark to make.
+  assert.deepEqual(cuts(1 / 32), { seen: [2], drops: 2 })
+  assert.deepEqual(cuts(0.0039), { seen: [], drops: 1 })
+  assert.deepEqual(cuts(0), { seen: [], drops: 1 })
+})
+
+test('the face\'s mark in another buffer is of this frame: the last one\'s goes even if the face is not drawn now', () => {
+  const marked = (opacity: number, behindFace: number) => {
+    const calls: string[] = []
+    const gl = fakeGl(calls, () => {}, () => 'face')
+    Object.assign(gl, { stencilMask: (mask: number) => calls.push(`mask:${mask}`) })
+    markAnime25DFace(gl, 'program' as unknown as WebGLProgram, fakeBindings(), [renderLayer('face', 'face', opacity, 18), { ...renderLayer('drop', 'earwear', 1, 6), behindFace }], 'atlas' as unknown as WebGLTexture, {
+      viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+    })
+    return calls.filter(call => /^(?:mask|clear$|draw)/.test(call))
+  }
+  assert.deepEqual(marked(1, 1), ['mask:32', 'clear', 'draw:face:18'])
+  assert.deepEqual(marked(0, 1), ['mask:32', 'clear'])
+  // (Nothing behind the face: nothing asks for its mark.)
+  assert.deepEqual(marked(1, 0), [])
 })
 
 test('over a modelled arm a layer seen from behind the face is drawn again only past the face, within the arm\'s mark', () => {

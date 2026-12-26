@@ -4587,8 +4587,9 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     let (mut pose, positions) = staged(&rig.playback, None, &Driver::default(), 0.0);
     let red = crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new([255, 0, 0, 255].repeat(16), 4, 4, true) };
     pose.worn = vec![(1, red)];
-    let mut drawn = |behind: Vec<(usize, f32)>| {
+    let mut drawn = |face: f32, behind: Vec<(usize, f32)>| {
         pose.behind = behind;
+        pose.layers[0][0] = face;
         renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
         let row = (w * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
@@ -4606,10 +4607,16 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     };
     let (red, green) = (vec![255, 0, 0, 255], vec![0, 255, 0, 255]);
     // In its own place it is over her face; seen from behind it, hidden by it, and past it as it was.
-    assert_eq!(drawn(Vec::new()), [green.clone(), red.clone(), red.clone()]);
-    assert_eq!(drawn(vec![(1, 1.0)]), [green.clone(), green.clone(), red.clone()]);
+    assert_eq!(drawn(1.0, Vec::new()), [green.clone(), red.clone(), red.clone()]);
+    assert_eq!(drawn(1.0, vec![(1, 1.0)]), [green.clone(), green.clone(), red.clone()]);
     // A share, as an older pose has it, is the same.
-    assert_eq!(drawn(vec![(1, 0.5)]), [green.clone(), green, red]);
+    assert_eq!(drawn(1.0, vec![(1, 0.5)]), [green.clone(), green, red.clone()]);
+    // Her face too faint to hide anything, or gone: drawn whole, as if it were not behind her face.
+    for face in [0.03, 0.0] {
+        let seen = drawn(face, vec![(1, 1.0)]);
+        assert_eq!(seen[1..], [red.clone(), red.clone()]);
+        assert_eq!(seen, drawn(face, Vec::new()));
+    }
 }
 
 /// The atlas on the GPU is the package's own size, as the reference player's is: what is laid below it at load (her painted mouth's block here) is drawn from pictures of its own, and

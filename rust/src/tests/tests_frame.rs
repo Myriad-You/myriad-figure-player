@@ -709,9 +709,15 @@ fn what_is_seen_behind_her_face_is_drawn_before_it_where_they_share_and_past_it_
     pose.layers[face][0] = 0.5;
     let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
     assert!(draws.iter().any(|d| d.kind == DrawKind::Behind && d.by_face == Some(ByFace::On { painted: 1.0 / 8.0 })));
-    pose.layers[face][0] = 0.0;
+    // Fainter all over than what hides: more than any pixel's coverage, so that all of it is past her face.
+    pose.layers[face][0] = 1.0 / 32.0;
     let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
-    assert!(draws.iter().all(|d| d.kind != DrawKind::Behind && d.by_face.is_none()));
+    assert!(draws.iter().any(|d| d.layer == lash && d.by_face == Some(ByFace::Past { painted: 2.0 })));
+    for gone in [0.0, 0.0039] {
+        pose.layers[face][0] = gone;
+        let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+        assert!(draws.iter().all(|d| d.kind != DrawKind::Behind && d.by_face.is_none()));
+    }
 }
 
 #[test]
