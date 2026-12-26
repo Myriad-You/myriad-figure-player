@@ -12,7 +12,7 @@ use godot::classes::{FileAccess, INode2D, Image, ImageTexture, Node2D, Rendering
 use godot::prelude::*;
 use godot::register::info::{PropertyHint, PropertyHintInfo, PropertyInfo};
 use myriad_figure_player::FigureCore;
-use myriad_figure_player::frame::{Channel, Clip, Frame, Glint, Layout};
+use myriad_figure_player::frame::{ByFace, Channel, Clip, Draw, Frame, Glint, Layout};
 
 use crate::idle::Idle;
 use crate::shaders;
@@ -95,11 +95,15 @@ struct Loaded {
     materials: Materials,
     /// Her jewellery's glints: the draws' shader reading the star (`Layout::star`) in place of the atlas.
     glint: Gd<ShaderMaterial>,
+    /// The same on a piece drawn only past her face.
+    glint_past: Gd<ShaderMaterial>,
     /// The canvas item every draw hangs from: under this node's own, drawn before any child node of it.
     container: Rid,
     items: Vec<Rid>,
     /// Her scalp's band, as last given to its material.
     crown: Option<[f32; 4]>,
+    /// How much her face covers where it hides, as last given to the materials that read it.
+    painted: Option<f32>,
     frame: Option<Frame>,
     warned: Vec<&'static str>,
 }
@@ -123,19 +127,22 @@ impl Drop for Loaded {
     }
 }
 
-/// Not clipped, by the left eye, by the right eye, her scalp, her brows over her hair, her neck fading.
+/// Not clipped, by the left eye, by the right eye, her scalp, her brows over her hair, what is behind her face on it and
+/// past it, her neck fading.
 struct Materials {
     plain: Gd<ShaderMaterial>,
     eye: [Gd<ShaderMaterial>; 2],
     crown: Gd<ShaderMaterial>,
     coverage: Gd<ShaderMaterial>,
+    on_face: Gd<ShaderMaterial>,
+    past_face: Gd<ShaderMaterial>,
     neck: Option<Gd<ShaderMaterial>>,
 }
 
 impl Materials {
     /// The draws' materials (the masks' have their own).
     fn all(&mut self) -> impl Iterator<Item = &mut Gd<ShaderMaterial>> {
-        [&mut self.plain, &mut self.crown, &mut self.coverage].into_iter().chain(self.eye.iter_mut()).chain(self.neck.iter_mut())
+        [&mut self.plain, &mut self.crown, &mut self.coverage, &mut self.on_face, &mut self.past_face].into_iter().chain(self.eye.iter_mut()).chain(self.neck.iter_mut())
     }
 }
 
@@ -456,7 +463,7 @@ impl MyriadFigure {
 
     fn apply_bust_fade(loaded: &mut Loaded, on: bool) {
         let share = if on { loaded.core.layout().bottom_fade.unwrap_or(0.0) } else { 0.0 };
-        for material in loaded.materials.all().chain([&mut loaded.glint]) {
+        for material in loaded.materials.all().chain([&mut loaded.glint, &mut loaded.glint_past]) {
             material.set_shader_parameter("bottom_fade", &share.to_variant());
         }
     }
@@ -529,11 +536,15 @@ impl MyriadFigure {
         };
         let mut glint = material(0, None);
         glint.set_shader_parameter("atlas", &star.to_variant());
+        let mut glint_past = material(4, masks[3].as_ref());
+        glint_past.set_shader_parameter("atlas", &star.to_variant());
         let materials = Materials {
             plain: material(0, None),
             eye: [material(1, masks[0].as_ref()), material(1, masks[1].as_ref())],
             crown: material(2, masks[2].as_ref()),
             coverage: material(1, masks[3].as_ref()),
+            on_face: material(3, masks[3].as_ref()),
+            past_face: material(4, masks[3].as_ref()),
             neck: layout.neck.as_ref().map(|neck| {
                 let mut mat = material(0, None);
                 mat.set_shader_parameter("neck", &true.to_variant());
@@ -558,9 +569,11 @@ impl MyriadFigure {
             masks,
             materials,
             glint,
+            glint_past,
             container,
             items: Vec::new(),
             crown: None,
+            painted: None,
             frame: None,
             warned: Vec::new(),
         })
@@ -628,7 +641,7 @@ impl MyriadFigure {
         for (k, draw) in frame.draws.iter().enumerate() {
             for glint in frame.glints.iter().filter(|g| g.after + 1 == k) {
                 let item = item_at(&mut server, &mut loaded.items, n, loaded.container);
-                add_glint(&mut server, item, loaded.glint.get_rid(), n, glint);
+                add_glint(&mut server, item, glint_material(loaded, &frame.draws[glint.after]), n, glint);
                 n += 1;
             }
             let material = match draw.clip {
@@ -645,6 +658,20 @@ impl MyriadFigure {
                 }
                 Clip::FaceCoverage => Some(&loaded.materials.coverage),
             };
+            // (Such a one is cut to nothing else in a frame.)
+            let material = match draw.by_face {
+                None => material,
+                Some(by) => {
+                    let (ByFace::On { painted } | ByFace::Past { painted }) = by;
+                    if loaded.painted != Some(painted) {
+                        for m in [&mut loaded.materials.on_face, &mut loaded.materials.past_face, &mut loaded.glint_past] {
+                            m.set_shader_parameter("painted", &painted.to_variant());
+                        }
+                        loaded.painted = Some(painted);
+                    }
+                    Some(if matches!(by, ByFace::On { .. }) { &loaded.materials.on_face } else { &loaded.materials.past_face })
+                }
+            };
             let Some(material) = material else { continue };
             add_geometry(&mut loaded.geometry, layout, &draw.triangles);
             let Some(g) = loaded.geometry.get(&(draw.triangles.start, draw.triangles.end)) else { continue };
@@ -656,7 +683,7 @@ impl MyriadFigure {
         }
         for glint in frame.glints.iter().filter(|g| g.after + 1 == frame.draws.len()) {
             let item = item_at(&mut server, &mut loaded.items, n, loaded.container);
-            add_glint(&mut server, item, loaded.glint.get_rid(), n, glint);
+            add_glint(&mut server, item, glint_material(loaded, &frame.draws[glint.after]), n, glint);
             n += 1;
         }
         for &item in &loaded.items[n..] {
@@ -700,6 +727,11 @@ fn add_triangles(server: &mut Gd<RenderingServer>, item: Rid, g: &Geometry, poin
     let points = PackedVector2Array::from(&points[g.vertices.clone()]);
     let colors: PackedColorArray = std::iter::repeat_n(color, g.vertices.len()).collect();
     server.canvas_item_add_triangle_array_ex(item, &g.indices, &points, &colors).uvs(&g.uvs).done();
+}
+
+/// What a glint on the piece of `host` is drawn with: past her face only, where its piece is.
+fn glint_material(loaded: &Loaded, host: &Draw) -> Rid {
+    if matches!(host.by_face, Some(ByFace::Past { .. })) { loaded.glint_past.get_rid() } else { loaded.glint.get_rid() }
 }
 
 /// A glint's square: the star across it corner to corner, its colour multiple and opacity as a draw's.

@@ -49,7 +49,8 @@ pub struct Pose {
     pub sticker: Option<Sticker>,
     /// `(seconds, eyeCry)`: how far she cries, and the clock her tears run on.
     pub cry: [f32; 2],
-    /// Layers seen from behind her face as her head turns them away, and how far, 0…1.
+    /// Layers seen from behind her face as her head turns them away, and 1: her face hides what of them they share; past
+    /// it they are drawn in their own places, whole. (Any other share but 0, as an older pose may have, is drawn as 1.)
     pub behind: Vec<(usize, f32)>,
     /// The layers in the order to draw them, when not as stacked: her neck over her open top
     /// (`RigNeckSurfaceLayout`), and standing, her freer leg over the other (`RigLegOrder`).

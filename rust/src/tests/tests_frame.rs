@@ -1,7 +1,7 @@
 //! `FigureCore` against the TypeScript player: rust/fixtures/frame-oracle.json is what the TypeScript stage drew of the
 //! test figure (src/fixtures/test-figure/) driven the same way (rust/scripts/frame-oracle.ts makes it again).
 
-use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
+use crate::frame::{ByFace, Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
 use crate::stage::Pose;
 use crate::tests_pose::{case, package};
 
@@ -684,24 +684,40 @@ fn layer_named(rig: &crate::package::Rig, name: &str) -> usize {
 }
 
 #[test]
-fn what_is_seen_behind_her_face_is_drawn_again_before_it_and_faded_from_its_place() {
+fn what_is_seen_behind_her_face_is_drawn_before_it_where_they_share_and_past_it_in_its_place() {
     let (rig, mesh, mut pose) = rig_and_pose();
     let fixed = Fixed::of(&rig, &mesh);
     let lash = layer_named(&rig, "eyelash-L");
     let face = layer_named(&rig, "face");
     let before = pose.layers[lash][0];
-    pose.behind = vec![(lash, 0.25)];
-    let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    pose.brows_over_hair = 0.0;
+    pose.behind = vec![(lash, 1.0)];
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
     let at_face = draws.iter().position(|d| d.layer == face && d.kind == DrawKind::Own).unwrap();
     let copy = &draws[at_face - 1];
-    assert_eq!((copy.layer, copy.kind, copy.clip), (lash, DrawKind::Behind, Clip::None));
-    assert!((copy.opacity - before * 0.75).abs() < 1e-6);
+    assert_eq!((copy.layer, copy.kind, copy.clip, copy.by_face), (lash, DrawKind::Behind, Clip::None, Some(ByFace::On { painted: 1.0 / 16.0 })));
+    assert_eq!(copy.opacity, before);
     let own = draws.iter().find(|d| d.layer == lash && d.kind == DrawKind::Own).unwrap();
-    assert!((own.opacity - before * 0.75).abs() < 1e-6);
+    assert_eq!((own.opacity, own.clip, own.by_face), (before, Clip::None, Some(ByFace::Past { painted: 1.0 / 16.0 })));
+    // What both read, once, though no brow shows through her hair.
+    assert_eq!(masks.iter().filter(|m| m.channel == Channel::FaceCoverage).map(|m| (m.layer, m.weight)).collect::<Vec<_>>(), [(face, 1.0)]);
     // Her scalp is drawn again right after her face, clipped by its silhouette, which the mask draws from the face.
     let crown = &draws[at_face + 1];
     assert_eq!((crown.layer, crown.kind), (layer_named(&rig, "back-hair"), DrawKind::Crown));
     assert!(matches!(crown.clip, Clip::Crown { .. }));
+    // Her face half gone hides it by as much of itself as shows; not drawn, it hides nothing.
+    pose.layers[face][0] = 0.5;
+    let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    assert!(draws.iter().any(|d| d.kind == DrawKind::Behind && d.by_face == Some(ByFace::On { painted: 1.0 / 8.0 })));
+    // Fainter all over than what hides: more than any pixel's coverage, so that all of it is past her face.
+    pose.layers[face][0] = 1.0 / 32.0;
+    let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    assert!(draws.iter().any(|d| d.layer == lash && d.by_face == Some(ByFace::Past { painted: 2.0 })));
+    for gone in [0.0, 0.0039] {
+        pose.layers[face][0] = gone;
+        let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+        assert!(draws.iter().all(|d| d.kind != DrawKind::Behind && d.by_face.is_none()));
+    }
 }
 
 #[test]

@@ -8,7 +8,8 @@ public struct RigSceneMotion: Sendable {
         public let geometryChanged: Bool
         /// The keyed multiply colour this frame (r, g, b); white without one.
         public var multiply: SIMD3<Float> = .one
-        /// The share of it seen from behind the face this frame, drawn there instead of in its own place (52c0b0c7b).
+        /// 1 while it is seen from behind the face, 0 otherwise: the face hides what of it they share; past the face it is
+        /// drawn in its own place, whole. (Any other but 0, as an older pose may have, is drawn as 1.)
         public var behindFace = 0.0
     }
     public struct Frame: Sendable {
@@ -472,13 +473,13 @@ public struct RigSceneMotion: Sendable {
             legOrder!.step(bendL: stance.bendL,bendR: stance.bendR)
             order = legOrder!.front == nil ? nil : legOrder!.order(geometry.layers.count).map { geometry.layers[$0].id }
         }
-        let entries = bindings.surfaces.attachments.entries, turnSine = secondary.headTurn?.sine ?? 0
+        let behind = bindings.surfaces.turnEarrings(secondary.headTurn?.sine ?? 0)
         return .init(layers: geometry.layers.enumerated().map { i,g in
-            let side = entries[i].earSide, lift = lifts[g.id]
+            let lift = lifts[g.id]
             // A gesture arm coming up or going down, from below where it is worn (applyLift).
             return .init(id: g.id,positions: lift.map { RigGestureArms.lifted(positions[g.id]!,by: $0) } ?? positions[g.id]!,transform: transforms[g.id]!,opacity: opacities[g.id]!,
                          geometryChanged: finalDirty.contains(g.id) || lift != nil,multiply: multiplies[g.id] ?? .one,
-                         behindFace: side != 0 ? RigEarwearPhysics.behindFace(side: side,turnSine: turnSine) : 0)
+                         behindFace: behind.contains(i) ? 1 : 0)
         },collar: collar,visible: visibleIDs,evaluated: evaluated,deformationChanges: change,presentation: sample,bodyLift: secondary.bodyLift,mouthTexture: continuousMouth?.snapshot,bodyPivot: SIMD2(a.bodyPivot.x,a.bodyPivot.y),bodyBendHeight: secondary.bodyBendHeight ?? 0,bodyRoll: secondary.figure == nil ? e.body * 0.05 : 0,order: order)
     }
 }

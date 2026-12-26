@@ -15,9 +15,11 @@ public struct RigAttachmentBindings: Sendable {
         /// What swings from the attachment (bindHangingPhysics, layerGpuAssembly.ts:484): bound here, before the key,
         /// because a piece that hangs and swings is rigid and takes no key of its own (d620481b8).
         public fileprivate(set) var earwear: RigEarwearPhysics? = nil
-        /// An earring's side of the head, +1 on the right of the picture, 0 in front of the face (52c0b0c7b): it goes behind
-        /// the face as the head turns that side away.
+        /// An earring's side of the head, +1 on the right of the picture (52c0b0c7b): it goes behind the face as the head
+        /// turns that side away. 0 for one that never does: in front of the face or drawn over it, or on a long ear.
         public fileprivate(set) var earSide = 0.0
+        /// Whether it is behind the face now (turnEarrings).
+        public fileprivate(set) var behindFace = false
         /// A cut piece's per-vertex share of its swing (bindHangBend, 188649d47).
         public fileprivate(set) var hangBend: [Float]? = nil
         /// A head ornament whose chains swing still turns by its keys, as drawn (pinnedTurn): its key, and its keyed vertices,
@@ -129,8 +131,7 @@ public struct RigAttachmentBindings: Sendable {
         var entry = Entry(source: host.source,attachment: attachment,bridge: bridge,rest: rest)
         if let chained { entry.swing = [chained] }
         if host.source.role == "earwear", let attachment, let face = hanging?.face {
-            let side = RigEarwearPhysics.earSide(attachment.x,face: face)
-            entry.earSide = RigEarwearPhysics.longEar(side,face: face,layers: sources.values) ? 0 : side
+            entry.earSide = earringSide(attachment.x,[host.source],face: face,sources: sources,readPixels: readPixels)
         }
         if let hanging, bridge == nil, let attachment {
             // A piece that hangs and swings is rigid: it rides its anchor and turns with its swing, not by a key
@@ -209,13 +210,33 @@ public struct RigAttachmentBindings: Sendable {
             if let onEar = group.first(where: { sources[hungOn(entries[$0]).on.hostID]?.role == "ears" }) { lead = onEar } else {
                 for member in group.dropFirst() where of[member].w * of[member].h > of[lead].w * of[lead].h { lead = member }
             }
-            let carry = hungOn(entries[lead])
+            var carry = hungOn(entries[lead])
+            if let face = hanging?.face { carry.side = earringSide(carry.on.x,group.map { of[$0] },face: face,sources: sources,readPixels: readPixels) }
+            side(&entries[lead],carry.side)
             for member in group where member != lead { hang(&entries[member],carry,sources: sources,hanging: hanging,turnKeyforms: turnKeyforms,readPixels: readPixels) }
         }
     }
     /// One that follows what it is worn on rides that itself (RigLayerMount).
     private static func earring(_ entry: Entry) -> Bool { entry.source.role == "earwear" && entry.source.mount == nil && entry.attachment != nil }
     private static func hungOn(_ entry: Entry) -> (on: RigLayerAttachment, side: Double) { (entry.attachment!,entry.earSide) }
+    private static func side(_ entry: inout Entry, _ side: Double) { entry.earSide = side }
+    /// earringSide (layerGpuAssembly.ts): the side an earring hung at `x` goes behind the face on, by all its layers.
+    private static func earringSide(_ x: Double, _ pieces: [RigLayerAttachment.Source], face: RigFacialAnchor, sources: [Int:RigLayerAttachment.Source], readPixels: @escaping RigLayerAttachment.ReadPixels) -> Double {
+        let side = RigEarwearPhysics.earSide(x,face: face)
+        if RigEarwearPhysics.longEar(side,face: face,layers: sources.values) { return 0 }
+        let skin = sources.filter { $0.value.role == "face" }.min { $0.key < $1.key }?.value
+        return skin.map { RigEarwearPhysics.liesOnFace(pieces,face: $0,readPixels: readPixels) } ?? false ? 0 : side
+    }
+    /// The earrings the face hides what it covers of, the head turned by `sine` (RigEarwearPhysics.behindFace), by their
+    /// places among the entries.
+    mutating func turnEarrings(_ sine: Double) -> Set<Int> {
+        var behind = Set<Int>()
+        for i in entries.indices where entries[i].earSide != 0 {
+            entries[i].behindFace = RigEarwearPhysics.behindFace(side: entries[i].earSide,turnSine: sine,before: entries[i].behindFace)
+            if entries[i].behindFace { behind.insert(i) }
+        }
+        return behind
+    }
     /// An earring re-hung from the ear of the one it is of a pair with.
     private static func hang(_ entry: inout Entry, _ carry: (on: RigLayerAttachment, side: Double), sources: [Int:RigLayerAttachment.Source], hanging: Hanging?, turnKeyforms: RigTurnKeyforms.Keyforms?, readPixels: @escaping RigLayerAttachment.ReadPixels) {
         entry.attachment = carry.on; entry.earSide = carry.side

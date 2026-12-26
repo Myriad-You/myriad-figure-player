@@ -19,6 +19,12 @@ import Metal
     private let armFront: MTLDepthStencilState
     /// A cloth lifted off her with a modelled arm marking the arm's stencil bit where it is drawn (render.rs `mark_own`).
     private let clothMark: MTLDepthStencilState
+    /// What is seen from behind her face (stencilBits.ts FACE_STENCIL): marking where her face is painted; only there; only
+    /// past it; and as `armFront` and `clothMark` have it, past it.
+    private let faceMark, onFace, pastFace, armFrontPastFace, clothMarkPastFace: MTLDepthStencilState
+    private static let faceStencil: UInt32 = 32
+    /// Where her face is painted at least this much it is what hides, its soft edge laid over what is behind it.
+    private static let facePainted: Float = 1.0 / 16
     /// What a cloth's picture, and her layer's without it, are read with: as her atlas is (arm3dClothLayer.ts
     /// `createTexture`: its levels, as far as her atlas's gutter allows).
     private let clothSampler: MTLSamplerState
@@ -130,6 +136,17 @@ import Metal
         mark.frontFaceStencil = marking; mark.backFaceStencil = marking
         guard let clothMark = device.makeDepthStencilState(descriptor: mark) else { throw FigureError.invalid(String(localized: "rigAsset.error.occlusionStateAlloc", defaultValue: "无法分配遮挡状态")) }
         self.clothMark = clothMark
+        func face(_ compare: MTLCompareFunction,read: UInt32,write: UInt32 = 0) throws -> MTLDepthStencilState {
+            let d = MTLDepthStencilDescriptor(), s = MTLStencilDescriptor()
+            s.stencilCompareFunction = compare; s.depthStencilPassOperation = write == 0 ? .keep : .replace; s.readMask = read; s.writeMask = write
+            d.frontFaceStencil = s; d.backFaceStencil = s
+            guard let made = device.makeDepthStencilState(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.occlusionStateAlloc", defaultValue: "无法分配遮挡状态")) }; return made
+        }
+        faceMark = try face(.always,read: Self.faceStencil,write: Self.faceStencil)
+        onFace = try face(.equal,read: Self.faceStencil); pastFace = try face(.notEqual,read: Self.faceStencil)
+        // (Their reference is the arm's bit: her face's has to be clear.)
+        armFrontPastFace = try face(.equal,read: Arm3D.View.stencil | Self.faceStencil)
+        clothMarkPastFace = try face(.equal,read: Self.faceStencil,write: Arm3D.View.stencil)
         let art = geometry.artwork.atlas, width = art.straight.width, height = art.straight.height
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: width,height: height,mipmapped: true)
         td.mipmapLevelCount = min(3,Int(floor(log2(Double(max(width,height))))) + 1); td.usage = [.shaderRead]; td.storageMode = .shared
@@ -298,8 +315,9 @@ import Metal
         /// What a pass draws into: her eye mask; her canvas (her colours, or her surface's while `onSurface`); her
         /// surface as kept for the light.
         enum Into { case mask, canvas, kept }
-        // How the pass begun last draws: its pipelines, and its rows (−1 upside down, `RigMetalShaders`).
-        var drawn = plain, rows: Float = 1
+        // How the pass begun last draws: its pipelines, and its rows (−1 upside down, `RigMetalShaders`); and whether its
+        // stencil, which each begins cleared, has her face marked (`markFace`).
+        var drawn = plain, rows: Float = 1, faceMarked = false
         func begin(_ into: Into, clear: Bool) throws -> MTLRenderCommandEncoder {
             let p = MTLRenderPassDescriptor(), c = p.colorAttachments[0]!
             c.loadAction = clear ? .clear : .load; c.storeAction = .store; c.clearColor = MTLClearColorMake(0,0,0,0)
@@ -311,7 +329,7 @@ import Metal
             }
             if into != .mask { p.stencilAttachment.texture = into == .canvas ? canvasTarget.stencil : stencil; p.stencilAttachment.loadAction = .clear; p.stencilAttachment.storeAction = .dontCare; p.stencilAttachment.clearStencil = 0 }
             guard let e = commandBuffer.makeRenderCommandEncoder(descriptor: p) else { throw FigureError.invalid(String(localized: "rigAsset.error.metalSceneEncoder", defaultValue: "Metal 场景编码器不可用")) }
-            drawn = into == .canvas ? onCanvas : plain; rows = into == .canvas ? -1 : 1
+            drawn = into == .canvas ? onCanvas : plain; rows = into == .canvas ? -1 : 1; faceMarked = false
             e.setViewport(into == .canvas ? upsideDown : viewport); e.setFragmentTexture(paintAtlas,index: 0); e.setFragmentTexture(into == .mask ? paintAtlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
             return e
         }
@@ -343,8 +361,7 @@ import Metal
             defer { if clip != nil { e.setFragmentTexture(mask,index: 1) } }
             let fade = geometry.artwork.neckLayout.surface.flatMap { $0.neckID == g.id ? $0 : nil }
             let direction = s.fade == "eyeCry" ? (s.side == "L" ? -1.0 : 1.0) : 0
-            // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
-            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace) * share),cut,Float(frame.time),aperture ? 0 : Float(direction * frame.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : clip?.side ?? (!maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0),maskPass ? 1 : 0]
+            var f: [Float] = [opacity ?? Float(state.opacity * share),cut,Float(frame.time),aperture ? 0 : Float(direction * frame.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : clip?.side ?? (!maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0),maskPass ? 1 : 0]
             // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
             let bare = maskPass && !clipPass
             let own = !bare && glint == nil && !pictured && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
@@ -470,6 +487,23 @@ import Metal
                 e.endEncoding()
             }
         }
+        // What is seen from behind her face this frame (seenFromBehind), and the face that hides it, if it is drawn.
+        var behind = Set(frame.layers.filter { $0.behindFace != 0 && $0.opacity >= 0.004 }.map(\.id))
+        let hiding = behind.isEmpty ? nil : geometry.layers.first { $0.entry.source.role == "face" }.flatMap { states[$0.id]!.opacity >= 0.004 ? $0 : nil }
+        if hiding == nil { behind = [] }
+        /// Marks where her face is painted, once a pass (renderer.ts markFace).
+        func markFace(_ e: MTLRenderCommandEncoder) {
+            guard let hiding, !faceMarked else { return }
+            faceMarked = true
+            e.setRenderPipelineState(drawn.invisible); e.setDepthStencilState(faceMark); e.setStencilReferenceValue(Self.faceStencil)
+            draw(e,hiding,cut: Self.facePainted / Float(states[hiding.id]!.opacity))
+        }
+        /// What is drawn next is `id` or what follows it, in its own place: whole, or past her face if it is behind that.
+        func inPlace(_ e: MTLRenderCommandEncoder, _ id: Int) {
+            let past = behind.contains(id)
+            if past { markFace(e); e.setStencilReferenceValue(Self.faceStencil) }
+            e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(past ? pastFace : noStencil)
+        }
         func paintFigure() throws {
         let eye = try begin(.mask,clear: true)
         for g in geometry.layers {
@@ -490,19 +524,19 @@ import Metal
             // Drawn after its host, with a picture of its own, not here.
             if following.contains(g.id) { continue }
             if !behindDrawn && s.role == "face" {
-                // drawBehindFace (renderer.ts:405): what is seen from behind the face, drawn just before it; the face and
-                // everything over it hide what of it they cover. Here too it fades with its share (0429e9ba0), gone once
-                // its ear is behind the cheek: past the head's outline nothing covers it, and an earring left there floats
-                // off the head.
+                // drawBehindFace (renderer.ts): what is seen from behind the face, drawn just before it where the two share: the
+                // face hides it by its own soft edge. The rest of it is drawn in its own place, over the hair it hangs over.
                 behindDrawn = true
-                e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
-                // One a cloth is lifted off is drawn here without it, as in its own place (renderer.ts drawBehindFace, its
-                // `ownTexture`); on her surface, not. Rust differs here (render.rs draws it from her atlas whole), to be
-                // changed on the Rust side.
-                for (b, share) in stack {
+                if !behind.isEmpty {
+                    markFace(e)
+                    e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(onFace); e.setStencilReferenceValue(Self.faceStencil)
+                }
+                // One a cloth is lifted off is drawn here without it, as in its own place (its `ownTexture`); on her surface,
+                // not.
+                for (b, share) in stack where behind.contains(b.id) {
                     if onSurface, worn[b.id] != nil { continue }  // (not `where … && …`: see `pictured` in draw)
-                    let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * share
-                    guard state.behindFace >= 0.004, opacity >= 0.004 else { continue }
+                    let opacity = states[b.id]!.opacity * share
+                    guard opacity >= 0.004 else { continue }
                     draw(e,b,opacity: Float(opacity),picture: worn[b.id],pictureSampler: clothSampler)
                     if measure && !onSurface { work.drawnLayers += 1 }
                 }
@@ -512,7 +546,7 @@ import Metal
                 if at == browsAfter {
                     e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
                     for (b, share) in brows {
-                        let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * share * frame.browsOverHair
+                        let opacity = states[b.id]!.opacity * share * frame.browsOverHair
                         guard opacity >= 0.004 else { continue }
                         draw(e,b,opacity: Float(opacity),faceSkin: true)
                         if measure && !onSurface { work.drawnLayers += 1 }
@@ -524,9 +558,9 @@ import Metal
             // (None on what a gesture layer follows: render.rs, accessoryGlint.ts.)
             defer {
                 for (offset, glint) in followers[g.id] == nil ? glints[g.id] ?? [] : [] {
-                    let opacity = glint.opacity * (1 - l.behindFace) * share
+                    let opacity = glint.opacity * share
                     guard opacity >= 0.004 else { continue }
-                    e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
+                    inPlace(e,g.id)
                     draw(e,g,opacity: Float(opacity),glint: (offset,glint))
                     if measure && !onSurface { work.drawnLayers += 1 }
                 }
@@ -536,14 +570,14 @@ import Metal
             defer {
                 for (id, picture) in followers[g.id] ?? [] where !onSurface {
                     guard let f = byID[id] else { continue }
-                    e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
+                    inPlace(e,g.id)
                     draw(e,f,share: share,picture: picture)
                     if measure { work.drawnLayers += 1 }
                 }
             }
-            guard l.opacity * (1 - l.behindFace) * share >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
+            guard l.opacity * share >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
             if measure && !onSurface { work.drawnLayers += 1 }
-            e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
+            inPlace(e,g.id)
             if s.renderKind == .neck, collarMesh != nil {
                 e.endEncoding(); e = try begin(.canvas,clear: false)
                 e.setRenderPipelineState(drawn.invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(4); draw(e,g,aperture: true,opacity: 1)
@@ -571,14 +605,21 @@ import Metal
             }
         }
         // `redraw`: `ids` again, only where the stencil marks a modelled arm's upper arm; none hidden this frame
-        // (renderer.ts redrawAnime25DLayers: none under 0.004, behind her face counted).
+        // (renderer.ts redrawAnime25DLayers: none under 0.004); one seen from behind her face still only past it.
         // `pass`: marking that bit where they are drawn instead, or anywhere (ClothPass).
         func redraw(_ e: MTLRenderCommandEncoder, _ ids: [Int], _ pass: ClothPass = .front) {
             paint(e,as: pass)
             e.setFragmentTexture(mask,index: 1)
             for (id, share) in again(ids) {
                 // (Only an ordinary picture is drawn again, whoever asks for it: redrawAnime25DLayers.)
-                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) * share >= 0.004, g.entry.source.renderKind == .ordinary else { continue }
+                guard let g = byID[id], let l = states[id], l.opacity * share >= 0.004, g.entry.source.renderKind == .ordinary else { continue }
+                let past = behind.contains(id)
+                if past {
+                    markFace(e); paint(e,as: pass)
+                    if pass == .free { e.setStencilReferenceValue(Self.faceStencil) }
+                    e.setDepthStencilState(pass == .free ? pastFace : pass == .mark ? clothMarkPastFace : armFrontPastFace)
+                }
+                defer { if past { paint(e,as: pass) } }
                 draw(e,g,cut: pass == .mark ? 4.0 / 255 : 0,share: share,picture: worn[id],pictureSampler: clothSampler)
             }
         }

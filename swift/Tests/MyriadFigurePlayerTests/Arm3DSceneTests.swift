@@ -683,12 +683,12 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
         let cut = try drawn(bare)
         #expect(pinkInItsPlace(unlifted) > 600, "\(pinkInItsPlace(unlifted))")
         #expect(pinkInItsPlace(cut) * 10 < pinkInItsPlace(unlifted), "her layer drawn without the cape: \(pinkInItsPlace(cut))")
-        // Half of it seen from behind her face (her top not drawn over it): there too her layer is drawn without the
-        // cape (renderer.ts drawBehindFace).
+        // Seen from behind her face (her top not drawn over it): there too, and past it, her layer is drawn without the cape
+        // (renderer.ts drawBehindFace).
         func behind(_ f: RigSceneMotion.Frame, _ opacity: Double = 1) -> RigSceneMotion.Frame {
             relayered(f) { l in
                 RigSceneMotion.Layer(id: l.id, positions: l.positions, transform: l.transform, opacity: l.id == top ? 0 : l.id == cape ? opacity : l.opacity,
-                                     geometryChanged: l.geometryChanged, multiply: l.multiply, behindFace: l.id == cape ? 0.5 : l.behindFace)
+                                     geometryChanged: l.geometryChanged, multiply: l.multiply, behindFace: l.id == cape ? 1 : l.behindFace)
             }
         }
         let unseen = try drawn(behind(bare, 0))
@@ -746,6 +746,50 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
         if frame.worn.isEmpty && frame.arms.first?.cloths.isEmpty == true { rested = true; break }
     }
     #expect(rested && frame.arms.count == 1)
+}
+
+/// An earring half over the edge of her face, drawn after it: seen from behind her face, her face hides it where it is, and
+/// past her face it is drawn as ever; behind by a part, as an older pose may say, is behind.
+@Test @MainActor func herFaceHidesWhatItCoversOfAnEarringSeenFromBehindItAndNoMore() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let asset = try RigPreviewAsset(playbackData: playback900([layer("drop", "earwear", side: nil, [250, 150, 100, 100], region: [0.75, 0.25, 0.25, 0.25])]),
+                                    atlasData: atlasPNG(patches: [(rect: [48, 16, 16, 16], rgb: [250, 140, 200])]))
+    var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
+    let drop = try #require(scene.bindings.geometry.layers.first { $0.entry.source.name == "drop" }).id
+    let face = try #require(scene.bindings.geometry.layers.first { $0.entry.source.role == "face" }).id
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    let frame = try present(&scene, driver, 1)
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    let (width, height) = (225, 325)
+    func drawn(_ behind: Double, _ opacity: Double = 1, face faceOpacity: Double = 1) throws -> [UInt8] {
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+        let target = try #require(device.makeTexture(descriptor: description)), commands = try renderer.makeCommandBuffer()
+        let shown = relayered(frame) { l in
+            RigSceneMotion.Layer(id: l.id, positions: l.positions, transform: l.transform, opacity: l.id == drop ? opacity : l.id == face ? faceOpacity : l.opacity, geometryChanged: l.geometryChanged,
+                                 multiply: l.multiply, behindFace: l.id == drop ? behind : l.behindFace)
+        }
+        try renderer.encode(shown, to: target, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        target.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return pixels
+    }
+    func at(_ p: [UInt8], _ x: Int, _ y: Int) -> [UInt8] { let i = (y / 4 * width + x / 4) * 4; return Array(p[i..<i + 4]) }
+    let (none, front, behind) = (try drawn(0, 0), try drawn(0), try drawn(1))
+    // (Her face reaches x 300: one point of the earring on it, one past it.)
+    #expect(at(front, 275, 200) != at(none, 275, 200) && at(front, 330, 200) != at(none, 330, 200))
+    #expect(at(behind, 275, 200) == at(none, 275, 200) && at(behind, 330, 200) == at(front, 330, 200), "\(at(behind, 275, 200)) \(at(behind, 330, 200))")
+    #expect(try drawn(0.5) == behind)
+    // Her face too faint to hide anything, or gone: drawn whole, as if it were not behind her face.
+    for shown in [0.03, 0] {
+        let whole = try drawn(1, face: shown)
+        #expect(try whole == drawn(0, face: shown) && at(whole, 275, 200) != at(drawn(0, 0, face: shown), 275, 200))
+    }
 }
 
 /// Her modelled arm, drawn into its own target (upside down there, its rows up from the bottom as GL's go) and laid on her

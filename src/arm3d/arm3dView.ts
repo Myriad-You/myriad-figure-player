@@ -9,6 +9,7 @@ import type { Arm3DPicture } from './arm3dPrepare'
 import type { Arm3DSurface } from './arm3dSurface'
 import type { Arm3DTarget } from './arm3dTarget'
 import { runSteps } from '../bind/steps'
+import { ARM3D_STENCIL } from '../render/stencilBits'
 import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake'
 import { ARM3D_SOLID_LAYOUT, arm3DAway, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
@@ -37,9 +38,6 @@ const ALSO = [
   { tex: 'uTexB', lifted: 'uLiftedB', band: 'uBandB', elbow: 'uElbowB' },
   { tex: 'uTexC', lifted: 'uLiftedC', band: 'uBandC', elbow: 'uElbowC' },
 ] as const
-
-/** A stencil bit of the figure's own buffer: the upper arm, where what the portrait draws over it stays in front. */
-export const ARM3D_STENCIL = 16
 
 /**
  * One arm's own meshes on the GPU, made as it is first drawn: another arm's numbers are never written over them,

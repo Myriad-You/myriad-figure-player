@@ -433,6 +433,34 @@ export function earSideOf(x: number, face: Readonly<{ cx: number; x0: number; x1
   return Math.abs(out) < EAR_SIDE_OUT ? 0 : Math.sign(out)
 }
 
+/** An earring drawn over the face by more than this share of it lies on it; one beside it only touches its edge. */
+const LIES_ON_FACE = 0.02
+
+/** Whether an earring, all its layers together (`pieces`), is drawn over the face at rest: it stays there, in front, however the head turns. */
+export function liesOnFace(
+  pieces: readonly (readonly [source: Readonly<{ x: number; y: number; w: number; h: number }>, pixels: Readonly<Anime25DAttachmentPixels> | null])[],
+  face: Readonly<{ x: number; y: number; w: number; h: number }>,
+  facePixels: Readonly<Anime25DAttachmentPixels> | null,
+): boolean {
+  if (!facePixels) return false
+  let drawn = 0
+  let over = 0
+  for (const [source, pixels] of pieces) {
+    if (!pixels) continue
+    for (let row = 0; row < pixels.height; row++) {
+      for (let column = 0; column < pixels.width; column++) {
+        if (pixels.pixels[(row * pixels.width + column) * 4 + 3] < 128) continue
+        drawn++
+        const x = Math.floor(((source.x + ((column + 0.5) * source.w) / pixels.width - face.x) * facePixels.width) / face.w)
+        const y = Math.floor(((source.y + ((row + 0.5) * source.h) / pixels.height - face.y) * facePixels.height) / face.h)
+        if (x < 0 || y < 0 || x >= facePixels.width || y >= facePixels.height) continue
+        if (facePixels.pixels[(y * facePixels.width + x) * 4 + 3] >= 128) over++
+      }
+    }
+  }
+  return over > drawn * LIES_ON_FACE
+}
+
 /** An ear drawn past the face's edge by more than this share of the face's half-width is a long one. */
 const LONG_EAR_OUT = 0.5
 

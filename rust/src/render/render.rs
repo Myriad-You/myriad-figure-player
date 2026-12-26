@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::arm3d::view::{CANVAS_STENCIL, DEPTH, Into as ArmInto, STENCIL, View as ArmView};
 use crate::clip_masks::ClipMasks;
-use crate::frame::{crowned, drawn};
+use crate::frame::{behind_face, crowned, drawn, hiding_face};
 use crate::stage::Pose;
 use crate::mesh::{Mesh, Vertex};
 use crate::mouth::MouthTexture;
@@ -30,6 +30,11 @@ const OWN: u32 = 0;
 const BEHIND: u32 = 1;
 const CROWN: u32 = 2;
 const BROW: u32 = 3;
+
+/// What a layer's state has in `z`, as rig.wgsl reads it (1 and 2, an eye white's side, are the mask's): seen from behind
+/// her face, in its own place; and just before her face.
+const PAST_FACE: f32 = 3.0;
+const ON_FACE: f32 = 4.0;
 
 /// The instance that draws as `what`, whole (`held` 0) or at the `held`th of the frame's shares.
 fn instance(what: u32, held: u32) -> std::ops::Range<u32> {
@@ -84,6 +89,8 @@ pub struct Renderer {
     /// Her neck is drawn through her collar's opening (`Mesh::clip`): the layers one by one.
     clipped: bool,
     face: Option<u32>,
+    /// The layer that is.
+    face_layer: Option<usize>,
     /// Her face's layer, the back hair's redrawn over it within her face's silhouette, and the
     /// band it fades through with the back hair's place in the atlas (`RigCrownOcclusion`).
     crown: Option<(usize, usize, [f32; 4])>,
@@ -529,7 +536,8 @@ impl Renderer {
         if let Some(clip) = &mesh.clip {
             spans[clip.layer] = clip.indices.clone();
         }
-        let face = playback.layers.iter().position(|l| l.role == "face").map(|i| spans[i].start);
+        let face_layer = playback.layers.iter().position(|l| l.role == "face");
+        let face = face_layer.map(|i| spans[i].start);
         let head = |l: &crate::package::Layer| l.group.as_deref() == Some("head");
         let brows = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "eyebrow" && !spans[*i].is_empty()).map(|(i, _)| i).collect();
         let front_hair = playback.layers.iter().map(|l| l.role == "front-hair" && head(l)).collect();
@@ -547,6 +555,7 @@ impl Renderer {
             retained: playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect(),
             ordinary: playback.layers.iter().map(crate::package::Layer::ordinary).collect(),
             head_face,
+            face_layer,
             atlas: texture.clone(),
             mouth,
             own,
@@ -803,10 +812,6 @@ impl Renderer {
             frame[24 + 4 * k..28 + 4 * k].copy_from_slice(&crying.map_or([0.0, 0.0, 1.0, 1.0], |(_, r)| r));
         }
         let count = pose.layers.len().min(LAYER_SLOTS);
-        // What is seen from behind the face fades from its place as it shows behind it; there too
-        // it fades with its share, gone once its ear is behind her cheek: past her head's outline
-        // nothing covers it, and an earring left there floats off her head (`drawBehindFace`,
-        // 0429e9ba0).
         let mut states = pose.layers[..count].to_vec();
         // A layer cut to others is drawn as an iris is, by the channel its mask is in.
         if let Some(clips) = &mut self.clip_masks {
@@ -817,15 +822,14 @@ impl Renderer {
                 }
             }
         }
-        let mut behind = Vec::new();
-        for &(i, b) in pose.behind.iter().filter(|_| self.face.is_some()) {
-            if let Some(state) = states.get_mut(i) {
-                state[0] *= 1.0 - b;
-                if b >= 0.004 && state[0] >= 0.004 {
-                    let side = self.clip_masks.as_ref().and_then(|clips| clips.side(i)).unwrap_or(0.0);
-                    behind.push((i, [state[0], side, 0.0, 0.0]));
-                }
-            }
+        // What is seen from behind her face is drawn just before it only where her face is, whose soft edge then hides
+        // it; and in its own place, over the hair it hangs over, only past her face: each pixel of it once, whole
+        // (`drawBehindFace`). Which it is, its states' `z` says to rig.wgsl.
+        let hiding = hiding_face(self.face_layer, &self.spans, &states);
+        let mut behind: Vec<(usize, [f32; 4])> = Vec::new();
+        for (i, _) in behind_face(pose, &states).filter(|_| hiding.is_some()).collect::<Vec<_>>() {
+            behind.push((i, [states[i][0], states[i][1], ON_FACE, 0.0]));
+            states[i][2] = PAST_FACE;
         }
         let drawn = drawn(&states, &self.retained, self.spans.len());
         // Her face draws its silhouette into the mask, and the back hair is drawn over it, each
@@ -843,6 +847,7 @@ impl Renderer {
         let sampling = plan_atlas_sampling(m);
         frame[88] = sampling.0;
         frame[89] = sampling.1;
+        frame[91] = hiding.map_or(0.0, |(_, opacity)| opacity);
         frame[90] = if self.finer.contains(&true) { atlas_finer_level(m) } else { 0.0 };
         // Her brows drawn again after the last front hair drawn, as they show through it
         // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
@@ -1074,7 +1079,8 @@ impl Renderer {
             } else {
                 if let Some(clips) = mask.clips {
                     let picture = |i: usize| pictured.get(&i).copied().or_else(|| followers.values().flatten().find(|(layer, _)| *layer == i).map(|(_, id)| *id));
-                    self.paint_clips(&mut encoder, clips, shared, viewport, &sequence, picture, crown.map(|(face, back, _)| (face, back)));
+                    let hidden: Vec<usize> = behind.iter().map(|(i, _)| *i).collect();
+                    self.paint_clips(&mut encoder, clips, shared, viewport, &sequence, picture, crown.map(|(face, back, _)| (face, back)), hiding.map(|(face, _)| (face, &hidden[..])));
                 }
                 begin_canvas(&mut encoder, "rig", true, false)
             };
@@ -1091,6 +1097,11 @@ impl Renderer {
                         pass.draw_indexed(self.spans[face].clone(), 0, instance(BROW, 0));
                     }
                 }
+                // And for what is seen from behind it.
+                if let Some((face, _)) = hiding.filter(|(face, _)| !behind.is_empty() && (brows_after.is_none() || !self.head_face.contains(face))) {
+                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(self.spans[face].clone(), 0, instance(BROW, 0));
+                }
                 if let Some((indices, count)) = &self.mask_indices {
                     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..*count, 0, 0..1);
@@ -1103,9 +1114,9 @@ impl Renderer {
                 pass.set_pipeline(&self.color);
                 pass.set_bind_group(1, mask.eye, &[]);
                 pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                // In layer order, as blending follows primitive order; what shows behind the face is
-                // drawn whole just before it, so the face and all over it cover it
-                // (`drawBehindFace`); her scalp just after it, so all over the face covers that.
+                // In layer order, as blending follows primitive order; what is seen from behind the face is
+                // drawn just before it where they share, so the face covers it (`drawBehindFace`); her
+                // scalp just after it, so all over the face covers that.
                 let face = self.face.filter(|_| !behind.is_empty() || crown.is_some());
                 let behind_drawn = std::cell::Cell::new(false);
                 let around_face = |pass: &mut wgpu::RenderPass, at: usize, i: usize, held: u32| {
@@ -1396,9 +1407,9 @@ impl Masks<'_> {
 impl Renderer {
     /// Paints this frame's clip masks (`drawClipMasks`): the layers each clip is cut to as they now lie, by their
     /// drawings alone, from the atlas `shared` binds or a `picture` of their own. `crown`: her face and the back hair
-    /// drawn over it.
+    /// drawn over it. `behind`: her face and what is seen from behind it.
     #[allow(clippy::too_many_arguments)]
-    fn paint_clips(&self, encoder: &mut wgpu::CommandEncoder, clips: &ClipMasks, shared: &wgpu::BindGroup, viewport: (f32, f32, f32, f32), sequence: &[usize], picture: impl Fn(usize) -> Option<u64>, crown: Option<(usize, usize)>) {
+    fn paint_clips(&self, encoder: &mut wgpu::CommandEncoder, clips: &ClipMasks, shared: &wgpu::BindGroup, viewport: (f32, f32, f32, f32), sequence: &[usize], picture: impl Fn(usize) -> Option<u64>, crown: Option<(usize, usize)>, behind: Option<(usize, &[usize])>) {
         for (view, clips_here) in clips.painted() {
             // Cut to nothing, a layer may be drawn everywhere, but for what `outside` takes away.
             let everywhere = |channel: usize| if clips_here.get(channel).is_some_and(|(_, clip)| clip.inside.is_none()) { 1.0 } else { 0.0 };
@@ -1431,6 +1442,10 @@ impl Renderer {
             if let Some((face, _)) = crown.filter(|(_, back)| clips.within(*back, view)) {
                 pass.set_pipeline(&self.mask);
                 pass.draw_indexed(self.spans[face].clone(), 0, instance(CROWN, 0));
+            }
+            if let Some((face, _)) = behind.filter(|(_, hidden)| hidden.iter().any(|&i| clips.within(i, view))) {
+                pass.set_pipeline(&self.mask);
+                pass.draw_indexed(self.spans[face].clone(), 0, instance(BROW, 0));
             }
         }
     }

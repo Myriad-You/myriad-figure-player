@@ -357,17 +357,32 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
 /// them apart.
 fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
     let layers = &playback.layers;
-    // One that follows what it is worn on rides that itself.
-    let earrings: Vec<usize> = (0..held.len())
-        .filter(|&k| layers[held[k].0].role == "earwear" && matches!(held[k].1, Held::Rigid(_)) && crate::mount::of(&layers[held[k].0]).is_none())
-        .collect();
     let hold_of = |h: &Held| match h {
         Held::Rigid(hold) => *hold,
         Held::Bridge { upper, .. } => *upper,
     };
-    let mut placed = Vec::new();
+    for group in earring_groups(playback, held).into_iter().filter(|group| group.len() > 1) {
+        let area = |k: usize| layers[held[k].0].w * layers[held[k].0].h;
+        let lead = group.iter().copied().find(|&k| layers[hold_of(&held[k].1).host].role == "ears").unwrap_or_else(|| {
+            group[1..].iter().fold(group[0], |lead, &k| if area(k) > area(lead) { k } else { lead })
+        });
+        let shared = held[lead].1;
+        for &k in &group {
+            held[k].1 = shared;
+        }
+    }
+}
+
+/// The layers each earring is drawn in, those that touch, by where they are in `held`.
+pub(crate) fn earring_groups(playback: &Playback, held: &[(usize, Held)]) -> Vec<Vec<usize>> {
+    let layers = &playback.layers;
+    // One that follows what it is worn on rides that itself.
+    let earrings: Vec<usize> = (0..held.len())
+        .filter(|&k| layers[held[k].0].role == "earwear" && matches!(held[k].1, Held::Rigid(_)) && crate::mount::of(&layers[held[k].0]).is_none())
+        .collect();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
     for &earring in &earrings {
-        if placed.contains(&earring) {
+        if groups.iter().any(|group| group.contains(&earring)) {
             continue;
         }
         let mut group = vec![earring];
@@ -380,19 +395,9 @@ fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
             }
             i += 1;
         }
-        placed.extend(&group);
-        if group.len() < 2 {
-            continue;
-        }
-        let area = |k: usize| layers[held[k].0].w * layers[held[k].0].h;
-        let lead = group.iter().copied().find(|&k| layers[hold_of(&held[k].1).host].role == "ears").unwrap_or_else(|| {
-            group[1..].iter().fold(group[0], |lead, &k| if area(k) > area(lead) { k } else { lead })
-        });
-        let shared = held[lead].1;
-        for &k in &group {
-            held[k].1 = shared;
-        }
+        groups.push(group);
     }
+    groups
 }
 
 /// `shareHatAnchor`: a hat drawn in several layers (its crown, its brim's front, its band) is one

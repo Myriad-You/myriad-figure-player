@@ -47,7 +47,8 @@ struct Frame {
     neck_bands: array<vec4<f32>, 8>,
     // How the atlas is read (`atlasSampling.ts`), by how large an atlas pixel is drawn: (0 as it
     // always was, 1 Catmull-Rom from level 0, 2 leaning to the finer level by a LOD bias; the bias;
-    // and the finest level a layer packed finer than the rest is read at: `atlas_read`).
+    // and the finest level a layer packed finer than the rest is read at: `atlas_read`); then how opaque her face is, for
+    // what is seen from behind it (`shade`).
     sampling: vec4<f32>,
     // How much of a layer a switch has moved part way is drawn at in each of its two places
     // (`switchedStack`), four to a vector: `held` below says which. Written only while one is.
@@ -57,7 +58,8 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 // Per layer: (opacity, iris side, mask side, mask weight); sides are 1 left, 2 right. A layer cut to others (`ClipMasks`)
 // is drawn as an iris is, with the texture its mask is in in the eye mask's place, `iris side` the channel.
-// Per layer, then (from 512) per layer seen from behind the face, as `Pose.behind` draws it again.
+// Per layer, then (from 512) per layer seen from behind the face, as `Pose.behind` draws it again. `mask side` is 3 for
+// such a layer in its own place, only past her face, and 4 where it is drawn again, only on it.
 @group(0) @binding(1) var<uniform> layers: array<vec4<f32>, 1024>;
 @group(0) @binding(2) var atlas: texture_2d<f32>;
 @group(0) @binding(3) var atlas_sampler: sampler;
@@ -422,6 +424,13 @@ fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
     }
     if (over_hair) {
         clip *= eye.a;
+    }
+    if (l.z >= 3.0) {
+        // Where her face is painted by a sixteenth it is what hides (`FACE_PAINTED`).
+        let on_face = eye.a * frame.sampling.w >= 0.0625;
+        if (on_face != (l.z == 4.0)) {
+            discard;
+        }
     }
     var fade = 1.0;
     if (!crowned && layer == frame.neck_layer.x && frame.neck.y > frame.neck.x) {

@@ -2,7 +2,7 @@ import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { earBehindFace } from '../stage/layerFrameDeformation'
-import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, EarwearPhysics, longEar, ornamentHangStart } from './earwearPhysics'
+import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, EarwearPhysics, liesOnFace, longEar, ornamentHangStart } from './earwearPhysics'
 
 const anchor = { x: 30, y: 40 }
 test('silhouette gate uses occupied pixels, rejects studs and unresolved pairs, and preserves explicit physics', () => {
@@ -164,16 +164,27 @@ test('an earring goes behind the face as the head turns its side away, not towar
   assert.equal(earSideOf(520, face), 0, 'one hung in front of the face is on no side')
   const at = (degrees: number) => Math.sin((degrees * Math.PI) / 180)
   // A head turned toward the right of the picture takes its right side away.
-  assert.equal(earBehindFace(1, at(30)), 1, 'a keyed full turn hides the far one')
+  assert.equal(earBehindFace(1, at(30)), 1, 'the face hides the far one')
   assert.equal(earBehindFace(-1, at(30)), 0, 'the near one stays in front')
-  assert.equal(earBehindFace(1, at(4)), 0, 'a small turn leaves it as drawn')
-  assert.ok(earBehindFace(1, at(11)) < 0.5, 'a computed full turn barely starts it')
-  let previous = 0
-  for (let degrees = 0; degrees <= 30; degrees += 0.5) {
-    const share = earBehindFace(1, at(degrees))
-    assert.ok(share >= previous && share - previous < 0.1, `smooth at ${degrees}`)
-    previous = share
-  }
+  assert.equal(earBehindFace(1, 0), 0, 'at rest it is as drawn')
+  assert.equal(earBehindFace(1, 0, 1), 0, 'and once back there')
+  // Swaying about where it changes, it changes once.
+  const seen: number[] = []
+  let was = 0
+  for (const degrees of [0, 1.5, 2.1, 1.9, 2.1, 1.5, 2.5, 8, 13, 8, 2, 0.5, -0.1, 0.5, 1.9, -3]) seen.push(was = earBehindFace(1, at(degrees), was))
+  assert.deepEqual(seen, [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0])
+})
+
+test('an earring drawn over the face at rest lies on it, one that only touches its edge does not', () => {
+  const solid = (width: number, height: number) => ({ width, height, pixels: new Uint8ClampedArray(width * height * 4).fill(255) })
+  const face = { x: 300, y: 200, w: 400, h: 400 }
+  const drop = (x: number) => ({ x, y: 400, w: 50, h: 100 })
+  const over = (x: number) => liesOnFace([[drop(x), solid(25, 50)]], face, solid(200, 200))
+  assert.ok(!over(250) && !over(700))
+  assert.ok(over(260) && over(280) && over(400))
+  assert.ok(!liesOnFace([[drop(280), null]], face, solid(200, 200)))
+  // All its layers together: a thin one over the face takes a big one beside it along only by its share of both.
+  assert.ok(liesOnFace([[drop(250), solid(25, 50)], [drop(400), solid(25, 50)]], face, solid(200, 200)))
 })
 
 test('an ear drawn well past the face\'s edge, and not up over the face, is a long one', () => {

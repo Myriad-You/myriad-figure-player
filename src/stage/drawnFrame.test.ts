@@ -5,7 +5,7 @@ import test from 'node:test'
 import { drawFrame } from './drawnFrame'
 
 /** What is drawn of a hair and a bow over it, and through which mask, with `said` of the frame: its surface, its colours, then both again over a modelled arm. */
-function drawn(said: Partial<DrawnFrame>): string[] {
+function drawn(said: Partial<DrawnFrame>, kept: string | null = null): string[] {
   const calls: string[] = []
   let bound = ''
   // Every constant its own name; what is drawn, and through which mask, told of.
@@ -16,6 +16,7 @@ function drawn(said: Partial<DrawnFrame>): string[] {
         ? key
         : (...args: unknown[]) => {
             if (key === 'bindVertexArray') bound = String(args[0])
+            if (key === 'bindFramebuffer' && kept) calls.push(`to ${args[1]}`)
             if (key === 'drawElements') calls.push(bound)
             if (key === 'uniform2f' && args[0] === 'eyeMaskChannel') calls.push(args[1] || args[2] ? 'cut' : 'whole')
             return key.startsWith('create') ? {} : undefined
@@ -32,7 +33,7 @@ function drawn(said: Partial<DrawnFrame>): string[] {
     bindings: new Proxy({ eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 } } as Record<string, unknown>, { get: (target, key: string) => (key in target ? target[key] : key === 'clipMasks' || key === 'atlasLevels' ? undefined : key) }),
     armVariants: { drawModelled: (_arms: unknown, _width: number, _height: number, redraw: (layers: unknown[]) => void) => { calls.push('arm'); redraw([hair, bow]) } },
     sticker: {},
-    lighting: { surfaceFor: () => ({}), surfaceTarget: () => null, captureSurface: () => calls.push('captured'), paint: () => {} },
+    lighting: { surfaceFor: () => ({}), surfaceTarget: () => kept, captureSurface: () => calls.push('captured'), paint: () => {} },
     bustFade: () => null,
   } as unknown as DrawingParts
   const frame = {
@@ -57,4 +58,21 @@ test('and in the order its switches have left it, over a modelled arm too', () =
   const [at, moved] = [['hair', 'bow'], ['bow', 'hair']]
   assert.deepEqual(drawn({ drawing, switched: [0] }), [...at, 'captured', ...at, 'arm', ...at])
   assert.deepEqual(drawn({ drawing, switched: [1] }), [...moved, 'captured', ...moved, 'arm', ...moved])
+})
+
+test('the face is marked on the surface too, before a modelled arm goes onto it with an earring behind the face', () => {
+  const layer = (name: string, role: string, behindFace = 0) => ({
+    source: { name, role, side: null, atlas: { x: 0, y: 0, w: 1, h: 1 } },
+    vao: name, indexCount: 6, layerTransform: new Float32Array(9), frameOpacity: 1, renderKind: 'ordinary', retainWhenHidden: false, cryDirection: 0, behindFace,
+  }) as unknown as Anime25DRenderableLayer
+  const marks = (behindFace: number, arms: unknown[]) => drawn({ layers: [layer('face', 'face'), layer('drop', 'earwear', behindFace)], arms: arms as DrawnFrame['arms'] }, 'surface').join().includes('to surface,face,to null,arm')
+  assert.ok(marks(1, [{}]))
+  assert.ok(!marks(0, [{}]) && !marks(1, []))
+  // Kept without a stencil, the surface has no arm laid onto it, nor a mark: the face is marked and drawn on the canvas,
+  // for the surface and for the colours, and no more.
+  const faces = (kept: string | null) => {
+    const calls = drawn({ layers: [layer('face', 'face'), layer('drop', 'earwear', 1)], arms: [{}] as unknown as DrawnFrame['arms'] }, kept)
+    return calls.slice(0, calls.indexOf('arm')).filter(call => call === 'face').length
+  }
+  assert.deepEqual([faces(null), faces('surface')], [4, 5])
 })

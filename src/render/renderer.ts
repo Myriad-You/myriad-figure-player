@@ -9,10 +9,11 @@ import type { AtlasDensity } from './atlasSampling'
 import { bodyPitchUniform } from '../body/bodyLift'
 import { atlasLayerFiner, texelsFiner } from './atlasSampling'
 import { ClipMasks } from './clipMasks'
+import { ARM3D_STENCIL, COLLAR_STENCIL, CROWN_STENCIL, FACE_STENCIL } from './stencilBits'
 import { requiredUniform } from './webglRuntime'
 
-const COLLAR_STENCIL = 4
-const CROWN_STENCIL = 8
+/** Where the face is painted at least this much it is what hides, its soft edge laid over what is behind it. */
+const FACE_PAINTED = 1 / 16
 const EYE_MASK_UNIT = 1
 const bodyPitchValue = new Float32Array(3)
 
@@ -39,8 +40,8 @@ export interface Anime25DRenderableLayer {
   /** Painted live into its own texture instead of read from the atlas. */
   ownTexture?: Anime25DOwnTexture | null
   /**
-   * The share of it seen from behind the face this frame, drawn there instead
-   * of in its own place: an earring on the side the head turns away.
+   * 1 while it is seen from behind the face, 0 otherwise: an earring on the side the head turns away. The face hides
+   * what of it they share; past the face it is drawn in its own place, whole.
    */
   behindFace?: number
   /** Drawn right after this one, in its place, whatever this one's own opacity. */
@@ -257,18 +258,22 @@ export function drawAnime25DFrame(
   drawEyeMask(gl, bindings, once, frame, overHairAfter >= 0, work)
   drawClipMasks(gl, bindings, once, clips, atlasTexture, collarClip, frame, work)
   let behindDrawn = false
+  const faceMarked = layers.some(seenFromBehind) && markFace(gl, bindings, layers, frame, atlasTexture, work)
   for (let index = 0; index < layers.length; index += 1) {
     const layer = layers[index]
     if (layer.follows) continue
     if (!behindDrawn && layer.source.role === 'face') {
       behindDrawn = true
-      drawBehindFace(gl, bindings, layers, frame, atlasTexture, work)
+      if (faceMarked) drawBehindFace(gl, bindings, layers, frame, atlasTexture, work)
     }
+    const past = faceMarked && seenFromBehind(layer)
+    if (past) keepWhereFace(gl, false)
     drawLayer(gl, bindings, layer, atlasTexture, collarClip, frame, work)
     // A layer an editor hides takes what follows it (a glint on it) along.
     if (!layer.editLook?.hidden) {
       for (const follower of layer.followers ?? []) drawLayer(gl, bindings, follower, atlasTexture, collarClip, frame, work)
     }
+    if (past) gl.disable(gl.STENCIL_TEST)
     if (index === overHairAfter) {
       // Over the face's skin only: never onto the side hair past the face.
       gl.uniform1f(bindings.faceMask, 1)
@@ -295,7 +300,7 @@ function drawLayer(
   share = 1,
 ): void {
   if (layer.editLook?.hidden) return
-  const opacity = layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share
+  const opacity = layer.frameOpacity * share
   if (opacity < 0.004 && (share !== 1 || !layer.retainWhenHidden)) return
   if (layer.renderKind === 'iris' && eyeMaskChannel(layer) === null) return
   if (drawingSurface && layer.ownTexture) return
@@ -380,7 +385,9 @@ function drawLayer(
  * caller set up passes: what the portrait draws over a modelled arm's
  * shoulder stays in front of it. `cut`, only where they are at least that
  * opaque (to mark where they are drawn, not to draw them). With `surface`, `atlasTexture` is the light atlas and
- * they are drawn as the figure's surface is: no tint, and none that carries a texture of its own.
+ * they are drawn as the figure's surface is: no tint, and none that carries a texture of its own. One seen from behind
+ * the face (behindFace) is still only past it, by the mark the frame left (FACE_STENCIL; on the surface, markAnime25DFace),
+ * within the caller's own mark.
  */
 export function redrawAnime25DLayers(
   gl: WebGL2RenderingContext,
@@ -399,7 +406,7 @@ export function redrawAnime25DLayers(
   gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
   for (const layer of layers) {
     if (layer.renderKind !== 'ordinary' || !layer.vao || layer.editLook?.hidden) continue
-    if (layer.frameOpacity * (1 - (layer.behindFace ?? 0)) < 0.004) continue
+    if (layer.frameOpacity < 0.004) continue
     if (surface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.cut, cut)
@@ -410,7 +417,10 @@ export function redrawAnime25DLayers(
       gl.uniform4f(bindings.ownUv, own.uv[0], own.uv[1], own.uv[2], own.uv[3])
     }
     const clipped = clipTo(gl, bindings, layer)
+    // Marking (`cut`), the caller's test passes everywhere; drawing, only where it has marked.
+    if (layer.behindFace) gl.stencilFunc(gl.EQUAL, ARM3D_STENCIL, cut ? FACE_STENCIL : ARM3D_STENCIL | FACE_STENCIL)
     gl.drawElements(gl.TRIANGLES, layer.indexCount, gl.UNSIGNED_SHORT, 0)
+    if (layer.behindFace) gl.stencilFunc(cut ? gl.ALWAYS : gl.EQUAL, ARM3D_STENCIL, ARM3D_STENCIL)
     if (clipped) unclip(gl, bindings)
     if (own) {
       gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
@@ -629,8 +639,8 @@ function bindLayerUniforms(
   // A preview's faded addition (editPreview.ts); 1 for any other layer, which leaves the product exactly as it was.
   const faded = layer.editLook?.opacity ?? 1
   gl.uniform1f(bindings.opacity, share === 1
-    ? layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * faded
-    : layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share * faded)
+    ? layer.frameOpacity * faded
+    : layer.frameOpacity * share * faded)
   const multiply = layer.frameMultiply
   const tint = drawingSurface ? undefined : multiply
   gl.uniform3f(bindings.multiply, tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1)
@@ -674,12 +684,75 @@ function bindLayerUniforms(
   )
 }
 
+/** Whether a layer is drawn from behind the face this frame, as far as it is drawn at all. */
+function seenFromBehind(layer: Readonly<Anime25DRenderableLayer>): boolean {
+  return Boolean(layer.behindFace && layer.frameOpacity >= 0.004 && layer.vao && !layer.editLook?.hidden)
+}
+
 /**
- * What is seen from behind the face, drawn just before it: the face and
- * everything over it hide what of it they cover, and its own place draws the
- * rest of its share (behindFace). Here too it fades with that share, gone
- * once its ear is behind the cheek: past the head's outline nothing covers
- * it, and an earring left there would float off the head.
+ * Marks FACE_STENCIL where the face is painted, for the rest of the frame; false without a face drawn, with no mark of a
+ * frame before left either. A face fainter than FACE_PAINTED all over marks nothing: it hides nothing.
+ */
+function markFace(
+  gl: WebGL2RenderingContext,
+  bindings: Readonly<Anime25DRendererBindings>,
+  layers: readonly Anime25DRenderableLayer[],
+  frame: Readonly<Anime25DRenderFrame>,
+  atlasTexture: WebGLTexture,
+  work?: Anime25DFrameWork,
+): boolean {
+  const face = layers.find((layer) => layer.source.role === 'face')
+  gl.stencilMask(FACE_STENCIL)
+  gl.clear(gl.STENCIL_BUFFER_BIT)
+  if (!face?.vao || face.frameOpacity < 0.004 || face.editLook?.hidden) return false
+  gl.enable(gl.STENCIL_TEST)
+  gl.stencilFunc(gl.ALWAYS, FACE_STENCIL, FACE_STENCIL)
+  gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+  gl.colorMask(false, false, false, false)
+  gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
+  bindLayerUniforms(gl, bindings, face, frame)
+  gl.uniform1f(bindings.cut, FACE_PAINTED / face.frameOpacity)
+  gl.bindVertexArray(face.vao)
+  gl.drawElements(gl.TRIANGLES, face.indexCount, gl.UNSIGNED_SHORT, 0)
+  if (work) work.drawCalls += 1
+  gl.colorMask(true, true, true, true)
+  gl.disable(gl.STENCIL_TEST)
+  return true
+}
+
+/**
+ * Marks the face (FACE_STENCIL) in a buffer other than the frame's own, bound now, for what is drawn again there
+ * (redrawAnime25DLayers): the figure's surface, whose stencil the frame's own mark is not in. Nothing to do while
+ * nothing is seen from behind the face.
+ */
+export function markAnime25DFace(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  bindings: Readonly<Anime25DRendererBindings>,
+  layers: readonly Anime25DRenderableLayer[],
+  atlasTexture: WebGLTexture,
+  frame: Readonly<Anime25DRenderFrame>,
+): void {
+  if (!layers.some(seenFromBehind)) return
+  gl.useProgram(program)
+  gl.activeTexture(gl.TEXTURE0)
+  gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
+  markFace(gl, bindings, layers, frame, atlasTexture)
+  gl.bindVertexArray(null)
+  if (bindings.atlasLevels) gl.bindSampler(0, null)
+}
+
+/** Keeps what is drawn next to where the face is marked (`onFace`), or to where it is not; until the test is disabled. */
+function keepWhereFace(gl: WebGL2RenderingContext, onFace: boolean): void {
+  gl.enable(gl.STENCIL_TEST)
+  gl.stencilMask(0)
+  gl.stencilFunc(onFace ? gl.EQUAL : gl.NOTEQUAL, FACE_STENCIL, FACE_STENCIL)
+  gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
+}
+
+/**
+ * What is seen from behind the face, drawn just before it where the two share: the face hides it by its own soft edge.
+ * The rest of it is drawn in its own place, over the hair it hangs over. Each pixel of it is drawn once, whole.
  */
 function drawBehindFace(
   gl: WebGL2RenderingContext,
@@ -689,12 +762,10 @@ function drawBehindFace(
   atlasTexture: WebGLTexture,
   work?: Anime25DFrameWork,
 ): void {
+  keepWhereFace(gl, true)
   for (const layer of layers) {
-    const behind = layer.behindFace ?? 0
-    const opacity = layer.frameOpacity * (1 - behind)
-    if (behind < 0.004 || opacity < 0.004 || !layer.vao || layer.editLook?.hidden) continue
+    if (!seenFromBehind(layer)) continue
     if (drawingSurface && layer.ownTexture) continue
-    // Its opacity as bindLayerUniforms gives it: the share before the face, and a preview's fade.
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.cut, 0)
     const own = layer.ownTexture
@@ -715,6 +786,7 @@ function drawBehindFace(
       work.drawCalls += 1
     }
   }
+  gl.disable(gl.STENCIL_TEST)
 }
 
 function drawCollarMaskedLayer(

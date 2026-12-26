@@ -398,12 +398,15 @@ fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
     let hold = |x: f64, y: f64| crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [x, y], coiffure: false, patch: None });
     playback.attachments = vec![(1, hold(70.0, 155.0)), (2, hold(230.0, 155.0)), (3, hold(150.0, 202.0))];
     let mesh = Mesh::build(&playback).unwrap();
-    let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
-    // Facing you, both show; turned toward +x the right of the picture goes behind, by 20° all of it.
+    let mut earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
+    // Facing you, both show; turned toward +x the right of the picture goes behind.
     assert!(earwear.behind(0.0).is_empty());
     assert_eq!(earwear.behind(30f64.to_radians().sin()), [(2, 1.0)]);
-    let partly = earwear.behind(10f64.to_radians().sin());
-    assert!(partly.len() == 1 && partly[0].1 > 0.1 && partly[0].1 < 0.5, "{partly:?}");
+    assert!(earwear.behind(0.0).is_empty(), "and back");
+    // Swaying about where it changes, it changes once.
+    let degrees = [0.0, 1.5, 2.1, 1.9, 2.1, 1.5, 2.5, 8.0, 13.0, 8.0, 2.0, 0.5, -0.1, 0.5, 1.9];
+    let seen = degrees.map(|d: f64| earwear.behind(d.to_radians().sin()).len());
+    assert_eq!(seen, [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0]);
     // The other way, the left; one in front of her face never hides.
     assert_eq!(earwear.behind(-0.5), [(1, 1.0)]);
     // On a long ear, standing out past her cheek however far she turns, neither does the one there.
@@ -417,14 +420,38 @@ fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
     (elf.anchors.face.x0, elf.anchors.face.x1) = (100.0, 300.0);
     elf.attachments = vec![(2, hold(110.0, 155.0)), (3, hold(290.0, 155.0))];
     let mesh = Mesh::build(&elf).unwrap();
-    let on_elf = crate::earwear::Earwear::new(&elf, &mesh, None);
+    let mut on_elf = crate::earwear::Earwear::new(&elf, &mesh, None);
     assert!(on_elf.behind(-0.5).is_empty());
     assert_eq!(on_elf.behind(0.5), [(3, 1.0)], "her other ear is a plain one");
     // One attached to nothing is on no side of her head (`earSide` is set only with its attachment): it never hides.
     playback.attachments.retain(|(layer, _)| *layer != 2);
-    let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
+    let mut earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
     assert!(earwear.behind(30f64.to_radians().sin()).is_empty());
     assert_eq!(earwear.behind(-0.5), [(1, 1.0)]);
+}
+
+#[test]
+fn an_earring_one_of_whose_layers_lies_over_her_face_stays_in_front_of_it_all_of_it() {
+    // Her face across the middle; a drop beside it, touching a chain that is clear of it or runs over it.
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    let skin = |_: f32, _: f32| SKIN;
+    let far = |chain: [f32; 4]| {
+        let layers: [Painted; 3] = [
+            ("face", "face", [40.0, 20.0, 100.0, 100.0], 0, &skin),
+            ("drop", "earwear", [142.0, 60.0, 10.0, 40.0], 100, &gold),
+            ("chain", "earwear", chain, 112, &gold),
+        ];
+        let (mut playback, rgba) = painted(&layers);
+        (playback.anchors.face.x0, playback.anchors.face.x1) = (40.0, 140.0);
+        let held = crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [146.0, 62.0], coiffure: false, patch: None });
+        playback.attachments = vec![(1, held), (2, held)];
+        let atlas = Atlas { width: 256, height: 256, levels: vec![rgba] };
+        crate::earwear::Earwear::new(&playback, &Mesh::build(&playback).unwrap(), Some(&atlas)).behind(0.5)
+    };
+    assert_eq!(far([144.0, 96.0, 40.0, 6.0]), [(1, 1.0), (2, 1.0)]);
+    // A pixel's touch of her face's edge is nothing.
+    assert_eq!(far([139.0, 96.0, 40.0, 6.0]), [(1, 1.0), (2, 1.0)]);
+    assert!(far([104.0, 96.0, 40.0, 6.0]).is_empty());
 }
 
 #[test]
@@ -4531,8 +4558,8 @@ fn the_stage_is_drawn_premultiplied_and_centred() {
     assert_eq!(at(61, 16), [0, 0, 0, 0]);
 }
 
-/// A layer a cloth is lifted off, seen from behind her face, is drawn there without the cloth as in its own place
-/// (`drawBehindFace` reads its own picture), not from the atlas.
+/// A layer seen from behind her face is hidden where her face is and whole past it, in front of her face or not by its
+/// place; one a cloth is lifted off without the cloth in both (`drawBehindFace` reads its own picture), not from the atlas.
 #[test]
 fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
@@ -4540,9 +4567,9 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
         eprintln!("no GPU here; skipped");
         return;
     };
-    // Her face on the left, her top clear of it on the right; the atlas green, the top's own picture red.
+    // Her face on the left, her top over its right half and past it; the atlas green, the top's own picture red.
     let face = layer("face", "face", None, None, [0.0, 0.0, 150.0, 400.0]);
-    let top = layer("top", "topwear", None, None, [150.0, 0.0, 150.0, 400.0]);
+    let top = layer("top", "topwear", None, None, [80.0, 0.0, 220.0, 400.0]);
     let playback = Playback::read(&manifest(vec![face, top])).unwrap();
     let rig = Rig { playback, atlas: Atlas::decode(&png_bytes(4, 4, [0, 255, 0, 255])).unwrap() };
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(&rig.playback).unwrap()).unwrap();
@@ -4560,27 +4587,36 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     let (mut pose, positions) = staged(&rig.playback, None, &Driver::default(), 0.0);
     let red = crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new([255, 0, 0, 255].repeat(16), 4, 4, true) };
     pose.worn = vec![(1, red)];
-    pose.behind = vec![(1, 0.5)];
-    renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
-    let row = (w * 4).div_ceil(256) * 256;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-    );
-    queue.submit([encoder.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = buffer.slice(..).get_mapped_range().unwrap();
-    let at = |x: u32, y: u32| data[(y * row + x * 4) as usize..][..4].to_vec();
-    // Half of it behind her face, half in its place, both red: three quarters red, no green.
-    let seen = at(22, 20);
-    assert_eq!(seen[1], 0, "{seen:?}");
-    assert!((seen[0] as i32 - 191).abs() <= 1 && (seen[3] as i32 - 191).abs() <= 1, "{seen:?}");
-    // Her face, from the atlas.
-    assert_eq!(at(7, 20), [0, 255, 0, 255]);
+    let mut drawn = |face: f32, behind: Vec<(usize, f32)>| {
+        pose.behind = behind;
+        pose.layers[0][0] = face;
+        renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
+        let row = (w * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
+        [7, 12, 22].map(|x: u32| data[(20 * row + x * 4) as usize..][..4].to_vec())
+    };
+    let (red, green) = (vec![255, 0, 0, 255], vec![0, 255, 0, 255]);
+    // In its own place it is over her face; seen from behind it, hidden by it, and past it as it was.
+    assert_eq!(drawn(1.0, Vec::new()), [green.clone(), red.clone(), red.clone()]);
+    assert_eq!(drawn(1.0, vec![(1, 1.0)]), [green.clone(), green.clone(), red.clone()]);
+    // A share, as an older pose has it, is the same.
+    assert_eq!(drawn(1.0, vec![(1, 0.5)]), [green.clone(), green, red.clone()]);
+    // Her face too faint to hide anything, or gone: drawn whole, as if it were not behind her face.
+    for face in [0.03, 0.0] {
+        let seen = drawn(face, vec![(1, 1.0)]);
+        assert_eq!(seen[1..], [red.clone(), red.clone()]);
+        assert_eq!(seen, drawn(face, Vec::new()));
+    }
 }
 
 /// The atlas on the GPU is the package's own size, as the reference player's is: what is laid below it at load (her painted mouth's block here) is drawn from pictures of its own, and
