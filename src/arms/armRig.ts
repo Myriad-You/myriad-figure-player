@@ -51,12 +51,36 @@ export const ARM_CUT_BAND = 0.45
 
 const OPAQUE = 128
 /**
- * Any more visible skin in the lower sleeve and it is an arm, not a drape.
- * Fabric, printed flowers included, stays under 4%; a bare forearm is over 25%.
+ * A patch of skin over this share of the lower sleeve is a hand or a forearm showing, and the sleeve an arm, not a
+ * drape. One patch, not all of it together: the skin tones of a pale printed fabric are many small spots, which come
+ * to as much as this in all.
  */
 const DRAPE_SKIN = 0.05
 const POSED_AREA = 0.05
 const POSED_SCALE = 0.3
+
+/** The pixels of the largest patch of `marked` (1 where it is; cleared), rows of `width`: touching side by side or up and down. */
+function largestPatch(marked: Uint8Array, width: number): number {
+  let largest = 0
+  const open: number[] = []
+  for (let start = 0; start < marked.length; start++) {
+    if (!marked[start]) continue
+    marked[start] = 0
+    open.push(start)
+    let size = 0
+    for (let at = open.pop(); at !== undefined; at = open.pop()) {
+      size++
+      const x = at % width
+      for (const next of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+        if (!marked[next]) continue
+        marked[next] = 0
+        open.push(next)
+      }
+    }
+    largest = Math.max(largest, size)
+  }
+  return largest
+}
 
 export function bindArmRig(
   arm: Layer,
@@ -150,19 +174,20 @@ export function bindArmRig(
   }
   const cut = Math.abs(arm.y + arm.h - contentBottom) <= 0.5 && cutColumns * scaleX >= radius * 0.5
   let lower = 0
-  let skin = 0
-  for (let y = Math.max(0, Math.floor((pivotY + (arm.y + arm.h - pivotY) * 0.5 - arm.y) / scaleY)); y < height; y++) {
+  const lowerRow = Math.min(height, Math.max(0, Math.floor((pivotY + (arm.y + arm.h - pivotY) * 0.5 - arm.y) / scaleY)))
+  const skin = new Uint8Array((height - lowerRow) * width)
+  for (let y = lowerRow; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (!opaque(x, y)) continue
       lower++
       const i = (y * width + x) * 4
-      if (isSkinTone(pixels[i], pixels[i + 1], pixels[i + 2])) skin++
+      if (isSkinTone(pixels[i], pixels[i + 1], pixels[i + 2])) skin[(y - lowerRow) * width + x] = 1
     }
   }
   // The elbow and wrist, wherever the arm is posed: inside the sleeve's box,
   // a bone's length apart, with drawing going on past each. A forearm the
   // frame cuts off is left to the cut, which keeps its edge on the frame.
-  const drape = !posed && lower > 0 && skin / lower < DRAPE_SKIN
+  const drape = !posed && lower > 0 && largestPatch(skin, width) / lower < DRAPE_SKIN
   const inBox = (joint: { x: number; y: number }) =>
     joint.x >= arm.x - radius * 0.5 &&
     joint.x <= arm.x + arm.w + radius * 0.5 &&

@@ -221,7 +221,9 @@ public struct RigDriver: Codable, Sendable {
             case .mouthForm: return -1...1
             case .mouthCY: return -1...1
             case .body: return -1...1
-            case .bodyLift, .bodyPitch, .torsoTurn, .armRaiseL, .armRaiseR, .armSwingL, .armSwingR: return -1...1
+            // Past 1 (all a performance asks for) is for a host that asks, as far as the figure can go: `RigSceneMotion.bodyLiftLimit`.
+            case .bodyLift: return -2.4...2.4
+            case .bodyPitch, .torsoTurn, .armRaiseL, .armRaiseR, .armSwingL, .armSwingR: return -1...1
             case .bodyYaw: return 0...1
             case .physAmp: return 0...3
             case .soft: return 0...3

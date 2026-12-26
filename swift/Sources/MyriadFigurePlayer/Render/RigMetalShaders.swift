@@ -50,7 +50,9 @@ enum RigMetalShaders {
         }
         float span = max(1.0f, f.z - f.y), t = clamp((f.z - p.y) / span, 0.0f, 1.0f);
         float amount = clamp(f.w, -span * 0.08f, span * 0.08f), gradient = amount * 6 * t * (1 - t) / span;
-        return float2(f.x + (p.x - f.x) / sqrt(1 + gradient), p.y - amount * t * t * (3 - 2 * t));
+        float away = clamp((abs(p.x - f.x) / span - 0.5f) / 0.5f, 0.0f, 1.0f);
+        float widened = (1 / sqrt(1 + gradient) - 1) * (1 - away * away * (3 - 2 * away));
+        return float2(f.x + (p.x - f.x) * (1 + widened), p.y - amount * t * t * (3 - 2 * t));
     }
     vertex Vertex sceneVertex(uint id [[vertex_id]], const device float4 *points [[buffer(0)]], constant VertexUniforms &u [[buffer(1)]]) {
         float4 p = points[id];

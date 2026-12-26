@@ -236,7 +236,7 @@ pub use package::{
 };
 pub use player::{FigurePlayer, Prepared};
 pub use pose::{FigurePose, POSE_VERSION, PoseError};
-pub use posture::Field;
+pub use posture::{Field, body_lift_limit};
 pub use render::{ATLAS_FORMAT, Renderer};
 pub use response::{Inertia, PoseResponse, respond};
 pub use shoulder::{Shoulders, Touch};

@@ -10,6 +10,8 @@
 
 export type { Anime25DArmAim } from './arm3d/arm3dReach'
 export type { Anime25DArmSide } from './arms/armVariantPresenter'
+export type { Anime25DBodyLiftAnchors } from './body/bodyLift'
+export { bodyLiftLimit } from './body/bodyLift'
 export { Anime25DClosedEyePresentation } from './face/closedEyePresentation'
 export { Anime25DIrisRebound } from './face/irisRebound'
 export type { Anime25DStickerFaceMotion } from './face/stickerFaceMotion'

@@ -1,3 +1,5 @@
+import { BODY_LIFT_MOST } from '../motion/driver'
+
 /**
  * Shared final-space upper-body posture. The chest/head translate as a unit;
  * the lower transition absorbs extension without treating the crop as a joint.
@@ -14,17 +16,52 @@ export interface Anime25DBodyLift {
   shoulderY?: number
 }
 
+/** What of a figure's anchors her upper body's rise is measured by (`Anime25DPlayback.anchors`). */
+export interface Anime25DBodyLiftAnchors {
+  face: { y0: number, y1: number }
+  neckBottom: number
+  bodyPivot: { y: number }
+}
+
+/** How much of the part it gives in her rise may take: past it, it would fold. */
+const MOST = 0.08
+
+/** Where the part of her that gives as she rises begins and ends, and how far `bodyLift` 1 lifts her, in canvas px. */
+export function bodyLiftField({ face, neckBottom, bodyPivot }: Readonly<Anime25DBodyLiftAnchors>): { upperY: number, lowerY: number, full: number } {
+  const faceHeight = face.y1 - face.y0
+  const span = Math.max(1, bodyPivot.y - neckBottom)
+  return { upperY: neckBottom + Math.min(faceHeight * 0.65, span * 0.5), lowerY: bodyPivot.y, full: Math.min(faceHeight * 0.05, span * 0.035) }
+}
+
+/**
+ * The most `bodyLift` this figure takes, either way (over 1, up to the driver's own 2.4): further, she is drawn as at
+ * this. The shorter her body is drawn below her neck, for the size of her face, the less it has to give.
+ */
+export function bodyLiftLimit(anchors: Readonly<Anime25DBodyLiftAnchors>): number {
+  const { upperY, lowerY, full } = bodyLiftField(anchors)
+  return Math.min(BODY_LIFT_MOST, Math.max(1, lowerY - upperY) * MOST / full)
+}
+
+/** `asked` with what her body adds of itself (`own`), which takes her no further than 1, or than what is asked past it. */
+export function bodyLiftShare(asked: number, own: number): number {
+  const most = Math.max(1, Math.abs(asked))
+  return Math.max(-most, Math.min(most, asked + own))
+}
+
 export function applyBodyLift(point: { x: number; y: number }, field?: Readonly<Anime25DBodyLift>): void {
   if (!field) return
   applyBodyPitch(point, field)
   if (field.amount) {
     const span = Math.max(1, field.lowerY - field.upperY)
     const t = Math.max(0, Math.min(1, (field.lowerY - point.y) / span))
-    const amount = Math.max(-span * 0.08, Math.min(span * 0.08, field.amount))
+    const amount = Math.max(-span * MOST, Math.min(span * MOST, field.amount))
     const gradient = amount * 6 * t * (1 - t) / span
     // Partial width compensation: no whole-torso ballooning. Zero derivative at
-    // both ends leaves the chest, shoulders, face and canvas cut undistorted.
-    point.x = field.centerX + (point.x - field.centerX) / Math.sqrt(1 + gradient)
+    // both ends leaves the chest, shoulders, face and canvas cut undistorted. The torso's only: what hangs beside
+    // it (a bust's wide sleeves) would swing out above the cut, by more the further out it hangs.
+    const away = Math.max(0, Math.min(1, (Math.abs(point.x - field.centerX) / span - 0.5) / 0.5))
+    const widened = (1 / Math.sqrt(1 + gradient) - 1) * (1 - away * away * (3 - 2 * away))
+    point.x = field.centerX + (point.x - field.centerX) * (1 + widened)
     point.y -= amount * t * t * (3 - 2 * t)
   }
 }
@@ -101,7 +138,9 @@ vec2 bodyLift(vec2 p, vec4 f) {
   float t = clamp((f.z - p.y) / span, 0.0, 1.0);
   float amount = clamp(f.w, -span * 0.08, span * 0.08);
   float gradient = amount * 6.0 * t * (1.0 - t) / span;
-  return vec2(f.x + (p.x - f.x) / sqrt(1.0 + gradient), p.y - amount * t * t * (3.0 - 2.0 * t));
+  float away = clamp((abs(p.x - f.x) / span - 0.5) / 0.5, 0.0, 1.0);
+  float widened = (1.0 / sqrt(1.0 + gradient) - 1.0) * (1.0 - away * away * (3.0 - 2.0 * away));
+  return vec2(f.x + (p.x - f.x) * (1.0 + widened), p.y - amount * t * t * (3.0 - 2.0 * t));
 }
 `
 

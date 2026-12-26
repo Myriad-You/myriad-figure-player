@@ -35,7 +35,7 @@ pub(crate) fn manifest(layers: Vec<serde_json::Value>) -> Vec<u8> {
     .unwrap()
 }
 
-fn sample() -> Playback {
+pub(crate) fn sample() -> Playback {
     Playback::read(&manifest(vec![
         layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
         layer("mouth-close", "mouth-close", None, Some("mouthClose"), [140.0, 170.0, 20.0, 10.0]),
