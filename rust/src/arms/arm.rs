@@ -244,6 +244,30 @@ fn skin_tone([r, g, b]: [i32; 3]) -> bool {
     r > 100 && r > g + 3 && g > b - 12 && r - b > 8 && r - g < 85
 }
 
+/// `largestPatch`: the pixels of the largest patch of `marked`, rows of `width`: touching side by side or up and down.
+fn largest_patch(mut marked: Vec<bool>, width: usize) -> usize {
+    let (mut largest, mut open) = (0, Vec::new());
+    for start in 0..marked.len() {
+        if !std::mem::take(&mut marked[start]) {
+            continue;
+        }
+        open.push(start);
+        let mut size = 0;
+        while let Some(at) = open.pop() {
+            size += 1;
+            let x = at % width;
+            let beside = [(x > 0).then(|| at - 1), (x + 1 < width).then_some(at + 1), at.checked_sub(width), Some(at + width)];
+            for next in beside.into_iter().flatten() {
+                if marked.get_mut(next).is_some_and(std::mem::take) {
+                    open.push(next);
+                }
+            }
+        }
+        largest = largest.max(size);
+    }
+    largest
+}
+
 /// One arm as drawn (`RigArm`): where it hangs from, how thick and long it is, whether its sleeve
 /// drapes, and its elbow and wrist where the drawing shows them.
 #[derive(Debug, Clone, PartialEq)]
@@ -279,7 +303,7 @@ fn ray_distance(p: [f64; 2], a: [f64; 2], d: [f64; 2]) -> f64 {
 impl Arm {
     /// `RigArm.bind`: the shoulder is the skeleton's where it lies on the sleeve, else the
     /// sleeve's drawing nearest where a shoulder would be; a sleeve drawn reaching above it is
-    /// posed and keeps 30% of the swing; one with almost no skin in its lower half drapes.
+    /// posed and keeps 30% of the swing; one with no patch of skin of any size in its lower half drapes.
     fn bind(layer: &Layer, image: &Raster, anchors: &Anchors, content_bottom: f64) -> Option<Arm> {
         let side = layer.side.as_deref().filter(|s| *s == "L" || *s == "R")?;
         let face = &anchors.face;
@@ -347,16 +371,18 @@ impl Arm {
         let posed = raised as f64 / area as f64 > 0.05;
         let cut_columns = (0..w).filter(|&x| image.opaque(x, h.saturating_sub(2)) && image.opaque(x, h.saturating_sub(4))).count();
         let cut = (ly + lh - content_bottom).abs() <= 0.5 && cut_columns as f64 * sx >= radius * 0.5;
-        let (mut lower, mut skin) = (0usize, 0usize);
-        for y in rows((pivot[1] + (ly + lh - pivot[1]) * 0.5 - ly) / sy)..h {
+        let lower_row = rows((pivot[1] + (ly + lh - pivot[1]) * 0.5 - ly) / sy);
+        let (mut lower, mut skin) = (0usize, vec![false; (h - lower_row) * w]);
+        for y in lower_row..h {
             for x in (0..w).filter(|&x| image.opaque(x, y)) {
                 lower += 1;
                 if skin_tone(image.color(x, y)) {
-                    skin += 1;
+                    skin[(y - lower_row) * w + x] = true;
                 }
             }
         }
-        let drape = !posed && lower > 0 && (skin as f64 / lower as f64) < 0.05;
+        // One patch of skin is a hand or a forearm showing; the many small spots of a pale printed fabric are not.
+        let drape = !posed && lower > 0 && (largest_patch(skin, w) as f64 / lower as f64) < 0.05;
         // Elbow and wrist wherever the arm is posed, inside the sleeve's box, a bone apart, with
         // drawing past each.
         let in_box = |j: [f64; 2]| j[0] >= lx - radius * 0.5 && j[0] <= lx + lw + radius * 0.5 && j[1] >= ly - radius * 0.5 && j[1] <= ly + lh + radius * 0.5;
@@ -823,6 +849,16 @@ mod tests {
         // Once set, it eases a quarter second behind.
         c.step(0.05, 0.0, 0.0, [false; 2], 1.0 / 60.0, true);
         assert!(c.sides[c.follower].open < 0.05, "{:?}", c.sides);
+    }
+
+    #[test]
+    fn the_largest_patch_of_skin_is_one_that_holds_together() {
+        // Corners do not join, nor a row's end the next one's start.
+        let of = |rows: [&str; 4]| largest_patch(rows.concat().chars().map(|c| c == '#').collect(), 6);
+        assert_eq!(of(["#.#.##", ".#.#..", "#.#.#.", "......"]), 2);
+        assert_eq!(of([".....#", "#.....", ".....#", "#....."]), 1);
+        assert_eq!(of(["###...", "#.#..#", "###..#", "..####"]), 14);
+        assert_eq!(of(["......"; 4]), 0);
     }
 
     fn arm() -> Arm {
