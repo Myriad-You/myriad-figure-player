@@ -42,7 +42,7 @@ public struct RigBodyLift: Codable, Sendable {
     public static func limit(faceHeight: Double, neckBottom: Double, bodyPivotY: Double) -> Double {
         let span = max(1,bodyPivotY - neckBottom)
         let gives = max(1,bodyPivotY - (neckBottom + min(faceHeight * 0.65,span * 0.5)))
-        return min(RigDriver.Key.bodyLift.range.upperBound,gives * 0.08 / min(faceHeight * 0.05,span * 0.035))
+        return min(RigDriver.Key.bodyLift.limits.upperBound,gives * 0.08 / min(faceHeight * 0.05,span * 0.035))
     }
     public struct Motion: Codable, Sendable {
         public private(set) var lift = Response(), pitch = Response()
