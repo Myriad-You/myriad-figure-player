@@ -63,11 +63,11 @@ test('turned away, an earring goes behind the face with its ear, every layer of 
   const [w, h] = [x1 - x0, y1 - y0]
   const add = (name: string, role: string, x: number, y: number, wide: number, high: number) => document.layers.push({ ...face!, name, role, x: x0 + x * w, y: y0 + y * h, w: wide * w, h: high * h })
   add('long-ear', 'ears', -0.4, 0.4, 0.45, 0.2)
-  add('ear', 'ears', 0.95, 0.4, 0.15, 0.2)
+  add('ear', 'ears', 0.95, 0.4, 0.2, 0.2)
   add('drop', 'earwear', -0.02, 0.55, 0.06, 0.2)
   add('drop-end', 'earwear', -0.01, 0.74, 0.04, 0.2)
-  add('drop-2', 'earwear', 0.96, 0.55, 0.06, 0.3)
-  add('chain', 'earwear', 0.1, 0.8, 0.87, 0.04)
+  add('drop-2', 'earwear', 1.1, 0.55, 0.06, 0.3)
+  add('chain', 'earwear', 0.1, 0.8, 1.01, 0.04)
   document.layers.forEach((layer, z) => { layer.z = z })
   const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), document, undefined, () => 0.5)
   try {

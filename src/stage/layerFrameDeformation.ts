@@ -410,7 +410,7 @@ function layAttached(
     }
     if (layer.attachmentTurn && deformAttachmentTurn(layer.attachmentTurn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0, layer.rest, layer.deformed))
       layer.geometryDirty = true
-    if (layer.earSide) layer.behindFace = earBehindFace(layer.earSide, secondaryDeformationFrame.headTurn?.sine ?? 0)
+    if (layer.earSide) layer.behindFace = earBehindFace(layer.earSide, secondaryDeformationFrame.headTurn?.sine ?? 0, layer.behindFace)
     leanAnime25DAttachment(layer.attachment, secondaryDeformationFrame, layer.layerTransform)
   }
   if (layer.piecePhysics && swingsWhole(layer) && drawnFor(layer)) swingOver(layer, layer.piecePhysics, time, current, loop)
@@ -539,16 +539,13 @@ function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'follo
 }
 
 /**
- * An earring goes behind the face as the head turns its side away, from
- * about EAR_HIDES_FROM of turn to EAR_HIDDEN_AT, and is gone by then with
- * the far ear it hangs from, behind the cheek. A computed turn (11 degrees)
- * barely starts it; a keyed one (30) hides it.
+ * Whether (1 or 0) the face hides what it covers of an earring: from the head's turning its side away by BEHIND_FROM
+ * until it is back, so a head held still by there does not go back and forth. Beside the face at rest (earSide), it is
+ * nowhere on it yet as that begins, and is hidden as far as the cheek comes over it, no sooner.
  */
-const EAR_HIDES_FROM = Math.sin((6 * Math.PI) / 180)
-const EAR_HIDDEN_AT = Math.sin((20 * Math.PI) / 180)
+const BEHIND_FROM = Math.sin((2 * Math.PI) / 180)
 
-export function earBehindFace(side: number, turnSine: number): number {
-  const away = (side * turnSine - EAR_HIDES_FROM) / (EAR_HIDDEN_AT - EAR_HIDES_FROM)
-  const t = Math.max(0, Math.min(1, away))
-  return t * t * (3 - 2 * t)
+export function earBehindFace(side: number, turnSine: number, before = 0): number {
+  const away = side * turnSine
+  return away >= BEHIND_FROM || (before > 0 && away > 0) ? 1 : 0
 }

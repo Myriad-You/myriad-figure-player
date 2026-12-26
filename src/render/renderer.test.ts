@@ -577,18 +577,19 @@ test('drawn again over a modelled arm, a finer layer is read a level down from t
   assert.equal(sampler.bound, null)
 })
 
-test('a clipped layer seen from behind the face is cut there too', () => {
+test('a layer seen from behind the face is drawn whole: where the face is painted before it, elsewhere in its place, clipped in both', () => {
   const calls: string[] = []
   let boundVao = 'none'
   const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
-  const drop = { ...renderLayer('drop', 'earwear', 1, 6), behindFace: 0.5 }
+  const drop = { ...renderLayer('drop', 'earwear', 1, 6), behindFace: 1 }
   drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), [renderLayer('hair', 'back-hair', 1, 12), renderLayer('face', 'face', 1, 18), drop], 'atlas' as unknown as WebGLTexture, null, {
     viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
   }, undefined, false, [{ layers: ['drop'], outside: ['hair'] }])
-  assert.deepEqual(calls.filter(call => /^(?:draw:|uniform2f:eyeMaskChannel)/.test(call)), [
-    'draw:hair:12', 'draw:hair:12', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0', 'draw:face:18',
-    'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0',
+  assert.deepEqual(calls.filter(call => /^(?:draw:|stencilFunc|uniform2f:eyeMaskChannel)/.test(call)), [
+    'draw:hair:12', 'draw:hair:12', 'stencilFunc:20', 'draw:face:18', 'stencilFunc:21', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0', 'draw:face:18',
+    'stencilFunc:20', 'draw:face:18', 'stencilFunc:22', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0',
   ])
+  assert.ok(calls.filter(call => call.startsWith('uniform1f:opacity')).every(call => call === 'uniform1f:opacity:1'))
 })
 
 test('every layer, in a mask and on the figure, is drawn from the atlas on the frame its mask is made too', () => {
@@ -701,6 +702,7 @@ function fakeGl(
     REPLACE: 11,
     ALWAYS: 20,
     EQUAL: 21,
+    NOTEQUAL: 22,
     ZERO: 0,
     ONE: 1,
     ONE_MINUS_SRC_ALPHA: 771,
