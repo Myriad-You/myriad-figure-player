@@ -93,7 +93,10 @@ test('an editor\'s chains swing the live figure as its package\'s would, and are
     const before = Object.keys(CHAINS).map(name => stage.partChains(name))
     const kept = Object.keys(CHAINS).map(name => ({ ...layer(name) }))
     const buffers = JSON.stringify(ledger.live)
+    // The side it goes behind the face on is that of all its earring's layers, whatever this one swings by.
+    layer('earwear-R').earSide = 7
     stage.previewEdits({ chains: CHAINS })
+    assert.equal(layer('earwear-R').earSide, 7)
     for (const [name, chains] of Object.entries(CHAINS)) assert.deepEqual(stage.partChains(name)!.rest, chains)
     move(0, 30)
     move(1)

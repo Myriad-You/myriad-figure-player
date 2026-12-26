@@ -9,11 +9,9 @@ import type { AtlasDensity } from './atlasSampling'
 import { bodyPitchUniform } from '../body/bodyLift'
 import { atlasLayerFiner, texelsFiner } from './atlasSampling'
 import { ClipMasks } from './clipMasks'
+import { ARM3D_STENCIL, COLLAR_STENCIL, CROWN_STENCIL, FACE_STENCIL } from './stencilBits'
 import { requiredUniform } from './webglRuntime'
 
-const COLLAR_STENCIL = 4
-const CROWN_STENCIL = 8
-const FACE_STENCIL = 32
 /** Where the face is painted at least this much it is what hides, its soft edge laid over what is behind it. */
 const FACE_PAINTED = 1 / 16
 const EYE_MASK_UNIT = 1
@@ -260,14 +258,16 @@ export function drawAnime25DFrame(
   drawEyeMask(gl, bindings, once, frame, overHairAfter >= 0, work)
   drawClipMasks(gl, bindings, once, clips, atlasTexture, collarClip, frame, work)
   let behindDrawn = false
+  const faceMarked = layers.some(seenFromBehind) && markFace(gl, bindings, layers, frame, atlasTexture, work)
   for (let index = 0; index < layers.length; index += 1) {
     const layer = layers[index]
     if (layer.follows) continue
     if (!behindDrawn && layer.source.role === 'face') {
       behindDrawn = true
-      drawBehindFace(gl, bindings, layers, frame, atlasTexture, work)
+      if (faceMarked) drawBehindFace(gl, bindings, layers, frame, atlasTexture, work)
     }
-    const past = layer.behindFace ? cutByFace(gl, bindings, layers, frame, atlasTexture, false, work) : false
+    const past = faceMarked && seenFromBehind(layer)
+    if (past) keepWhereFace(gl, false)
     drawLayer(gl, bindings, layer, atlasTexture, collarClip, frame, work)
     // A layer an editor hides takes what follows it (a glint on it) along.
     if (!layer.editLook?.hidden) {
@@ -385,7 +385,8 @@ function drawLayer(
  * caller set up passes: what the portrait draws over a modelled arm's
  * shoulder stays in front of it. `cut`, only where they are at least that
  * opaque (to mark where they are drawn, not to draw them). With `surface`, `atlasTexture` is the light atlas and
- * they are drawn as the figure's surface is: no tint, and none that carries a texture of its own.
+ * they are drawn as the figure's surface is: no tint, and none that carries a texture of its own. One seen from behind
+ * the face (behindFace) is still only past it, by the mark the frame left (FACE_STENCIL), within the caller's own mark.
  */
 export function redrawAnime25DLayers(
   gl: WebGL2RenderingContext,
@@ -404,7 +405,7 @@ export function redrawAnime25DLayers(
   gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
   for (const layer of layers) {
     if (layer.renderKind !== 'ordinary' || !layer.vao || layer.editLook?.hidden) continue
-    if (layer.frameOpacity < 0.004 || layer.behindFace) continue
+    if (layer.frameOpacity < 0.004) continue
     if (surface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.cut, cut)
@@ -415,7 +416,10 @@ export function redrawAnime25DLayers(
       gl.uniform4f(bindings.ownUv, own.uv[0], own.uv[1], own.uv[2], own.uv[3])
     }
     const clipped = clipTo(gl, bindings, layer)
+    // Marking (`cut`), the caller's test passes everywhere; drawing, only where it has marked.
+    if (layer.behindFace) gl.stencilFunc(gl.EQUAL, ARM3D_STENCIL, cut ? FACE_STENCIL : ARM3D_STENCIL | FACE_STENCIL)
     gl.drawElements(gl.TRIANGLES, layer.indexCount, gl.UNSIGNED_SHORT, 0)
+    if (layer.behindFace) gl.stencilFunc(cut ? gl.ALWAYS : gl.EQUAL, ARM3D_STENCIL, ARM3D_STENCIL)
     if (clipped) unclip(gl, bindings)
     if (own) {
       gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
@@ -679,14 +683,18 @@ function bindLayerUniforms(
   )
 }
 
-/** Keeps what is drawn next to where the face is painted (`onFace`), or to where it is not; false without a face. */
-function cutByFace(
+/** Whether a layer is drawn from behind the face this frame, as far as it is drawn at all. */
+function seenFromBehind(layer: Readonly<Anime25DRenderableLayer>): boolean {
+  return Boolean(layer.behindFace && layer.frameOpacity >= 0.004 && layer.vao && !layer.editLook?.hidden)
+}
+
+/** Marks FACE_STENCIL where the face is painted, for the rest of the frame; false without a face. */
+function markFace(
   gl: WebGL2RenderingContext,
   bindings: Readonly<Anime25DRendererBindings>,
   layers: readonly Anime25DRenderableLayer[],
   frame: Readonly<Anime25DRenderFrame>,
   atlasTexture: WebGLTexture,
-  onFace: boolean,
   work?: Anime25DFrameWork,
 ): boolean {
   const face = layers.find((layer) => layer.source.role === 'face')
@@ -704,10 +712,16 @@ function cutByFace(
   gl.drawElements(gl.TRIANGLES, face.indexCount, gl.UNSIGNED_SHORT, 0)
   if (work) work.drawCalls += 1
   gl.colorMask(true, true, true, true)
+  gl.disable(gl.STENCIL_TEST)
+  return true
+}
+
+/** Keeps what is drawn next to where the face is marked (`onFace`), or to where it is not; until the test is disabled. */
+function keepWhereFace(gl: WebGL2RenderingContext, onFace: boolean): void {
+  gl.enable(gl.STENCIL_TEST)
   gl.stencilMask(0)
   gl.stencilFunc(onFace ? gl.EQUAL : gl.NOTEQUAL, FACE_STENCIL, FACE_STENCIL)
   gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
-  return true
 }
 
 /**
@@ -722,9 +736,9 @@ function drawBehindFace(
   atlasTexture: WebGLTexture,
   work?: Anime25DFrameWork,
 ): void {
-  const hidden = layers.filter((layer) => layer.behindFace && layer.frameOpacity >= 0.004 && layer.vao && !layer.editLook?.hidden)
-  if (hidden.length === 0 || !cutByFace(gl, bindings, layers, frame, atlasTexture, true, work)) return
-  for (const layer of hidden) {
+  keepWhereFace(gl, true)
+  for (const layer of layers) {
+    if (!seenFromBehind(layer)) continue
     if (drawingSurface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.cut, 0)

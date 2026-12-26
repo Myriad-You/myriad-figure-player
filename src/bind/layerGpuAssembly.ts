@@ -581,6 +581,7 @@ export function bindAttachmentRide(
   readBindingPixels: ReadPixels,
 ): void {
   bindHang(layer, playback, readBindingPixels)
+  if (layer.source.role === 'earwear' && layer.attachment) layer.earSide = earringSide(layer.attachment.x, [layer.source], playback, readBindingPixels)
   standOnLimb(layer, playback, readBindingPixels)
   for (const attachment of [layer.attachment, layer.neckwearBridge?.upper, layer.neckwearBridge?.lower]) {
     // Its host's body key, per vertex of the host, is taken at the anchor and a pixel across (vertices 0, 1).
@@ -595,6 +596,14 @@ export function bindAttachmentRide(
   }
 }
 
+/** The side an earring hung at `x` goes behind the face on (Anime25DGpuLayer.earSide), by all its layers (`pieces`): its own, whatever chains it swings by. */
+function earringSide(x: number, pieces: readonly PlaybackLayer[], playback: Readonly<Anime25DPlayback>, readBindingPixels: ReadPixels): number {
+  const side = earSideOf(x, playback.anchors.face)
+  if (longEar(side, playback.anchors.face, playback.layers)) return 0
+  const face = playback.layers.find((layer) => layer.role === 'face')
+  return face && liesOnFace(pieces.map((piece) => [piece, readBindingPixels(piece)]), face, readBindingPixels(face)) ? 0 : side
+}
+
 /** How a layer held on its host hangs from there and turns by its own keys, as its part and its chains have it. */
 export function bindHang(layer: Anime25DGpuLayer, playback: Readonly<Anime25DPlayback>, readBindingPixels: ReadPixels): void {
   if (layer.neckwearBridge) {
@@ -607,11 +616,6 @@ export function bindHang(layer: Anime25DGpuLayer, playback: Readonly<Anime25DPla
     // (By chains it is given it bends instead, over its keys: swingOver.)
     layer.earwearPhysics = layer.piecePhysics ? null : bindHangingPhysics(layer.source, layer.attachment, playback, readBindingPixels)
     bindHangBend(layer, playback.partProfile)
-    if (layer.source.role === 'earwear') {
-      const side = earSideOf(layer.attachment.x, playback.anchors.face)
-      const face = playback.layers.find((other) => other.role === 'face')
-      layer.earSide = longEar(side, playback.anchors.face, playback.layers) || (face && liesOnFace(layer.source, readBindingPixels(layer.source), face, readBindingPixels(face))) ? 0 : side
-    }
     const { hostSource } = layer.attachment
     layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
     if (layer.attachmentTurn) layer.deformed = layer.rest.slice()
@@ -738,10 +742,11 @@ function shareEarringHosts(
     if (group.length < 2) continue
     const lead = group.find((member) => member.attachment!.hostSource?.role === 'ears') ??
       group.toSorted((a, b) => b.source.w * b.source.h - a.source.w * a.source.h)[0]
+    const earSide = earringSide(lead.attachment!.x, group.map(({ source }) => source), playback, readBindingPixels)
     for (const member of group) {
+      member.earSide = earSide
       if (member === lead) continue
       member.attachment = { ...lead.attachment! }
-      member.earSide = lead.earSide
       if (member.piecePhysics) {
         // By its own chains it is turned by its keys still, from where it hangs now.
         member.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, member.source, member.rest, member.attachment.hostSource, member.attachment)

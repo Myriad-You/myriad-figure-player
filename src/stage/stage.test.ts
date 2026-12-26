@@ -7,6 +7,7 @@ import test from 'node:test'
 import { Anime25DArmVariants } from '../arms/armVariantPresenter'
 import { fakePage } from '../bind/atlasReads.test-support'
 import { bendHanging } from '../clothes/earwearPhysics'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { writeAnime25DPlayback } from '../package/packageFormat'
 import { FigurePlayer } from '../player/player'
 import { onGpu } from '../pose/poseFrame'
@@ -67,7 +68,7 @@ test('turned away, an earring goes behind the face with its ear, every layer of 
   add('drop', 'earwear', -0.02, 0.55, 0.06, 0.2)
   add('drop-end', 'earwear', -0.01, 0.74, 0.04, 0.2)
   add('drop-2', 'earwear', 1.1, 0.55, 0.06, 0.3)
-  add('chain', 'earwear', 0.1, 0.8, 1.01, 0.04)
+  add('chain', 'earwear', 1.12, 0.8, 0.12, 0.04)
   document.layers.forEach((layer, z) => { layer.z = z })
   const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), document, undefined, () => 0.5)
   try {
@@ -75,6 +76,40 @@ test('turned away, an earring goes behind the face with its ear, every layer of 
     const { layers } = (player as unknown as { stage: { layers: Anime25DGpuLayer[] } }).stage
     const sides = Object.fromEntries(layers.filter(layer => layer.source.role === 'earwear').map(layer => [layer.source.name, layer.earSide]))
     assert.deepEqual(sides, { 'drop': 0, 'drop-end': 0, 'drop-2': 1, 'chain': 1 })
+    // Turned either way and back: only the far one, from a little way out until it is back.
+    player.resize(300, 400, 1)
+    const behind = (headYaw: number, ticks = 90) => {
+      player.set({ ...IDENTITY_DRIVER, idleSway: false, breathing: false, torsoBreath: false, followPointer: false, headYaw })
+      for (let i = 0; i < ticks; i++) player.tick(1 / 60)
+      return layers.filter(layer => layer.behindFace).map(layer => layer.source.name)
+    }
+    const far = [-0.5, 0.5].map(yaw => behind(yaw))
+    assert.deepEqual(far.toSorted((a, b) => a.length - b.length), [[], ['drop-2', 'chain']])
+    const away = far[0]!.length ? -1 : 1
+    assert.deepEqual([behind(0), behind(0.12 * away), behind(0.3 * away), behind(0.12 * away), behind(0)].map(names => names.length), [0, 0, 2, 2, 0])
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('an earring one of whose layers lies over the face stays in front of it, all of it', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, true)
+  const document = structuredClone(conformancePackage())
+  const [face] = document.layers
+  const { x0, x1, y0, y1 } = document.anchors.face
+  const [w, h] = [x1 - x0, y1 - y0]
+  const add = (name: string, x: number, y: number, wide: number, high: number) => document.layers.push({ ...face!, name, role: 'earwear', x: x0 + x * w, y: y0 + y * h, w: wide * w, h: high * h })
+  add('drop', 1.1, 0.55, 0.06, 0.3)
+  add('chain', 0.1, 0.8, 1.01, 0.04)
+  document.layers.forEach((layer, z) => { layer.z = z })
+  const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), document, undefined, () => 0.5)
+  try {
+    await player.loadAtlas(ATLAS)
+    const { layers } = (player as unknown as { stage: { layers: Anime25DGpuLayer[] } }).stage
+    assert.deepEqual(layers.filter(layer => layer.source.role === 'earwear').map(layer => layer.earSide), [0, 0])
   }
   finally {
     player.dispose()

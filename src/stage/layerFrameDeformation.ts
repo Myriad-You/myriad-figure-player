@@ -540,12 +540,12 @@ function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'follo
 
 /**
  * Whether (1 or 0) the face hides what it covers of an earring: from the head's turning its side away by BEHIND_FROM
- * until it is back, so a head held still by there does not go back and forth. Beside the face at rest (earSide), it is
- * nowhere on it yet as that begins, and is hidden as far as the cheek comes over it, no sooner.
+ * until it is back within BEHIND_TO, so a head held still by either does not go back and forth. Beside the face at
+ * rest (earSide), it is nowhere on it yet as that begins, and is hidden as far as the cheek comes over it, no sooner.
  */
 const BEHIND_FROM = Math.sin((2 * Math.PI) / 180)
+const BEHIND_TO = Math.sin((0.5 * Math.PI) / 180)
 
 export function earBehindFace(side: number, turnSine: number, before = 0): number {
-  const away = side * turnSine
-  return away >= BEHIND_FROM || (before > 0 && away > 0) ? 1 : 0
+  return side * turnSine >= (before > 0 ? BEHIND_TO : BEHIND_FROM) ? 1 : 0
 }

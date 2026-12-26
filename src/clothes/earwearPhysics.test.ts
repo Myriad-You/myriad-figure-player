@@ -179,10 +179,12 @@ test('an earring drawn over the face at rest lies on it, one that only touches i
   const solid = (width: number, height: number) => ({ width, height, pixels: new Uint8ClampedArray(width * height * 4).fill(255) })
   const face = { x: 300, y: 200, w: 400, h: 400 }
   const drop = (x: number) => ({ x, y: 400, w: 50, h: 100 })
-  const over = (x: number) => liesOnFace(drop(x), solid(25, 50), face, solid(200, 200))
+  const over = (x: number) => liesOnFace([[drop(x), solid(25, 50)]], face, solid(200, 200))
   assert.ok(!over(250) && !over(700))
   assert.ok(over(260) && over(280) && over(400))
-  assert.ok(!liesOnFace(drop(280), null, face, solid(200, 200)))
+  assert.ok(!liesOnFace([[drop(280), null]], face, solid(200, 200)))
+  // All its layers together: a thin one over the face takes a big one beside it along only by its share of both.
+  assert.ok(liesOnFace([[drop(250), solid(25, 50)], [drop(400), solid(25, 50)]], face, solid(200, 200)))
 })
 
 test('an ear drawn well past the face\'s edge, and not up over the face, is a long one', () => {

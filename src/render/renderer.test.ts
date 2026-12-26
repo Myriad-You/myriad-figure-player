@@ -586,10 +586,28 @@ test('a layer seen from behind the face is drawn whole: where the face is painte
     viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
   }, undefined, false, [{ layers: ['drop'], outside: ['hair'] }])
   assert.deepEqual(calls.filter(call => /^(?:draw:|stencilFunc|uniform2f:eyeMaskChannel)/.test(call)), [
-    'draw:hair:12', 'draw:hair:12', 'stencilFunc:20', 'draw:face:18', 'stencilFunc:21', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0', 'draw:face:18',
-    'stencilFunc:20', 'draw:face:18', 'stencilFunc:22', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0',
+    'draw:hair:12', 'stencilFunc:20', 'draw:face:18', 'draw:hair:12', 'stencilFunc:21', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0', 'draw:face:18',
+    'stencilFunc:22', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0',
   ])
   assert.ok(calls.filter(call => call.startsWith('uniform1f:opacity')).every(call => call === 'uniform1f:opacity:1'))
+})
+
+test('over a modelled arm a layer seen from behind the face is drawn again only past the face, within the arm\'s mark', () => {
+  const calls: string[] = []
+  let boundVao = 'none'
+  const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+  const tests: number[][] = []
+  Object.assign(gl, { stencilFunc: (...test: number[]) => tests.push(test) })
+  const drop = { ...renderLayer('drop', 'earwear', 1, 6), behindFace: 1 }
+  const again = (cut: number) => redrawAnime25DLayers(gl, 'program' as unknown as WebGLProgram, fakeBindings(), [renderLayer('hair', 'back-hair', 1, 12), drop], 'atlas' as unknown as WebGLTexture, {
+    viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+  }, cut)
+  again(0)
+  assert.deepEqual(calls.filter(call => call.startsWith('draw:')), ['draw:hair:12', 'draw:drop:6'])
+  // (16 the arm's bit, 32 the face's; after it the caller's own test again.)
+  assert.deepEqual(tests.splice(0), [[gl.EQUAL, 16, 48], [gl.EQUAL, 16, 16]])
+  again(0.5)
+  assert.deepEqual(tests, [[gl.EQUAL, 16, 32], [gl.ALWAYS, 16, 16]])
 })
 
 test('every layer, in a mask and on the figure, is drawn from the atlas on the frame its mask is made too', () => {
