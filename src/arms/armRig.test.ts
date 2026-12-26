@@ -91,6 +91,11 @@ test('a sleeve that is fabric down to the crop is a drape; a bare forearm is not
   // A few warm printed flowers do not make an arm.
   const printed = bindArmRig(LEFT, sleeve(LEFT, hanging, (x, y) => (x + y) % 40 === 0 ? SKIN : FABRIC), ANCHORS, 1320)!
   assert.equal(printed.drape, true)
+  // However many: it is one patch of skin that is a hand. (Spots of 8 by 8, a sixteenth of the sleeve; as one, a hand.)
+  const spots = bindArmRig(LEFT, sleeve(LEFT, hanging, (x, y) => (x % 32 < 8 && y % 32 < 8 ? SKIN : FABRIC)), ANCHORS, 1320)!
+  assert.equal(spots.drape, true)
+  const hand = bindArmRig(LEFT, sleeve(LEFT, hanging, (x, y) => (x >= 190 && x < 250 && y >= 1230 && y < 1300 ? SKIN : FABRIC)), ANCHORS, 1320)!
+  assert.equal(hand.drape, false)
   const forearm = bindArmRig(LEFT, sleeve(LEFT, hanging, (_x, y) => (y > 1150 ? SKIN : FABRIC)), ANCHORS, 1320)!
   assert.equal(forearm.drape, false)
 })

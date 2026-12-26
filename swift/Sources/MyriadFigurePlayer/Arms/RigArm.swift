@@ -15,6 +15,23 @@ public struct RigArm: Codable, Sendable {
         self.cutY = cutY; self.drape = drape; self.elbow = elbow; self.wrist = wrist
     }
     public static let shrug = 8.0, cutBand = 0.45
+    /// `largestPatch`: the pixels of the largest patch of `marked`, rows of `width`: touching side by side or up and down.
+    static func largestPatch(_ marked: [Bool], width: Int) -> Int {
+        var left = marked, open: [Int] = [], largest = 0
+        for start in left.indices where left[start] {
+            left[start] = false; open.append(start)
+            var size = 0
+            while let at = open.popLast() {
+                size += 1
+                let x = at % width
+                for next in [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width] where left.indices.contains(next) && left[next] {
+                    left[next] = false; open.append(next)
+                }
+            }
+            largest = max(largest, size)
+        }
+        return largest
+    }
     public static func bind(layer: RigLayerBounds, image: RigContactRaster?, anchors: RigContactAnchors, contentBottom: Double) -> Self? {
         guard let image, image.valid, image.width >= 2, image.height >= 2, layer.valid, layer.side == "L" || layer.side == "R" else { return nil }
         let face = anchors.face, fw = face.x1 - face.x0, fh = face.y1 - face.y0
@@ -62,14 +79,16 @@ public struct RigArm: Codable, Sendable {
         var cutColumns = 0
         for x in 0..<w where image.opaque(x, max(0, h - 2)) && image.opaque(x, max(0, h - 4)) { cutColumns += 1 }
         let cut = abs(layer.y + layer.h - contentBottom) <= 0.5 && Double(cutColumns) * sx >= radius * 0.5
-        var lower = 0, skin = 0
+        var lower = 0
         let lowerStart = Int(max(0, min(Double(h), floor((py + (layer.y + layer.h - py) * 0.5 - layer.y) / sy))))
+        var skin = [Bool](repeating: false, count: (h - lowerStart) * w)
         for y in lowerStart..<h { for x in 0..<w where image.opaque(x, y) {
             lower += 1; let i = (y * w + x) * 4
-            if RigShoulder.isSkinTone(Int(image.pixels[i]), Int(image.pixels[i + 1]), Int(image.pixels[i + 2])) { skin += 1 }
+            if RigShoulder.isSkinTone(Int(image.pixels[i]), Int(image.pixels[i + 1]), Int(image.pixels[i + 2])) { skin[(y - lowerStart) * w + x] = true }
         } }
-        let drape = !posed && lower > 0 && Double(skin) / Double(lower) < 0.05
-        // armRig.ts:162: elbow and wrist wherever the arm is posed, inside the sleeve's box, a bone apart, with drawing past each.
+        // One patch of skin is a hand or a forearm showing; the many small spots of a pale printed fabric are not.
+        let drape = !posed && lower > 0 && Double(largestPatch(skin, width: w)) / Double(lower) < 0.05
+        // armRig.ts:187: elbow and wrist wherever the arm is posed, inside the sleeve's box, a bone apart, with drawing past each.
         func inBox(_ x: Double, _ y: Double) -> Bool {
             x >= layer.x - radius * 0.5 && x <= layer.x + layer.w + radius * 0.5 && y >= layer.y - radius * 0.5 && y <= layer.y + layer.h + radius * 0.5
         }
