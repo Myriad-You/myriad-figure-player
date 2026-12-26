@@ -217,6 +217,9 @@ export const WORKBENCH_DRIVER: Anime25DDriver = {
   physics: true,
 }
 
+/** The furthest either way a host may ask of `bodyLift`; how much of it a figure takes, `bodyLiftLimit`. */
+export const BODY_LIFT_MOST = 2.4
+
 /** Each number's range, as sanitizeDriverPatch clamps it (docs/driver.json lists them with their rests). */
 export const DRIVER_LIMITS: Partial<
   Record<keyof Anime25DDriver, readonly [number, number]>
@@ -260,7 +263,8 @@ export const DRIVER_LIMITS: Partial<
   bodyLean: [-1, 1],
   torsoFollow: [0, 1],
   torsoTurn: [-1, 1],
-  bodyLift: [-1, 1],
+  // 1 is all a performance asks for; past it is for a host that asks for more.
+  bodyLift: [-BODY_LIFT_MOST, BODY_LIFT_MOST],
   bodyPitch: [-1, 1],
   rearHairSway: [0, 3],
   soft: [0, 3],

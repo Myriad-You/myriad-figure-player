@@ -25,6 +25,8 @@
   { "name": "lean-left", "driver": { "bodyLean": -1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "lift", "driver": { "bodyLift": 1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "settle", "driver": { "bodyLift": -1 }, "seconds": 2, "width": 628, "height": 837 },
+  { "name": "lift-most", "driver": { "bodyLift": 2.4 }, "seconds": 2, "width": 628, "height": 837 },
+  { "name": "settle-most", "driver": { "bodyLift": -2.4 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "arms", "driver": { "armY": 0.7, "armPos": 0.5, "armRaiseL": 0.8, "armRaiseR": -0.6, "armSwingL": -0.7, "armSwingR": 0.8 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "bangs", "driver": { "bangL": 1, "bangC": -0.8, "bangR": -1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "hair-soft", "driver": { "headYaw": -0.8, "rearHairSway": 2.5, "soft": 0.5, "fhAmp": 2.5, "fhSoft": 1.6 }, "seconds": 0.35, "width": 628, "height": 837 },

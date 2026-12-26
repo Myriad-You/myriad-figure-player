@@ -66,7 +66,10 @@ impl Posture {
         let face = a.face.height() as f64;
         let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
         let span = (pivot - neck).max(1.0);
-        let amount = (current[Key::bodyLift] + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
+        // What her body adds of itself takes her no further than 1, or than what is asked past it (`bodyLiftShare`).
+        let asked = current[Key::bodyLift];
+        let most = asked.abs().max(1.0);
+        let amount = (asked + self.lift.value * (1.0 - lift_share)).clamp(-most, most) * (face * 0.05).min(span * 0.035);
         let (pitch, depth) = self.pitch_in_depth(playback, current, pitch_share);
         let upper = neck + (face * 0.65).min(span * 0.5);
         Field { lift: [a.neck_pivot.x as f64, upper, pivot, amount], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
@@ -104,6 +107,17 @@ pub(crate) fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -
     [top, scale - 1.0, rotated_y * scale - local_y, pitch]
 }
 
+/// `bodyLiftLimit`: the most `bodyLift` this figure takes, either way (over 1, up to the driver's own 2.4): further, she is
+/// drawn as at this. The shorter her body is drawn below her neck, for the size of her face, the less it has to give.
+pub fn body_lift_limit(playback: &Playback) -> f64 {
+    let a = &playback.anchors;
+    let face = a.face.height() as f64;
+    let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
+    let span = (pivot - neck).max(1.0);
+    let gives = (pivot - (neck + (face * 0.65).min(span * 0.5))).max(1.0);
+    (gives * 0.08 / (face * 0.05).min(span * 0.035)).min(Key::bodyLift.range().1)
+}
+
 /// `RigBodyLift.project`: where `p` goes as her upper body leans and rises (as `lifted` in
 /// rig.wgsl does it).
 pub fn project(field: &Field, p: [f32; 2]) -> [f32; 2] {
@@ -128,7 +142,10 @@ pub(crate) fn project64(field: &Field, p: [f64; 2]) -> [f64; 2] {
         let t = ((lower - p[1]) / span).clamp(0.0, 1.0);
         let a = amount.clamp(-span * 0.08, span * 0.08);
         let gradient = a * 6.0 * t * (1.0 - t) / span;
-        p[0] = cx + (p[0] - cx) / (1.0 + gradient).sqrt();
+        // The torso's only: what hangs beside it would swing out above the cut (`applyBodyLift`).
+        let away = (((p[0] - cx).abs() / span - 0.5) / 0.5).clamp(0.0, 1.0);
+        let widened = (1.0 / (1.0 + gradient).sqrt() - 1.0) * (1.0 - away * away * (3.0 - 2.0 * away));
+        p[0] = cx + (p[0] - cx) * (1.0 + widened);
         p[1] -= a * t * t * (3.0 - 2.0 * t);
     }
     p
@@ -155,6 +172,39 @@ mod tests {
         assert!(shoulder[1] > 200.0 && shoulder[0] > 250.0, "{shoulder:?}");
         // Without a chest's depth (no torso), no pitch drawn, though she is still pitched.
         assert_eq!(pitch_coefficients(200.0, 600.0, 0.18, 0.0), [200.0, 0.0, 0.0, 0.18]);
+    }
+
+    #[test]
+    fn a_rise_widens_her_torso_and_not_what_hangs_beside_it() {
+        // `applyBodyLift`: past the height of the part that gives, a point keeps its sideways place.
+        let field = Field { lift: [500.0, 800.0, 1200.0, -30.0], pitch: [0.0; 4] };
+        assert_eq!(project64(&field, [900.0, 1000.0])[0], 900.0);
+        assert_eq!(project64(&field, [90.0, 1100.0])[0], 90.0);
+        let side = project64(&field, [700.0, 1000.0])[0];
+        assert!((side - (500.0 + 200.0 / (1.0f64 - 30.0 * 1.5 / 400.0).sqrt())).abs() < 1e-9, "{side}");
+    }
+
+    #[test]
+    fn a_figure_says_how_much_of_a_rise_she_takes_and_her_own_takes_her_no_further_than_asked() {
+        // bodyLift.test.ts's own figures.
+        let mut figure = crate::tests::sample();
+        let mut limit = |face: f32, neck: f32, pivot: f32| {
+            (figure.anchors.face.y0, figure.anchors.face.y1) = (0.0, face);
+            (figure.anchors.neck_bottom, figure.anchors.body_pivot.y) = (neck, pivot);
+            body_lift_limit(&figure)
+        };
+        assert!((limit(437.0, 850.0, 1511.0) - 1.3803).abs() < 1e-3 && (limit(481.0, 794.0, 1827.0) - 2.3963).abs() < 1e-3);
+        assert_eq!(limit(100.0, 100.0, 2000.0), 2.4);
+        assert!(limit(1000.0, 100.0, 400.0) > 1.14);
+        // Full is a twentieth of a face of 100: 5 px. (`bodyLiftShare`'s cases.)
+        limit(100.0, 100.0, 2000.0);
+        for (asked, own, share) in [(0.9, 0.4, 1.0), (-0.9, -0.4, -1.0), (0.3, 0.4, 0.7), (2.0, 0.4, 2.0), (-2.0, 0.5, -1.5)] {
+            let (mut posture, mut d) = (Posture::default(), Driver::default());
+            posture.lift.value = own;
+            d[Key::bodyLift] = asked;
+            let amount = posture.field(&figure, &d, 0.0, 0.0).lift[3];
+            assert!((amount - share * 5.0).abs() < 1e-9, "{asked} {own}: {amount}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyBodyLift, BodyLiftResponse } from './bodyLift'
+import { applyBodyLift, bodyLiftField, bodyLiftLimit, BodyLiftResponse, bodyLiftShare } from './bodyLift'
 
 test('pitch is rest-relative, bounded, and carries the head without flattening it', () => {
   for (const pitch of [-1, -0.18, 0, 0.18, 1]) {
@@ -72,4 +72,55 @@ test('posture response agrees across frame rates and does not jump on reversal',
     return state.value
   })
   assert.ok(Math.max(...values) - Math.min(...values) < 1e-10)
+})
+
+test('what hangs beside the torso is not widened with it: a wide sleeve keeps no step above the cut', () => {
+  for (const amount of [-30, 30]) {
+    const f = { centerX: 500, upperY: 800, lowerY: 1200, amount }
+    // Past a transition's height out: its sideways place kept all the way down.
+    for (const x of [90, 100, 900, 910]) {
+      for (let y = 800; y <= 1200; y += 10) {
+        const p = { x, y }
+        applyBodyLift(p, f)
+        assert.equal(p.x, x)
+      }
+    }
+    // Half of that out, the torso's, all of it; between, no two points change places.
+    const side = { x: 700, y: 1000 }
+    applyBodyLift(side, f)
+    assert.ok(Math.abs(side.x - (500 + 200 / Math.sqrt(1 + amount * 1.5 / 400))) < 1e-9)
+    let last = -Infinity
+    for (let x = 0; x <= 1000; x += 1) {
+      const p = { x, y: 1000 }
+      applyBodyLift(p, f)
+      assert.ok(p.x > last)
+      last = p.x
+    }
+  }
+})
+
+test('a figure says how much of a rise she takes, less the shorter her body is drawn below her neck, and 1 always', () => {
+  const bust = { face: { y0: 304, y1: 741 }, neckBottom: 850, bodyPivot: { y: 1511 } }
+  const standing = { face: { y0: 100, y1: 581 }, neckBottom: 794, bodyPivot: { y: 1827 } }
+  assert.ok(Math.abs(bodyLiftLimit(bust) - 1.3803) < 1e-3, `${bodyLiftLimit(bust)}`)
+  assert.ok(Math.abs(bodyLiftLimit(standing) - 2.3963) < 1e-3, `${bodyLiftLimit(standing)}`)
+  assert.equal(bodyLiftLimit({ face: { y0: 0, y1: 100 }, neckBottom: 100, bodyPivot: { y: 2000 } }), 2.4)
+  assert.ok(bodyLiftLimit({ face: { y0: 0, y1: 1000 }, neckBottom: 100, bodyPivot: { y: 400 } }) > 1.14)
+  // Asked past it, she is drawn as at it.
+  const drawn = (lift: number) => {
+    const { upperY, lowerY, full } = bodyLiftField(bust)
+    const p = { x: 500, y: 700 }
+    applyBodyLift(p, { centerX: 500, upperY, lowerY, amount: lift * full })
+    return p.y
+  }
+  assert.ok(drawn(1.3) > drawn(bodyLiftLimit(bust)))
+  assert.ok(Math.abs(drawn(2.4) - drawn(bodyLiftLimit(bust))) < 1e-9)
+})
+
+test('her own rise takes her no further than 1, or than what is asked past it', () => {
+  assert.equal(bodyLiftShare(0.9, 0.4), 1)
+  assert.equal(bodyLiftShare(-0.9, -0.4), -1)
+  assert.equal(bodyLiftShare(0.3, 0.4), 0.7)
+  assert.equal(bodyLiftShare(2, 0.4), 2)
+  assert.equal(bodyLiftShare(-2, 0.5), -1.5)
 })

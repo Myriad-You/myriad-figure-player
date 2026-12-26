@@ -54,7 +54,8 @@ keys! {
     angleX = 0.0, -1.0, 1.0;
     angleY = 0.0, -1.0, 1.0;
     angleZ = 0.0, -1.0, 1.0;
-    bodyLift = 0.0, -1.0, 1.0;
+    // Past 1 (all a performance asks for) is for a host that asks, as far as the figure can go: `posture::body_lift_limit`.
+    bodyLift = 0.0, -2.4, 2.4;
     body = 0.0, -1.0, 1.0;
     armY = 0.0, -1.0, 1.0;
     // The rest of the Mac's channels (`RigDriver`): her torso's own turn and pitch, how much her

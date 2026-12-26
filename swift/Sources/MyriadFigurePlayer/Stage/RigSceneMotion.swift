@@ -55,6 +55,11 @@ public struct RigSceneMotion: Sendable {
     /// Whether she leans in depth (a standing figure, figurePitch): a host's pose inertia carries her `bodyPitch` then
     /// (`RigPoseInertia.step(leans:)`, stage.ts:769 `Boolean(figure?.pitch)`), and lets it go on a bust.
     public var leans: Bool { secondary.figure?.pitch != nil }
+    /// The most `bodyLift` she takes, either way (`RigBodyLift.limit`).
+    public var bodyLiftLimit: Double {
+        let c = physics.configuration
+        return RigBodyLift.limit(faceHeight: c.face.y1 - c.face.y0,neckBottom: secondary.neckBottom,bodyPivotY: c.bodyPivot.y)
+    }
     public var headRidesBody: Double { RigBodyTurnKeyforms.headRidesBody(share: RigBodyTurnKeyforms.bodyKeyShare(document),headKeyed: document.turnKeyforms != nil) }
     public private(set) var outfit: RigMotionEnvelope.Outfit?
     public var profile: RigMotionEnvelope.Profile { Self.profile(bindings,outfit: outfit) }
