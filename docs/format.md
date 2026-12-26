@@ -1968,7 +1968,7 @@ versions.
 
 **Layer pose**: `transform` (f32, 9 values, a 3×3 matrix in column order), `opacity` (number), `multiply` (f32 of 3, or
 `null`), `behindFace` (number: 0, or 1 for one seen from behind the face, which hides what it covers of it; any other,
-as a blend of two poses has, and a pose written up to 0.5.2 where it was a share, is read as 1; a player of 0.5.2 or before
+as a blend of two poses has, and a pose written up to 0.5.3 where it was a share, is read as 1; a player of 0.5.3 or before
 draws the layer the fainter by it, and at 1 not at all), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move;
 a gesture arm's layer on a side with a modelled arm may have `null`, as a pose written up to 0.5.1 does, and is then
 drawn as it rests. A player of 0.5.1 or before refuses a pose that has them there: a bust's, and a standing figure's with
