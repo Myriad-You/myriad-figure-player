@@ -99,7 +99,7 @@ test('what hangs beside the torso is not widened with it: a wide sleeve keeps no
   }
 })
 
-test('a figure says how much of a rise she takes, a bust less than a standing figure, and 1 always', () => {
+test('a figure says how much of a rise she takes, less the shorter her body is drawn below her neck, and 1 always', () => {
   const bust = { face: { y0: 304, y1: 741 }, neckBottom: 850, bodyPivot: { y: 1511 } }
   const standing = { face: { y0: 100, y1: 581 }, neckBottom: 794, bodyPivot: { y: 1827 } }
   assert.ok(Math.abs(bodyLiftLimit(bust) - 1.3803) < 1e-3, `${bodyLiftLimit(bust)}`)

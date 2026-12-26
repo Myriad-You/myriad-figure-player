@@ -38,7 +38,7 @@ public struct RigBodyLift: Codable, Sendable {
         return p
     }
     /// The most `bodyLift` a figure with these anchors takes, either way (over 1, up to the driver's own 2.4): further, she
-    /// is drawn as at this. A bust, cut at the chest, has less below her neck to give than a standing figure.
+    /// is drawn as at this. The shorter her body is drawn below her neck, for the size of her face, the less it has to give.
     public static func limit(faceHeight: Double, neckBottom: Double, bodyPivotY: Double) -> Double {
         let span = max(1,bodyPivotY - neckBottom)
         let gives = max(1,bodyPivotY - (neckBottom + min(faceHeight * 0.65,span * 0.5)))

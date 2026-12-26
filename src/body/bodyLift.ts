@@ -35,7 +35,7 @@ export function bodyLiftField({ face, neckBottom, bodyPivot }: Readonly<Anime25D
 
 /**
  * The most `bodyLift` this figure takes, either way (over 1, up to the driver's own 2.4): further, she is drawn as at
- * this. A bust, cut at the chest, has less below her neck to give than a standing figure.
+ * this. The shorter her body is drawn below her neck, for the size of her face, the less it has to give.
  */
 export function bodyLiftLimit(anchors: Readonly<Anime25DBodyLiftAnchors>): number {
   const { upperY, lowerY, full } = bodyLiftField(anchors)

@@ -2016,7 +2016,8 @@ Their ranges are `DRIVER_LIMITS` in `src/motion/driver.ts`. `docs/driver.json` (
 lists every field with its rest and range, and as `poseV1Key` its version 1 key where §9.3 renames it, as data for a
 host in another language; `driverManifest()` in `./contract` returns the same. `bodyLift` 1 is as far as a performance
 lifts a figure; it goes on to 2.4 for a host that asks, and each figure takes only as much as its body has to give
-(`bodyLiftLimit`: a bust about 1.4, a standing figure about 2.4), drawn as at that when asked for more.
+(`bodyLiftLimit`: anywhere from 1.14 to 2.4, by how long her body is drawn below her neck), drawn as at that when
+asked for more.
 
 ### 9.5 Binding a pose to its package
 

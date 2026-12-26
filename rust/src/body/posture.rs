@@ -108,7 +108,7 @@ pub(crate) fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -
 }
 
 /// `bodyLiftLimit`: the most `bodyLift` this figure takes, either way (over 1, up to the driver's own 2.4): further, she is
-/// drawn as at this. A bust, cut at the chest, has less below her neck to give than a standing figure.
+/// drawn as at this. The shorter her body is drawn below her neck, for the size of her face, the less it has to give.
 pub fn body_lift_limit(playback: &Playback) -> f64 {
     let a = &playback.anchors;
     let face = a.face.height() as f64;
@@ -182,6 +182,29 @@ mod tests {
         assert_eq!(project64(&field, [90.0, 1100.0])[0], 90.0);
         let side = project64(&field, [700.0, 1000.0])[0];
         assert!((side - (500.0 + 200.0 / (1.0f64 - 30.0 * 1.5 / 400.0).sqrt())).abs() < 1e-9, "{side}");
+    }
+
+    #[test]
+    fn a_figure_says_how_much_of_a_rise_she_takes_and_her_own_takes_her_no_further_than_asked() {
+        // bodyLift.test.ts's own figures.
+        let mut figure = crate::tests::sample();
+        let mut limit = |face: f32, neck: f32, pivot: f32| {
+            (figure.anchors.face.y0, figure.anchors.face.y1) = (0.0, face);
+            (figure.anchors.neck_bottom, figure.anchors.body_pivot.y) = (neck, pivot);
+            body_lift_limit(&figure)
+        };
+        assert!((limit(437.0, 850.0, 1511.0) - 1.3803).abs() < 1e-3 && (limit(481.0, 794.0, 1827.0) - 2.3963).abs() < 1e-3);
+        assert_eq!(limit(100.0, 100.0, 2000.0), 2.4);
+        assert!(limit(1000.0, 100.0, 400.0) > 1.14);
+        // Full is a twentieth of a face of 100: 5 px. (`bodyLiftShare`'s cases.)
+        limit(100.0, 100.0, 2000.0);
+        for (asked, own, share) in [(0.9, 0.4, 1.0), (-0.9, -0.4, -1.0), (0.3, 0.4, 0.7), (2.0, 0.4, 2.0), (-2.0, 0.5, -1.5)] {
+            let (mut posture, mut d) = (Posture::default(), Driver::default());
+            posture.lift.value = own;
+            d[Key::bodyLift] = asked;
+            let amount = posture.field(&figure, &d, 0.0, 0.0).lift[3];
+            assert!((amount - share * 5.0).abs() < 1e-9, "{asked} {own}: {amount}");
+        }
     }
 
     #[test]
