@@ -306,7 +306,9 @@ pub fn body_point(pose: &Pose, p: [f32; 2]) -> [f32; 2] {
     let t = ((f[2] - p[1]) / span).clamp(0.0, 1.0);
     let amount = f[3].clamp(-span * 0.08, span * 0.08);
     let gradient = amount * 6.0 * t * (1.0 - t) / span;
-    [f[0] + (p[0] - f[0]) / (1.0 + gradient).sqrt(), p[1] - amount * t * t * (3.0 - 2.0 * t)]
+    let away = (((p[0] - f[0]).abs() / span - 0.5) / 0.5).clamp(0.0, 1.0);
+    let widened = (1.0 / (1.0 + gradient).sqrt() - 1.0) * (1.0 - away * away * (3.0 - 2.0 * away));
+    [f[0] + (p[0] - f[0]) * (1.0 + widened), p[1] - amount * t * t * (3.0 - 2.0 * t)]
 }
 
 /// Which of `count` layers are drawn at all, by their `states` (`opacity · (1 − behind)` first):

@@ -16,6 +16,18 @@ pub(crate) fn bone_carry(a: V3, b: V3, c: V3, d: V3) -> [f64; 4] {
     [cos, sin, c[0] - a[0] * cos + a[1] * sin, c[1] - a[0] * sin - a[1] * cos]
 }
 
+/// `arm3DBoneBorne`: a point beside the bone from `a` to `b` where that runs from `c` to `d`: as far along it for its
+/// length, and as far off it as before.
+pub(crate) fn bone_borne(a: V3, b: V3, c: V3, d: V3, p: [f64; 2]) -> [f64; 2] {
+    let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
+    let (vx, vy) = (d[0] - c[0], d[1] - c[1]);
+    let (px, py) = (p[0] - a[0], p[1] - a[1]);
+    let some = |n: f64| if n == 0.0 { 1.0 } else { n };
+    let along = (px * ux + py * uy) / some(ux * ux + uy * uy);
+    let off = (ux * py - uy * px) / some(((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt());
+    [c[0] + vx * along - vy * off, c[1] + vy * along + vx * off]
+}
+
 /// `arm3DUpperSide`: which side of the elbow's middle a point of the canvas lies, `n·p + c` over 0 on the upper arm's, under
 /// on the forearm's, as [nx, ny, c]. Of an arm folded onto itself, neither.
 pub(crate) fn upper_side(s: V3, e: V3, w: V3) -> [f64; 3] {
@@ -44,9 +56,8 @@ pub(crate) fn hung_point(rest: [f64; 2], at: [f64; 2], was: &Bones, now: &Bones,
         return at;
     }
     let low = smoothstep(0.85, 1.15, along);
-    let borne = |[cos, sin, dx, dy]: [f64; 4]| [cos * x - sin * y + dx, sin * x + cos * y + dy];
-    let upper = borne(bone_carry(s, e, now[0], now[1]));
-    let fore = borne(bone_carry(e, w, now[1], now[2]));
+    let upper = bone_borne(s, e, now[0], now[1], rest);
+    let fore = bone_borne(e, w, now[1], now[2], rest);
     let to = [upper[0] + (fore[0] - upper[0]) * low, upper[1] + (fore[1] - upper[1]) * low];
     let mut p = to;
     for _ in 0..5 {

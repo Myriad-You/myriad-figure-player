@@ -29,10 +29,20 @@ public struct RigBodyLift: Codable, Sendable {
         if amount != 0 {
             let span = max(1,lowerY - upperY), t = max(0,min(1,(lowerY - p.y) / span))
             let a = max(-span * 0.08,min(span * 0.08,amount)), gradient = a * 6 * t * (1 - t) / span
-            p.x = centerX + (p.x - centerX) / sqrt(1 + gradient)
+            // The torso's only: what hangs beside it would swing out above the cut (`applyBodyLift`).
+            let away = max(0,min(1,(abs(p.x - centerX) / span - 0.5) / 0.5))
+            let widened = (1 / sqrt(1 + gradient) - 1) * (1 - away * away * (3 - 2 * away))
+            p.x = centerX + (p.x - centerX) * (1 + widened)
             p.y -= a * t * t * (3 - 2 * t)
         }
         return p
+    }
+    /// The most `bodyLift` a figure with these anchors takes, either way (over 1, up to the driver's own 2.4): further, she
+    /// is drawn as at this. A bust, cut at the chest, has less below her neck to give than a standing figure.
+    public static func limit(faceHeight: Double, neckBottom: Double, bodyPivotY: Double) -> Double {
+        let span = max(1,bodyPivotY - neckBottom)
+        let gives = max(1,bodyPivotY - (neckBottom + min(faceHeight * 0.65,span * 0.5)))
+        return min(RigDriver.Key.bodyLift.range.upperBound,gives * 0.08 / min(faceHeight * 0.05,span * 0.035))
     }
     public struct Motion: Codable, Sendable {
         public private(set) var lift = Response(), pitch = Response()
@@ -52,8 +62,10 @@ public struct RigBodyLift: Codable, Sendable {
         /// so hers is 0, her lift and depth as a bust's.
         public func field(faceHeight: Double, centerX: Double, neckBottom: Double, bodyPivotY: Double, torsoEnabled: Bool, radiusZ: Double, directedLift: Double = 0, directedPitch: Double = 0, liftShare: Double = 0, pitchShare: Double = 0, pitches: Bool = true) -> RigBodyLift {
             let span = max(1,bodyPivotY - neckBottom)
+            // What her body adds of itself takes her no further than 1, or than what is asked past it (`bodyLiftShare`).
+            let most = max(1,abs(directedLift))
             return .init(centerX: centerX,upperY: neckBottom + min(faceHeight * 0.65,span * 0.5),lowerY: bodyPivotY,
-                amount: max(-1,min(1,directedLift + lift.value * (1 - liftShare))) * min(faceHeight * 0.05,span * 0.035),pitch: pitches ? max(-1,min(1,directedPitch + pitch.value * (1 - pitchShare))) * 0.18 : 0,
+                amount: max(-most,min(most,directedLift + lift.value * (1 - liftShare))) * min(faceHeight * 0.05,span * 0.035),pitch: pitches ? max(-1,min(1,directedPitch + pitch.value * (1 - pitchShare))) * 0.18 : 0,
                 depth: torsoEnabled ? min(radiusZ,span * 0.45) : 0,shoulderY: neckBottom)
         }
     }

@@ -166,7 +166,9 @@ fn lifted(point: vec2<f32>) -> vec2<f32> {
     let t = clamp((f.z - p.y) / span, 0.0, 1.0);
     let amount = clamp(f.w, -span * 0.08, span * 0.08);
     let gradient = amount * 6.0 * t * (1.0 - t) / span;
-    return vec2<f32>(f.x + (p.x - f.x) / sqrt(1.0 + gradient), p.y - amount * t * t * (3.0 - 2.0 * t));
+    let away = clamp((abs(p.x - f.x) / span - 0.5) / 0.5, 0.0, 1.0);
+    let widened = (1.0 / sqrt(1.0 + gradient) - 1.0) * (1.0 - away * away * (3.0 - 2.0 * away));
+    return vec2<f32>(f.x + (p.x - f.x) * (1.0 + widened), p.y - amount * t * t * (3.0 - 2.0 * t));
 }
 
 // Where a point of her canvas goes in clip space (`gl_Position` in the web's vertex stages), by the arithmetic the web's

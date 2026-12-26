@@ -14,6 +14,19 @@ extension Arm3D {
         return SIMD4(cos, sin, c.x - a.x * cos + a.y * sin, c.y - a.x * sin - a.y * cos)
     }
 
+    /// `arm3DBoneBorne`: a point beside the bone from `a` to `b` where that runs from `c` to `d`: as far along it for its
+    /// length, and as far off it as before.
+    static func boneBorne(_ a: V3, _ b: V3, _ c: V3, _ d: V3, _ p: P2) -> P2 {
+        let ux = b.x - a.x, uy = b.y - a.y
+        let vx = d.x - c.x, vy = d.y - c.y
+        let px = p.x - a.x, py = p.y - a.y
+        let uu: Double = ux * ux + uy * uy, vv: Double = vx * vx + vy * vy
+        let both = (uu * vv).squareRoot()
+        let along: Double = (px * ux + py * uy) / (uu == 0 ? 1 : uu)
+        let off: Double = (ux * py - uy * px) / (both == 0 ? 1 : both)
+        return P2(c.x + vx * along - vy * off, c.y + vy * along + vx * off)
+    }
+
     /// `arm3DUpperSide`: which side of the elbow's middle a point of the canvas lies, `n·p + c` over 0 on the upper arm's,
     /// under on the forearm's, as (nx, ny, c). Of an arm folded onto itself, neither.
     static func upperSide(_ s: V3, _ e: V3, _ w: V3) -> V3 {
@@ -54,9 +67,8 @@ extension Arm3D {
         let k = share * smoothstep(0, 0.25, along)
         if k <= 0 { return nil }
         let low = smoothstep(0.85, 1.15, along)
-        func borne(_ by: SIMD4<Double>) -> P2 { P2(by.x * rest.x - by.y * rest.y + by.z, by.y * rest.x + by.x * rest.y + by.w) }
-        let upper = borne(boneCarry(was.s, was.e, now.s, now.e))
-        let fore = borne(boneCarry(was.e, was.w, now.e, now.w))
+        let upper = boneBorne(was.s, was.e, now.s, now.e, rest)
+        let fore = boneBorne(was.e, was.w, now.e, now.w, rest)
         let to = P2(upper.x + (fore.x - upper.x) * low, upper.y + (fore.y - upper.y) * low)
         var p = to
         for _ in 0..<5 {

@@ -21,6 +21,23 @@ export function arm3DBoneCarry(a: ArrayLike<number>, b: ArrayLike<number>, c: Ar
 }
 
 /**
+ * A point (x, y) beside the bone from `a` to `b` where that runs from `c` to `d`: as far along it for its length, and as
+ * far off it as before. (`arm3DBoneCarry` makes a longer bone's arm wider too: her body lifted, the picture's sleeve
+ * would come out past the modelled one, which only lengthens.)
+ */
+export function arm3DBoneBorne(a: ArrayLike<number>, b: ArrayLike<number>, c: ArrayLike<number>, d: ArrayLike<number>, x: number, y: number): [number, number] {
+  const ux = b[0] - a[0]
+  const uy = b[1] - a[1]
+  const vx = d[0] - c[0]
+  const vy = d[1] - c[1]
+  const px = x - a[0]
+  const py = y - a[1]
+  const along = (px * ux + py * uy) / (ux * ux + uy * uy || 1)
+  const off = (ux * py - uy * px) / (Math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)) || 1)
+  return [c[0] + vx * along - vy * off, c[1] + vy * along + vx * off]
+}
+
+/**
  * Which side of the elbow's middle a point of the canvas lies: `n·p + c` over 0 on the upper arm's (s to e), under on the
  * forearm's (e to w), as [nx, ny, c]. Of an arm folded onto itself, neither.
  */
@@ -45,8 +62,6 @@ export function arm3DHungSleeve(rest: ArrayLike<number>, to: Float32Array, was: 
   const ux = was.e[0] - was.s[0]
   const uy = was.e[1] - was.s[1]
   const n = ux * ux + uy * uy || 1
-  const [uc, us, uX, uY] = arm3DBoneCarry(was.s, was.e, now.s, now.e)
-  const [fc, fs, fX, fY] = arm3DBoneCarry(was.e, was.w, now.e, now.w)
   let moved = false
   for (let i = 0; i < rest.length; i += 2) {
     const x = rest[i]
@@ -57,10 +72,10 @@ export function arm3DHungSleeve(rest: ArrayLike<number>, to: Float32Array, was: 
     let py = y
     if (k > 0) {
       const low = smoothstep(0.85, 1.15, along)
-      const ax = uc * x - us * y + uX
-      const ay = us * x + uc * y + uY
-      const tx = ax + (fc * x - fs * y + fX - ax) * low
-      const ty = ay + (fs * x + fc * y + fY - ay) * low
+      const [ax, ay] = arm3DBoneBorne(was.s, was.e, now.s, now.e, x, y)
+      const [bx, by] = arm3DBoneBorne(was.e, was.w, now.e, now.w, x, y)
+      const tx = ax + (bx - ax) * low
+      const ty = ay + (by - ay) * low
       // Back through what the figure does to it (a small turn, near a shift): each step leaves a twentieth of the error.
       px = tx
       py = ty

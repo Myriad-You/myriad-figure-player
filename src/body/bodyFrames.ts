@@ -42,7 +42,7 @@ import { writeAnime25DShellRotation } from '../head/shellDeformation'
 import { writeAnime25DLayerGlobalTransform } from '../stage/layerTransform'
 import { deformAnime25DSecondaryPoint, shellTurnBlend } from '../stage/secondaryDeformation'
 import { measureBody, measureBodyLayers } from './bodyBinding'
-import { applyBodyLift, BodyLiftResponse } from './bodyLift'
+import { applyBodyLift, bodyLiftField, BodyLiftResponse, bodyLiftShare } from './bodyLift'
 import { bodyTurnAmount, headRidesBody } from './bodyTurnKeyforms'
 import {
   carryChestSpring,
@@ -393,16 +393,16 @@ export class Anime25DBodyFrames {
     const anchors = this.anchors
     const breath = 0.5 + this.breathResidual(time)
     const breathHead = 0.5 + 0.5 * Math.sin((time * Math.PI * 2) / 3.4 - 0.6) * this.breathWeight
-    const faceHeight = anchors.face.y1 - anchors.face.y0
     const span = Math.max(1, anchors.bodyPivot.y - anchors.neckBottom)
+    const lift = bodyLiftField(anchors)
     const recruited = this.bodyPitchResponse.value * (1 - this.driving.directedBodyWeight('torsoPitch'))
     Object.assign(this.bodyLiftField, {
       centerX: anchors.neckPivot.x,
-      upperY: anchors.neckBottom + Math.min(faceHeight * 0.65, span * 0.5),
-      lowerY: anchors.bodyPivot.y,
+      upperY: lift.upperY,
+      lowerY: lift.lowerY,
       // Directed pose is already continuous in driverComposition: don't filter it
       // a second time here. Only the automatic body recruitment has a spring.
-      amount: Math.max(-1, Math.min(1, e.bodyLift + this.bodyLiftResponse.value * (1 - this.driving.directedBodyWeight('torsoRise')))) * Math.min(faceHeight * 0.05, span * 0.035),
+      amount: bodyLiftShare(e.bodyLift, this.bodyLiftResponse.value * (1 - this.driving.directedBodyWeight('torsoRise'))) * lift.full,
       // A bust's posture is its shader's 2D correction; a figure leans in depth on its bones (figurePitch).
       pitch: this.figure ? 0 : Math.max(-1, Math.min(1, e.bodyPitch + recruited)) * 0.18,
       depth: this.shellProfile.torso.enabled ? Math.min(this.shellProfile.torso.radiusZ, span * 0.45) : 0,
